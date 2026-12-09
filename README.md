@@ -147,10 +147,15 @@ for every DM:
 
 - `IN ack` — the recipient's radio acknowledged it; `info` has the
   round-trip time, e.g. `delivered report rtt=2182ms (direct)`.
-- `OUT retry` — no ACK 30 s after sending (time for repeaters), so the DM
-  was sent once more (same timestamp, attempt 2, as the MeshCore app does).
-  An ACK to either attempt then gives `IN ack … after retry`.
-- `OUT noack` — still no ACK 30 s after the retry. No further resends.
+- `OUT retry` — resent because no ACK came back (same timestamp, higher
+  attempt number, as the MeshCore app does):
+  - at 30 s: attempt 2 on the same (usually direct) route;
+  - at 60 s: attempt 3 **flood-routed** — the stored path to the contact is
+    reset first (`path reset; sent flood …`), so the radio floods it and
+    learns a fresh path from the ACK.
+
+  An ACK to any attempt gives `IN ack … after retry N`.
+- `OUT noack` — still no ACK at 90 s. No further resends.
 
 Channel messages and adverts are never acknowledged (they have no single
 recipient), so they get no ack line. View it with

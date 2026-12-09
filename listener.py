@@ -87,8 +87,8 @@ def msglog(direction: str, kind: str, peer: str, key: str,
 
     Columns: time, IN/OUT, kind, peer name, peer key prefix, text, info
     kind: cmd | reply | report | reboot-notice | advert | ignored | dup |
-          chan | ack (IN: a DM was delivered) | retry (OUT: resent once,
-          no ACK after 30 s) | noack (OUT: still no ACK after the retry)
+          chan | ack (IN: a DM was delivered) | retry (OUT: resent, at 30 s
+          direct, at 60 s flood) | noack (OUT: no ACK by 90 s, gave up)
     """
     clean = lambda s: str(s).replace("\t", " ").replace("\n", " ")
     line = "\t".join(clean(x) for x in (
@@ -330,18 +330,20 @@ def telemetry_text(lpp) -> str:
     return " | ".join([f"Telemetry: {head}"] + parts)
 
 
-# --- ACK tracking + one retry ---------------------------------------------
+# --- ACK tracking + retries -----------------------------------------------
 # A DM is acknowledged by the recipient's radio. send_msg returns MSG_SENT
 # with the 4-byte code the ACK will carry; the ACK event carries the code and
-# the round-trip time. If no ACK arrives within ACK_RETRY_AFTER_S (time for
-# repeaters), the DM is sent once more with the same timestamp and
-# attempt=1 (as the MeshCore app does, so the receiver can tell it's a
-# retry). An ACK for either attempt counts. messages.log gets:
-#   OUT <kind> ... sent direct ack=XXXX
-#   OUT retry  ... sent direct ack=YYYY        (only if no ACK after 30 s)
-#   IN  ack    ... delivered ... | OUT noack ... (after the retry's wait)
-ACK_RETRY_AFTER_S = 30   # wait this long after sending before the one retry
-ACK_FINAL_WAIT_S = 30    # then wait this long for an ACK to the retry
+# the round-trip time. Without an ACK the DM is resent, same timestamp and
+# a higher attempt number (as the MeshCore app does, so the receiver can
+# tell it's a retry); an ACK to any attempt counts:
+#   t=0    OUT <kind> ... sent direct ack=A
+#   t=30s  OUT retry  ... sent direct ack=B   (attempt 2, same route)
+#   t=60s  OUT retry  ... sent flood ack=C    (attempt 3: path reset, flood)
+#   t=90s  OUT noack  ...                     (gives up)
+#   any time: IN ack ... delivered [after retry N]
+ACK_RETRY_AFTER_S = 30   # each wait: time for repeaters to carry it
+ACK_FINAL_WAIT_S = 30    # wait after the last (flood) attempt
+MAX_ATTEMPT = 2          # attempt numbers 0 (first), 1 (direct), 2 (flood)
 _pending_acks: dict[str, dict] = {}   # ack code -> tracked message (shared)
 _early_acks: dict[str, tuple[float, object]] = {}  # code -> (time, trip ms)
 
@@ -395,7 +397,9 @@ def ack_delivered(item: dict, trip) -> None:
     _finish(item)
     rtt = f"{trip}ms" if trip is not None else \
         f"~{(time.monotonic() - item['sent']) * 1000:.0f}ms"
-    after = " after retry" if item["attempt"] else ""
+    after = (f" after retry {item['attempt']}"
+             f"{' (flood)' if item['attempt'] == MAX_ATTEMPT else ''}"
+             if item["attempt"] else "")
     log(f"   ack from {item['name']} for {item['kind']}{after} ({rtt})")
     msglog("IN", "ack", item["name"], item["prefix"], item["text"][:60],
            f"delivered {item['kind']}{after} rtt={rtt} ({item['route']})")
@@ -405,49 +409,62 @@ def ack_timeout(item: dict, code: str) -> None:
     if item["done"] or code != item["codes"][-1]:
         return  # acked, or an older attempt's timer
     waited = time.monotonic() - item["sent"]
-    if item["attempt"] == 0:
+    if item["attempt"] < MAX_ATTEMPT:
         asyncio.create_task(_retry(item))
         return
     _finish(item)
     log(f"   NO ack from {item['name']} for {item['kind']} "
-        f"after retry ({waited:.0f}s since first send)")
+        f"after {item['attempt']} retries ({waited:.0f}s since first send)")
     msglog("OUT", "noack", item["name"], item["prefix"], item["text"][:60],
-           f"no ack for {item['kind']} after 1 retry, {waited:.0f}s "
-           f"({item['route']}) ack={','.join(item['codes'])}")
+           f"no ack for {item['kind']} after {item['attempt']} retries, "
+           f"{waited:.0f}s ({item['route']}) ack={','.join(item['codes'])}")
 
 
 async def _retry(item: dict) -> None:
     if item["done"]:
         return
-    item["attempt"] = 1
+    item["attempt"] += 1
+    n = item["attempt"]
+    mc = item["mc"]
+    note = ""
+    if n == MAX_ATTEMPT:
+        # Last try: forget the stored route so the radio floods the DM.
+        # reset_path needs the full public key (a contact dict has it).
+        try:
+            rr = await mc.commands.reset_path(item["dst"])
+            note = "path reset; " if rr.type != EventType.ERROR else                 f"path reset FAILED {rr.payload}; "
+        except Exception as exc:
+            note = f"path reset not possible ({exc}); "
+    err = None
     try:
-        r = await item["mc"].commands.send_msg(
-            item["dst"], item["text"], timestamp=item["ts"], attempt=1)
+        r = await mc.commands.send_msg(
+            item["dst"], item["text"], timestamp=item["ts"], attempt=n)
     except Exception as exc:
-        r = None
-        err = str(exc)
+        r, err = None, str(exc)
+    waited = time.monotonic() - item["sent"]
+    wait = ACK_FINAL_WAIT_S if n == MAX_ATTEMPT else ACK_RETRY_AFTER_S
     if r is None or r.type == EventType.ERROR:
-        err = r.payload if r is not None else err
-        log(f"   retry to {item['name']} failed: {err}")
+        err = err if r is None else r.payload
+        log(f"   retry {n} to {item['name']} failed: {note}{err}")
         msglog("OUT", "retry", item["name"], item["prefix"],
-               item["text"][:60], f"FAILED {err}")
-        # still wait for a late ACK to the first attempt
+               item["text"][:60], f"{note}FAILED {err} (attempt {n + 1})")
+        # keep waiting for a late ACK to an earlier attempt
         asyncio.get_running_loop().call_later(
-            ACK_FINAL_WAIT_S, ack_timeout, item, item["codes"][-1])
+            wait, ack_timeout, item, item["codes"][-1])
         return
     code, route = _ack_code(r)
-    log(f"   no ack from {item['name']} after {ACK_RETRY_AFTER_S}s: "
-        f"resent {item['kind']} ({route})")
+    log(f"   no ack from {item['name']} after {waited:.0f}s: "
+        f"resent {item['kind']} ({note}{route})")
     if not code:
         msglog("OUT", "retry", item["name"], item["prefix"],
-               item["text"][:60], f"sent {route} (no ack code)")
+               item["text"][:60], f"{note}sent {route} (no ack code)")
         return
     item["codes"].append(code)
     item["route"] = route
     msglog("OUT", "retry", item["name"], item["prefix"], item["text"][:60],
-           f"sent {route} ack={code} (attempt 2, no ack after "
-           f"{ACK_RETRY_AFTER_S}s)")
-    _watch(item, code, ACK_FINAL_WAIT_S)
+           f"{note}sent {route} ack={code} (attempt {n + 1}, no ack after "
+           f"{waited:.0f}s)")
+    _watch(item, code, wait)
 
 
 def on_ack_event(event) -> None:
