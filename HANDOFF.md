@@ -1,4 +1,4 @@
-# RoboCore — handoff (state as of 2026-12-09, ~14:15 CST)
+# RoboCore — handoff (state as of 2026-12-09, ~15:10 CST)
 
 Start here when picking the project up in a new session. It says what
 exists, where it runs, how to work on it safely, what's verified, and
@@ -42,7 +42,7 @@ extending MeshCore *through the bot*, never by bridging packets.
 | Pi | `ssh radiomanalpha@RoboCore-One.local` (key auth from the PC); checkout `~/RoboCore`, venv `~/RoboCore/.venv` |
 | Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
 | Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off) — both enabled at boot |
-| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue, schema v5), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
+| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms, schema v6), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
 | Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`) |
 | Secrets | `~/RoboCore/secrets/` (700/600, gitignored): `Geeks.txt` + `Geeks.png` (private channel key + QR). Never print, commit or send them |
 
@@ -92,12 +92,14 @@ is small enough to rewrite.
 | File | Role |
 |---|---|
 | `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
+| `rooms.py` | bot-hosted rooms: create/close, passwords, invite-only/read-only, join/leave/kick, `>room` posts numbered per room in `room_posts` (last `keep`), fan-out through the engine (`enqueue_room`: one message, a delivery per member), each member's place `last_delivered_seq` moved on ACK (engine), catch-up on rejoin, author summary (`on_room_done`), mute, `use` (current room: plain text posts), playback from `room_posts` |
+| `backup_db.py` | online backup of both DBs to `backups/<date-time>/`, integrity check, keeps 10 |
 | `members.py` | channel membership: join policy (`[channel:*] join`), passwords (salted PBKDF2, 5 tries/hour), verify codes (`!verify 1234` in the channel, 10 min, single use), owner add/remove, bans (channel or all, expiry, history); logged as kind `member`. The listener masks passwords (`redact()`) before any log |
 | `profiles.py` | profile commands: fields from `[user-fields]`, `user_info` rows with visibility, `whois` (private hidden except to owner/self), `forget me` (keeps role), owner `user`/`setinfo`; changes logged as kind `profile` |
 | `playback.py` | `last`/`days` planning: parse, rights (channel `playback` setting, members for private), rate limit, fetch (log DB or RAM ring), `12/9 2:25p Name: text` lines packed into ≤150-byte DMs, `playback_requests` rows. Queued through the engine as kind `playback` (priority 2); `stop` = `engine.cancel()` |
 | `delivery.py` | `DeliveryEngine`: the DM queue (`messages`/`deliveries`), round-robin tick, retry ladder, ACK matching (incl. early/late ACKs and after a restart), parking/resume, expiry, `queue`/`unpark` data |
 | `robodb.py` | all database access for the bot: `get/set/unset` settings, `chan()` lookup with `channel:*` fallback, `event()` log writes, radios/channels/users/contacts, roles, RAM ring for unlogged channels. Never raises — DB trouble is logged and the bot keeps going |
-| `db_init.py` + `db/*.sql` | create/upgrade both DBs (`PRAGMA user_version` migrations: state v1 `state_schema.sql`, v2 `state_v2.sql` (bans, passwords), v3 `state_v3.sql` (queue columns), v4 `state_v4.sql` (indexes), v5 `state_v5.sql` (`deliveries.prefix`); log v1 `log_schema.sql`, v2 `log_v2.sql` (case-insensitive channel index)), seed settings (`seed_config.sql`, INSERT OR IGNORE). Runs automatically when the listener starts |
+| `db_init.py` + `db/*.sql` | create/upgrade both DBs (`PRAGMA user_version` migrations: state v1 `state_schema.sql`, v2 `state_v2.sql` (bans, passwords), v3 `state_v3.sql` (queue columns), v4 `state_v4.sql` (indexes), v5 `state_v5.sql` (`deliveries.prefix`), v6 `state_v6.sql` (`room_posts`, `users.current_room_id`, `messages.reported_at`); log v1 `log_schema.sql`, v2 `log_v2.sql` (case-insensitive channel index)), seed settings (`seed_config.sql`, INSERT OR IGNORE). Runs automatically when the listener starts |
 | `show_config.py`, `set_config.py` | view / change settings without SQL |
 | `show_history.py`, `watch_channel.py`, `show_queue.py` | view the log / follow a channel live / the DM queue (read-only); `dbview.py` = shared formatting |
 | `add_channel.py` | list/create/add/remove radio channels; private-channel secrets + QR into `secrets/` |
@@ -131,7 +133,7 @@ descriptions/roles). The bot re-reads within a minute.
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
 | allowed users | + `join`, `leave`, `verify`, `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
-| owner | + `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
+| owner | + rooms (`rooms`, `join/leave ROOM`, `>ROOM text`, `use`, `who`, `mute`, `radd`, `rdel`, `rpw`, `rset`, `kick`; not in the user list yet), `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 
 How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-permissions-owner).
@@ -180,7 +182,14 @@ add, ban with duration, ban all, playback refused when banned, unban,
 leave, owner `join #new` adds to the radio, addchan/delchan, passwords
 masked in listener.log and the log DB).
 
-**Never tested:** membership over the mesh (`join`, `verify` with a real
+**Rooms** (15:07, state v6): 49 cases through the real engine with a fake
+radio (fan-out, places on ACK, parked member gets posts in order when
+heard, author summary `2/3 delivered (Dave held)`, `use`, too-long refused,
+password, invite-only, reader, leave + catch-up, mute, playback, who/rooms/
+info/me, room ban, kick, close/reopen, password not logged). Backups taken
+before and after the v6 migration (`backups/2026-12-09_150748`, `_150817`).
+
+**Never tested:** rooms over the mesh; membership over the mesh (`join`, `verify` with a real
 `!verify` post in Geeks, `chanpw`); profile commands over the mesh; `days` and `stop` over the mesh; a late-prefixed message
 on air; `unpark` over the mesh; resume triggered by an advert
 (only by a DM so far); a restart while a DM is in flight on air; `leave #name` over the mesh; Geeks in the phone app (QR scan) and
@@ -193,7 +202,11 @@ across a reboot; radio clock after full power loss.
    there; get a second person on (§3) and try `allow` / `perms`.
 2. **Engine follow-ups:** the airtime budget (`airtime_s_per_10min`, not
    enforced yet); receipts to senders; LXMF as a second transport.
-3. **Rooms** (spec §7, §15), then **DM relay** `@name` (§8), then
+3. **Rooms on air**, then decide whether to add `post, rooms, who, use, mute`
+   to `user_commands`. Not built yet for rooms: `describe` for rooms (use
+   set_config), federation (§7), the §15 room-server CLI (`ver`, `clock`,
+   `get`/`set`, `neighbors`).
+4. **DM relay** `@name` (§8), then
    **Reticulum/LXMF** people and bot-to-bot federation (§10).
 
 Open decisions for the owner: the 9 questions at the end of the spec
@@ -230,6 +243,7 @@ tail -f logs/listener.log                     # live runtime log
 ./show_history.py 50 -m                       # recent messages
 ./show_history.py -k noack,retry,ignored -d 1 # delivery problems / refused senders today
 ./show_queue.py --done 10                     # DMs waiting / parked, last 10 delivered
+./backup_db.py                                # back up both DBs (backups/, keeps 10)
 ./watch_channel.py geeks                      # follow a channel live
 ./show_config.py                              # all settings + channel table
 ./set_config.py channel:#test logged no --new # change a setting

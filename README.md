@@ -61,6 +61,8 @@ see [user guide §4](docs/user-guide.md#4-permissions-owner)):
 | `channels` | the radio's channel slots | users |
 | `advert` | flood advert now (not within 5 min of the last) | owner |
 | `join <channel> [password]` / `leave <channel>` / `verify <channel>` | become a member of a channel (what lets the bot replay a private one to you) / stop / prove you hold a private channel's key by posting a code in it | users |
+| `rooms`, `join ROOM [pw]`, `>ROOM text`, `use ROOM\|-`, `who ROOM`, `mute ROOM 2h\|off`, `last/days ROOM`, `leave ROOM` | bot-hosted rooms: every post goes to each member by ACKed DM, held for people who are away | owner (add to `user_commands`: `post, rooms, who, use, mute`) |
+| `radd ROOM`, `rdel ROOM`, `rpw ROOM pw\|-`, `rset ROOM invite\|readonly on\|off`, `kick NAME ROOM`, `member add ROOM NAME [reader\|owner]` | room admin | owner |
 | `addchan #name` / `delchan #name` | put a hashtag channel on the radio / remove it (an owner's `join #new` also adds it) | owner |
 | `members <ch>`, `member add\|del <ch> <name>`, `chanpw <ch> <pw>\|-`, `ban <name> <ch>\|all [7d] [why]`, `unban <name> [<ch>]`, `bans` | membership admin | owner |
 | `describe <channel> <text>` | set a channel's description (`-` clears it) | owner |
@@ -115,6 +117,7 @@ Viewers — read-only, no SQL, safe while the bot runs:
 | `./show_history.py [N] [-d DAYS] [-c CH] [-p NAME] [-k KINDS] [-m] [-s WORDS] [-i]` | message history: last N, last days, one channel or person, kinds, messages only, full-text search, technical notes |
 | `./watch_channel.py [CH] [-n 10] [--every 10] [--everything]` | follow a channel live (new messages every 10 s); Ctrl-C to stop |
 | `./show_queue.py [--done N]` | DMs waiting to go out, in flight or parked, per person; `--done` adds the last N finished |
+| `./backup_db.py` (`--list`, `--keep N`, `--dir PATH`) | copy both databases to `backups/<date-time>/` (safe while the bot runs; integrity-checked; keeps the newest 10) |
 
 Tools (stop the listener first for anything that opens the radio, except
 `add_channel.py`, which does it itself):

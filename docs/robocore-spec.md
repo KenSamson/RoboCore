@@ -183,6 +183,14 @@ with repeaters and retries. Estimates — measure on air once built.
 
 ## 7. Rooms (bot-hosted)
 
+**Built 2026-12-09** ([rooms.py](../rooms.py)), local rooms only (no
+federation yet). Differences from below: posts are stored in `room_posts`
+(state v6) so catch-up works for unlogged rooms; the author summary is
+sent only when someone was held (`[room:*] summary held`, or all/no);
+`ttl_days` default 15; owner commands `radd`, `rdel` (close, reopenable),
+`rpw`, `rset invite|readonly`, `kick`, and `member add ROOM NAME
+[reader|owner]`.
+
 - Room: name, home bot, **password (salted hash)** or invite-only,
   read-only flag, owner(s). Description, `logged`, `keep`, `playback`,
   TTL, max members are settings in `config` (`[room:lobby]`, defaults

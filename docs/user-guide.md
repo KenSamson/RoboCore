@@ -489,6 +489,54 @@ everyone you `allow` can use it.
 
 Private channels are added on the Pi with `add_channel.py` (section 2).
 
+### Rooms
+
+A **room** is like a MeshCore room server, kept by RoboCore-One. Unlike a
+channel, a room doesn't need a key or a channel slot on anyone's radio:
+everything goes by DM. Every post reaches each member as its own DM,
+ACKed, in order. If someone's radio is off, their copies wait (up to 15
+days) and arrive in order when the bot next hears from them.
+
+| Send | Does |
+|---|---|
+| `rooms` | list the rooms (`*` = you're in it; pw / invite / read-only) |
+| `join lobby` / `join lobby <password>` | join a room |
+| `>lobby hello all` | post to lobby (up to ~125 characters; longer is refused, not split) |
+| `use lobby` | from now on, plain text you send posts to lobby; commands still work. `use -` stops |
+| `who lobby` | members (`away` = parked, `muted`) |
+| `mute lobby 2h` / `mute lobby off` | stop room posts for a while (`30m`, `2h`, `1d`, `1w`) |
+| `last lobby 20`, `days lobby 2` | replay recent posts (the last 500 are kept) |
+| `leave lobby` | leave; `join lobby` later catches you up on what you missed (up to 100) |
+| `info lobby` | what it is, how many members, locked or not |
+
+You get no reply to a post: the ✓ on your phone (the radio's ACK) means the
+bot has it. If someone couldn't be reached, the bot tells you, e.g.
+`lobby #42: 4/5 delivered (Carol held)`. Carol still gets it when she's back.
+
+**Owner:**
+
+| Send | Does |
+|---|---|
+| `radd lobby` | create a room (you're its owner); also reopens a closed one |
+| `rpw lobby <password>` / `rpw lobby -` | set or remove its password (stored hashed, never logged) |
+| `rset lobby invite on` | invite-only: only you add people |
+| `rset lobby readonly on` | only room owners post (announcements) |
+| `member add lobby Bob` / `member add lobby Bob reader` | add someone (a reader can read but not post); `member add lobby Bob owner` makes a co-owner |
+| `kick Bob lobby` | remove (they can rejoin; `ban Bob lobby` stops that) |
+| `ban Bob lobby 7d spam` / `unban Bob lobby` | as for channels |
+| `rdel lobby` | close it; members and posts are kept for `radd lobby` |
+
+**How many people?** Each room allows 32 members by default
+(`[room:*] max_members`). The real limit is airtime: a post to 30 people is
+30 ACKed DMs, about 45 seconds of sending. Everyone in every room also
+counts against the bot's ~100 contacts.
+
+Settings, per room or for all (`./set_config.py room:lobby description "Weekly net"`):
+`description`, `logged` (yes/no: whether post text goes in the permanent
+log; posts for catch-up are kept either way), `keep` (500), `catchup_max`
+(100), `ttl_days` (15), `max_members` (32), `playback` (members/no),
+`summary` (held: tell the author only when someone missed it; all; no).
+
 ---
 
 ## 6. What gets logged
