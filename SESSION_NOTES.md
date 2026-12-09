@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| ~15:35 | Next-steps plan written into HANDOFF §8 (tracks: A on-air proof, B non-Reticulum dev, C Reticulum phases 3-6 after the owner's Reticulum work on other boxes, D owner decisions) |
 | ~15:30 | `relay, re, receipts` added to `[bot] user_commands` (owner's request); seed and docs updated |
 | 15:18 | **DM relay** (`relay.py`): `@name text` -> `[Alice] text` through the engine (DB, ACKed, parked while away, sent when heard, survives restarts), `re`, `receipts on/off`, away note once an hour + delivered-after-held note. 27 cases incl. restart. `[relay] per_hour` 20 -> 100 (owner: "set pretty high"; 0 = no limit). Away-note limit moved from memory to the DB at the owner's request. Deployed. No Reticulum yet |
 | ~15:20 | Room commands `post, rooms, who, use, mute` added to `[bot] user_commands` (owner's request). User guide: new §5 Rooms (what a room is vs a channel, member walkthrough, owner walkthrough incl. kick/ban, limits, settings), §3 Step 6; later sections renumbered 6-8. HANDOFF §11: how rooms are built |
@@ -591,4 +592,5 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `ef6a523` | DM relay |
 | `0ffc2da` | relay: per_hour 100, 0 = no limit |
 | `e764440` | Docs: relay (user guide §6 incl. the relay limit in plain English, HANDOFF §12) |
-| (this commit) | Relay commands in the default user list |
+| `d0b4bff` | Relay commands in the default user list |
+| (this commit) | HANDOFF: next-steps plan |

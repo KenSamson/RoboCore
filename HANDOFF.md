@@ -1,4 +1,4 @@
-# RoboCore — handoff (state as of 2026-12-09, ~15:25 CST)
+# RoboCore — handoff (state as of 2026-12-09, ~15:35 CST)
 
 Start here when picking the project up in a new session. It says what
 exists, where it runs, how to work on it safely, what's verified, and
@@ -204,24 +204,133 @@ on air; `unpark` over the mesh; resume triggered by an advert
 the bot's `!info` answer there; roles with a real second person; rnsd
 across a reboot; radio clock after full power loss.
 
-## 8. What's next
+## 8. What's next (plan as of 2026-12-09, 15:35)
 
-1. **Owner tasks:** add Geeks to the phone (user guide §1) and post `!info`
-   there; get a second person on (§3) and try `allow` / `perms`.
-2. **Engine follow-ups:** the airtime budget (`airtime_s_per_10min`, not
-   enforced yet); receipts to senders; LXMF as a second transport.
-3. **Rooms on air** (§11): `radd lobby`, a second person joins, post both
-   ways, switch one radio off and check the held copies arrive. Not built
-   yet for rooms: `describe` for rooms (use
-   set_config), federation (§7), the §15 room-server CLI (`ver`, `clock`,
-   `get`/`set`, `neighbors`).
-4. **DM relay on air** (needs a second person; §12), then
-   **Reticulum/LXMF** people and bot-to-bot federation (§10).
+Phases 0–2 of the spec are built: the delivery engine, playback,
+profiles, membership, rooms and the local DM relay. Phases 3–5
+(Reticulum) wait on the owner's Reticulum setup on other machines.
+Until then, the work is in four tracks. Inside each track, items are in
+the order to do them.
 
-Open decisions for the owner: the 9 questions at the end of the spec
-(sign-up policy, receipts, TTLs, metadata for unlogged channels,
-`forget me` vs the log, bot tag, message syntax, long Reticulum messages,
-keeping the TSV log).
+### A. Prove what's built, on air (owner + a second person; no code)
+
+Everything since the delivery engine has only been tested against a fake
+radio. One session with a second MeshCore user covers most of it:
+
+1. `allow` the second person; check the two-part command list arrives.
+2. **Relay:** `@them hi` both ways; `re`; switch their radio off, send
+   two, check the "away" note, switch on, and check both arrive in order
+   plus the "Delivered (was held)" note. Also check that an **advert**
+   (not a DM) resumes delivery.
+3. **Rooms:** `radd lobby`, they `join lobby`, post both ways, `use
+   lobby`, radio off/on (held copies + author summary), `leave` + `join`
+   (catch-up), `last lobby 5`.
+4. **Membership:** add Geeks to both phones (user guide §1–2), `verify
+   Geeks` + post `!verify 1234` in Geeks; `chanpw`, `join Geeks <pw>`;
+   `!info` in Geeks.
+5. **Leftovers:** `days`, `stop`, `unpark`, profile commands, a
+   late-prefixed DM (radio off > 5 min), a listener restart while a DM is
+   in flight, rnsd and the radio clock across a full power cut.
+
+Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
+
+### B. Development that doesn't need Reticulum (can start any time)
+
+1. **Put the test suites in the repo** (`tests/` + a shared fake radio).
+   About 210 cases (`test_engine`, `test_playback`, `test_profiles`,
+   `test_members`, `test_rooms`, `test_relay`) live only in a session
+   scratchpad and will be lost. Add a `run_tests.py` that uses a scratch
+   `ROBOCORE_DATA`. Highest value, about an hour.
+2. **Nightly backups:** a user crontab entry on the Pi (no sudo needed),
+   `backup_db.py` at 03:30, plus an off-Pi copy (USB stick or the PC,
+   via `--dir`). Restoring is a stop / copy / start, written down in
+   `backup_db.py`.
+3. **Contact management** (spec §4): the radio holds about 100 contacts,
+   and relay and rooms refuse people the radio doesn't hold. Keep
+   owners, users and room/channel members on the radio; drop stale
+   guests first; re-add from `users` when needed. An owner `contacts`
+   command shows the count and who would go next.
+4. **Airtime budget:** `[delivery] airtime_s_per_10min` (60) is seeded
+   but not enforced. Measure TX time per packet (SF/BW from
+   `radio_info`), let priority 0–1 through, hold 2–3 when over budget,
+   and show it in `status`. This matters once rooms are busy.
+5. **Expiry notices:** when a held relay or room post expires (TTL),
+   tell the sender (`Dave never came back; your message expired`).
+   Today it is just marked `expired`.
+6. **Room-server-style CLI** (spec §15): `ver`, `clock` / `clock sync`,
+   `neighbors` (from `contacts_seen`), `stats`, and `get` / `set` of
+   config over the mesh (owner only, with the same checks as
+   `set_config.py`).
+7. **Room niceties:** `describe ROOM text`; let room owners (not only
+   bot owners) run `rpw`, `rset`, `kick` and `member` for their own room;
+   room joins/leaves in the author summary.
+8. **Weekly recap** (spec §17): a per-channel/room summary of the week
+   from `events`, DMed to the owner or posted on request. Decide whether
+   an LLM or plain statistics writes it.
+9. **Housekeeping:** watch disk and DB size in the daily report; a
+   monthly `VACUUM`/`ANALYZE`; alert the owner if the radio
+   disconnects and doesn't come back.
+
+### C. Reticulum (after the owner's Reticulum work on other machines)
+
+**What the bot needs from the owner's side first.** At least one other
+Reticulum node that reliably reaches the Pi (check with
+`rnpath`/`rnprobe` both ways), plus a Sideband or MeshChat user to test
+with. Decisions are needed on:
+
+- **Transport:** does the Pi keep `enable_transport = true`?
+- **Propagation node:** use one (which?) for people who are offline.
+- **Display name:** the bot's LXMF name (e.g. `RoboCore-One`).
+- **Who may message the bot from Reticulum.**
+
+[docs/reticulum-relay.md](docs/reticulum-relay.md) has the research and
+open questions.
+
+1. **Phase 3, Reticulum people as addresses.**
+   - Build `rns_bridge.py` inside the listener: attach to the shared
+     rnsd, give the bot its own identity and LXMF address in
+     `secrets/`, and start `After=rnsd`.
+   - Add an `lxmf` transport to the delivery engine (`deliveries.transport`
+     already allows it), with `users.kind = 'lxmf'`.
+   - Inbound LXMF goes through the same command handler (roles, `allow`).
+   - Add the `@lxmf:<hash>` address and aliases to relay.
+   - Long LXMF → MeshCore messages: cut or split (spec question 8).
+   - Dedup by LXMF message hash.
+   - Test: a Sideband user ↔ RadioManAlpha, both ways, including one
+     side offline.
+2. **Phase 4, federation (bot ↔ bot over LXMF).** Needs a **second
+   RoboCore**: one of the owner's other machines with a companion radio,
+   ideally on a different RF mesh.
+   - Add bot tags and a `peer add/del/list` command.
+   - The roster exchange shares only people with `share on`.
+   - Cross-bot relay `@bob@KC`, with RECEIVED / DELIVERED / HELD receipts.
+   - Federated rooms: the home bot assigns `seq`; one copy goes per
+     peer bot.
+3. **Phase 5, private channel links:** `link fam@KC <-> fam@STL`, best
+   effort, with loop prevention (spec §9). Only for bots on different
+   meshes.
+4. **Phase 6, second radio** on the hub (spec §18).
+
+### D. Decisions for the owner (any time; they shape B and C)
+
+The still-open questions in [spec §21](docs/robocore-spec.md#21-open-questions-for-the-owner):
+
+- **Sign-up policy** (`[users] open_signup`)
+- **Receipts default:** off, as built.
+- **TTLs:** DMs 7 days, rooms 15. Same or different?
+- **Metadata for unlogged channels**
+- **`forget me` and old log rows**
+- **Bot tag:** e.g. `KC`; needed for federation.
+- **Message syntax:** `@`, `>` and `use` as built, OK?
+- **Long Reticulum messages:** cut or split?
+- **TSV log:** keep `messages.log`?
+
+### Suggested order
+
+A (one afternoon with a second person) → B1 tests in the repo → B2
+nightly backups → B3 contact management → then, once the owner's
+Reticulum boxes are ready, C1 phase 3. B4–B9 fill the gaps, B4 first if
+rooms get busy.
 
 ## 9. Performance at scale (index audit, 14:20)
 
