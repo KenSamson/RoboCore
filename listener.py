@@ -86,7 +86,8 @@ def msglog(direction: str, kind: str, peer: str, key: str,
     """Append one line per message to logs/messages.log (tab-separated).
 
     Columns: time, IN/OUT, kind, peer name, peer key prefix, text, info
-    kind: cmd | reply | report | reboot-notice | advert | ignored
+    kind: cmd | reply | report | reboot-notice | advert | ignored | dup |
+          chan | ack (IN: a DM was delivered) | noack (OUT: no ACK in time)
     """
     clean = lambda s: str(s).replace("\t", " ").replace("\n", " ")
     line = "\t".join(clean(x) for x in (
@@ -328,6 +329,74 @@ def telemetry_text(lpp) -> str:
     return " | ".join([f"Telemetry: {head}"] + parts)
 
 
+# --- ACK tracking --------------------------------------------------------
+# A DM is acknowledged by the recipient's radio. send_msg returns MSG_SENT
+# with the 4-byte code the ACK will carry and a suggested timeout; the ACK
+# event carries the code and the round-trip time. Each DM gets a second
+# line in messages.log: `IN ack` (delivered) or `OUT noack` (timed out).
+ACK_MIN_WAIT_S = 20      # never give up sooner than this
+ACK_WAIT_FACTOR = 2.0    # x the radio's suggested timeout
+_pending_acks: dict[str, dict] = {}   # ack code -> what was sent
+_early_acks: dict[str, tuple[float, object]] = {}  # code -> (time, trip ms)
+
+
+def sent_info(r, name: str, prefix: str, text: str, kind: str) -> str:
+    """messages.log `info` for a send result; starts ACK tracking."""
+    if r.type == EventType.ERROR:
+        return f"FAILED {r.payload}"
+    p = r.payload or {}
+    raw = p.get("expected_ack")
+    route = "flood" if p.get("type") == 1 else "direct"
+    if not raw:
+        return f"sent {route}"
+    code = raw.hex()
+    wait = max(ACK_MIN_WAIT_S,
+               (p.get("suggested_timeout") or 0) / 1000 * ACK_WAIT_FACTOR)
+    item = {"name": name, "prefix": prefix, "text": text, "kind": kind,
+            "route": route, "sent": time.monotonic(), "wait": wait}
+    if code in _early_acks:  # the ACK beat MSG_SENT here
+        _, trip = _early_acks.pop(code)
+        ack_delivered(item, trip)
+    else:
+        _pending_acks[code] = item
+        asyncio.get_running_loop().call_later(wait, ack_timeout, code)
+    return f"sent {route} ack={code}"
+
+
+def ack_delivered(item: dict, trip) -> None:
+    rtt = f"{trip}ms" if trip is not None else \
+        f"~{(time.monotonic() - item['sent']) * 1000:.0f}ms"
+    log(f"   ack from {item['name']} for {item['kind']} ({rtt})")
+    msglog("IN", "ack", item["name"], item["prefix"], item["text"][:60],
+           f"delivered {item['kind']} rtt={rtt} ({item['route']})")
+
+
+def ack_timeout(code: str) -> None:
+    item = _pending_acks.pop(code, None)
+    if item is None:
+        return  # already acked
+    log(f"   NO ack from {item['name']} for {item['kind']} "
+        f"after {item['wait']:.0f}s ({item['route']})")
+    msglog("OUT", "noack", item["name"], item["prefix"], item["text"][:60],
+           f"no ack for {item['kind']} after {item['wait']:.0f}s "
+           f"({item['route']}) ack={code}")
+
+
+def on_ack_event(event) -> None:
+    p = event.payload or {}
+    code = p.get("code") or (event.attributes or {}).get("code")
+    if not code:
+        return
+    item = _pending_acks.pop(code, None)
+    if item is not None:
+        ack_delivered(item, p.get("trip_time"))
+        return
+    now = time.monotonic()
+    for k in [k for k, (t, _) in _early_acks.items() if now - t > 60]:
+        del _early_acks[k]
+    _early_acks[code] = (now, p.get("trip_time"))
+
+
 async def send_dm(mc: MeshCore, prefix: str, text: str, kind: str) -> bool:
     """Send a DM to a contact (by key prefix) and log it both ways."""
     text = text[:MAX_REPLY]
@@ -336,7 +405,7 @@ async def send_dm(mc: MeshCore, prefix: str, text: str, kind: str) -> bool:
     r = await mc.commands.send_msg(contact or prefix, text)
     failed = r.type == EventType.ERROR
     log(f"-> {name}: {text!r}" + (f"  (send failed: {r.payload})" if failed else ""))
-    msglog("OUT", kind, name, prefix, text, f"FAILED {r.payload}" if failed else "sent")
+    msglog("OUT", kind, name, prefix, text, sent_info(r, name, prefix, text, kind))
     return not failed
 
 
@@ -509,7 +578,8 @@ async def send_reboot_notice(mc: MeshCore) -> None:
         log(f"reboot notice to {name} failed: {r.payload}")
         msglog("OUT", "reboot-notice", name, REPORT_TO, text, f"FAILED {r.payload}")
         return  # try again on the next connect
-    msglog("OUT", "reboot-notice", name, REPORT_TO, text, "sent")
+    msglog("OUT", "reboot-notice", name, REPORT_TO, text,
+           sent_info(r, name, REPORT_TO, text, "reboot-notice"))
     os.makedirs(os.path.dirname(BOOT_ID_FILE), exist_ok=True)
     with open(BOOT_ID_FILE, "w") as f:
         f.write(current)
@@ -527,7 +597,8 @@ async def send_report(mc: MeshCore) -> None:
         log(f"report to {name} failed: {r.payload}")
         msglog("OUT", "report", name, REPORT_TO, text, f"FAILED {r.payload}")
         return
-    msglog("OUT", "report", name, REPORT_TO, text, "sent")
+    msglog("OUT", "report", name, REPORT_TO, text,
+           sent_info(r, name, REPORT_TO, text, "report"))
     _msgs_since_report = 0
     log(f"-> {name}: {text!r}")
 
@@ -577,7 +648,7 @@ async def handle_message(mc: MeshCore, event) -> None:
     log(f"-> {name}: {reply!r}" +
         (f"  (send failed: {r.payload})" if failed else ""))
     msglog("OUT", "reply", name, prefix, reply,
-           f"FAILED {r.payload}" if failed else "sent")
+           sent_info(r, name, prefix, reply, "reply"))
 
 
 async def load_channels(mc: MeshCore) -> None:
@@ -647,6 +718,13 @@ async def run_once() -> None:
         except Exception as exc:
             log(f"channel handler error: {exc}")
 
+    async def on_ack(event):
+        try:
+            on_ack_event(event)
+        except Exception as exc:
+            log(f"ack handler error: {exc}")
+
+    mc.subscribe(EventType.ACK, on_ack)
     mc.subscribe(EventType.CONTACT_MSG_RECV, on_msg)
     mc.subscribe(EventType.CHANNEL_MSG_RECV, on_channel_msg)
     mc.subscribe(EventType.ADVERTISEMENT, on_advert)
