@@ -246,6 +246,17 @@ of 415 MB, 4% of 117 GB SD used.
 - **The repo is public** — don't commit secrets, Wi-Fi details, or exact
   home coordinates.
 
+## Reticulum (2026-12-09)
+
+- `rns` 1.6.2 + `lxmf` 1.3.2 in the venv; `~/.reticulum/config` copied unchanged
+  from the PC (not in git). `rnsd -s` is the shared instance; log
+  `~/.reticulum/logfile`; check with `.venv/bin/rnstatus`.
+- Of the 3 TCP hosts only the PC config's "TCP Client Interface" connects
+  (traffic both ways, paths learned). Amsterdam and BetweenTheBorders testnet
+  hosts are down from the PC too.
+- Boot service: `sudo bash ~/RoboCore/systemd/install_rnsd.sh` (owner, once).
+- The MeshCore⇄LXMF relay is designed, not built: [docs/reticulum-relay.md](docs/reticulum-relay.md).
+
 ## Open items / ideas
 
 - **Power-loss test of the radio clock:** the reboots kept the radio powered,
@@ -313,4 +324,5 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `e02d4ce` | `join` / `leave` / `channels` commands; `add_channel.py` for private channels |
 | `eaeb768` | Notes: `join #test` tested |
 | `6b0afd6`, `308e683` | `add_channel.py create` with QR code and `secrets/` folder |
-| (this commit) | Docs for `create` |
+| `f57551c` | Docs for `create` |
+| (this commit) | Reticulum: rnsd service files, relay design doc |

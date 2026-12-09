@@ -1,0 +1,18 @@
+[Unit]
+Description=Reticulum shared instance (rnsd) for RoboCore
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=radiomanalpha
+Group=radiomanalpha
+WorkingDirectory=/home/radiomanalpha
+# -s = service mode: logs to ~/.reticulum/logfile instead of stdout
+ExecStart=/home/radiomanalpha/RoboCore/.venv/bin/rnsd -s
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
