@@ -119,6 +119,10 @@ def me(db, uid: int, role: str) -> list[str]:
     chans = channels_of(db, uid)
     if chans:
         parts.append("member of " + ", ".join(chans))
+    from rooms import rooms_of
+    rms = rooms_of(db, uid)
+    if rms:
+        parts.append("rooms " + ", ".join(rms))
     parts.append(f"share {'on' if p[5] else 'off'}")
     return parts
 

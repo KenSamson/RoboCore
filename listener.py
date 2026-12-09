@@ -25,6 +25,8 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     addchan/delchan #name -> put a hashtag channel on the radio / remove it (owner)
     members #ch, member add|del #ch NAME, chanpw #ch pw|-, ban/unban NAME #ch|all,
     bans    -> membership admin (owner)
+    >room text, rooms, who ROOM, use ROOM|-, mute ROOM 2h|off, join/leave ROOM
+            -> bot-hosted rooms (rooms.py); owner: radd, rdel, rpw, rset, kick
     queue   -> what's waiting to be sent, per person (owner)
     unpark NAME -> resume a parked person's messages now (owner)
     allow/deny/block NAME, users -> who may use the bot (owner):
@@ -81,9 +83,10 @@ from datetime import datetime
 from meshcore import EventType, MeshCore
 
 import members
+import rooms
 import playback
 import profiles
-from delivery import DeliveryEngine
+from delivery import DeliveryEngine, fit
 from robodb import YES, RoboDB, channel_kind, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
 
@@ -607,6 +610,9 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "verify": "verify #ch", "member": "member add|del #ch name", "members": "members #ch",
     "chanpw": "chanpw #ch pw|-", "ban": "ban name #ch|all [7d] [why]",
     "unban": "unban name [#ch]", "addchan": "addchan/delchan #ch",
+    "post": ">room text", "who": "who room", "use": "use room|-", "mute": "mute room 2h|off",
+    "radd": "radd room", "rdel": "rdel room", "rpw": "rpw room pw|-",
+    "rset": "rset room invite|readonly on|off", "kick": "kick name room",
     "describe": "describe #ch text", "allow": "allow/deny/block name",
     "perms": "perms name cmd,cmd", "user": "user name",
     "setinfo": "setinfo name field value", "unpark": "unpark name",
@@ -660,8 +666,17 @@ async def cmd_info(mc: MeshCore, msg: dict) -> str | list[str]:
     await load_channels(mc)
     if len(parts) > 1:
         found = find_channel(parts[1])
+        r = _room(parts[1]) if found is None else None
+        if r is not None:
+            desc = str(rooms.setting(db, r["name"], "description", "") or "")
+            desc = "" if desc.startswith("(no description") else desc + " | "
+            flags = ", ".join(f for f, on in (("password", r["pw_hash"]), ("invite-only", r["invite_only"]),
+                                              ("read-only", r["read_only"])) if on) or "open"
+            logged = str(rooms.setting(db, r["name"], "logged", "yes")).lower() in YES
+            return fit(f"room {r['name']}: {desc}{rooms._count(db, r['id'])} members, {flags} | "
+                       f"logged: {'yes' if logged else 'no'}", MAX_REPLY)
         if found is None:
-            return f"No channel '{parts[1][:20]}' here. Try: info"
+            return f"No channel or room '{parts[1][:20]}' here. Try: info, rooms"
         idx, name = found
         line = channel_info(name, MAX_REPLY - 20)
         return f"{line} ({channel_kind(name)}, slot {idx})"[:MAX_REPLY]
@@ -887,7 +902,7 @@ async def cmd_describe(mc: MeshCore, msg: dict) -> str:
 
 # --- Channel membership (members.py; spec section 12) ---------------------------
 
-SECRET_ARG = {"join": 2, "chanpw": 2}   # command -> index of a password word
+SECRET_ARG = {"join": 2, "chanpw": 2, "rpw": 2}   # command -> index of a password word
 
 
 def redact(text: str) -> str:
@@ -909,8 +924,11 @@ def _split_name_chan(words: list[str]) -> tuple[str, str | None, list[str]] | No
     """'Bob Smith #fam 7d spam' -> ('Bob Smith', '#fam', ['7d', 'spam']).
     'all' as the channel -> None. No channel word -> None overall."""
     for i, w in enumerate(words):
-        if i and (w.lower() == "all" or _chan_arg(w)):
+        if i and (w.lower() == "all" or _chan_arg(w) or _room(w)):
             chan = None if w.lower() == "all" else _chan_arg(w)
+            if chan is None and w.lower() != "all":
+                r = _room(w)
+                return " ".join(words[:i]), (r["id"], r["name"]), words[i + 1:]
             return " ".join(words[:i]), chan, words[i + 1:]
     return None
 
@@ -933,6 +951,14 @@ async def cmd_join(mc: MeshCore, msg: dict) -> str:
     if len(words) < 2:
         return "join #ch [password]. info lists the channels."
     chan = _chan_arg(words[1])
+    r = _room(words[1]) if chan is None else None
+    if r is not None:
+        uid = sender_uid(mc, msg)
+        if uid is None:
+            return "Rooms need the database and your full contact (send an advert)."
+        reply, since = rooms.join(db, uid, msg.get("_role", "user"), r["name"],
+                                  words[2] if len(words) > 2 else None)
+        return reply + queue_catchup(r, uid, since)
     if chan is None and msg.get("_role") == "owner" and words[1].startswith("#"):
         added = await cmd_addchan(mc, {"text": f"addchan {words[1]}"})
         chan = _chan_arg(words[1])
@@ -948,8 +974,11 @@ async def cmd_join(mc: MeshCore, msg: dict) -> str:
 async def cmd_leave(mc: MeshCore, msg: dict) -> str:
     words = (msg.get("text") or "").split()
     chan = _chan_arg(words[1]) if len(words) > 1 else None
+    r = _room(words[1]) if chan is None and len(words) > 1 else None
+    if r is not None:
+        return await _member_cmd(mc, msg, lambda uid: rooms.leave(db, uid, r["name"]))
     if chan is None:
-        return "leave #ch (stop being a member; the radio keeps the channel)"
+        return "leave #ch or leave ROOM"
     return await _member_cmd(mc, msg, lambda uid: members.leave(db, uid, chan))
 
 
@@ -991,7 +1020,18 @@ async def cmd_member(mc: MeshCore, msg: dict) -> str:
     """member add|del #ch NAME (owner)."""
     words = (msg.get("text") or "").split()
     if len(words) < 4 or words[1].lower() not in ("add", "del"):
-        return "member add|del #ch NAME"
+        return "member add|del #ch|ROOM NAME [reader|owner]"
+    r = _room(words[2]) if _chan_arg(words[2]) is None else None
+    if r is not None:
+        role = words[-1].lower() if words[-1].lower() in ("reader", "member", "owner") else "member"
+        who_words = words[3:-1] if role != "member" or words[-1].lower() == "member" else words[3:]
+        p, err = profiles.pick(db, " ".join(who_words))
+        if err:
+            return err
+        if words[1].lower() == "del":
+            return rooms.leave(db, p[0], r["name"], msg.get("_sender_name", "owner"))
+        reply, since = rooms.add(db, p[0], r["name"], role, msg.get("_sender_name", "owner"))
+        return reply + queue_catchup(r, p[0], since)
     chan = _chan_arg(words[2])
     if chan is None:
         return f"No channel '{words[2][:20]}'."
@@ -1020,8 +1060,9 @@ async def cmd_ban(mc: MeshCore, msg: dict) -> str:
     p, err = profiles.pick(db, split[0])
     if err:
         return err
-    return members.ban(db, p[0], split[1], split[2], sender_uid(mc, msg),
-                       msg.get("_sender_name", "owner"))
+    room = split[1] if isinstance(split[1], tuple) else None
+    return members.ban(db, p[0], None if room else split[1], split[2], sender_uid(mc, msg),
+                       msg.get("_sender_name", "owner"), room=room)
 
 
 async def cmd_unban(mc: MeshCore, msg: dict) -> str:
@@ -1033,13 +1074,201 @@ async def cmd_unban(mc: MeshCore, msg: dict) -> str:
     p, err = profiles.pick(db, split[0])
     if err:
         return err
-    return members.unban(db, p[0], split[1], sender_uid(mc, msg),
-                         msg.get("_sender_name", "owner"))
+    room = split[1] if isinstance(split[1], tuple) else None
+    return members.unban(db, p[0], None if room else split[1], sender_uid(mc, msg),
+                         msg.get("_sender_name", "owner"), room=room)
 
 
 async def cmd_bans(mc: MeshCore, msg: dict) -> str | list[str]:
     rows = members.bans(db) if db.state else []
     return pack(rows, "Bans: ") if rows else "No bans."
+
+
+# --- Rooms (rooms.py; spec sections 7 and 15) -----------------------------------
+
+def _room(arg: str | None) -> dict | None:
+    return rooms.row(db, arg) if arg and db.state is not None else None
+
+
+def queue_catchup(r: dict, uid: int, since: int | None) -> str:
+    """A member back in a room: queue what they missed (after `since`)."""
+    if since is None:
+        return ""
+    posts, skipped = rooms.catchup(db, r["id"], uid, since)
+    for seq, text in posts:
+        engine.enqueue_room(r["id"], seq, text, None, "", [uid],
+                            rooms.setting_int(db, r["name"], "ttl_days", 15) * 86400)
+    log(f"   catch-up {r['name']} for user {uid}: {len(posts)} post(s), {skipped} skipped")
+    if skipped:
+        return f" {len(posts)} missed post(s) coming; {skipped} older: last {r['name']} {len(posts) + skipped}"
+    return f" {len(posts)} missed post(s) coming." if posts else ""
+
+
+def on_room_done(message_id: str) -> None:
+    """Engine callback: every member's copy of a post has settled."""
+    try:
+        s = rooms.summary(db, message_id)
+    except Exception as exc:
+        log(f"room summary error: {exc}")
+        return
+    if s:
+        pubkey, text = s
+        row = db.state.execute("SELECT name FROM users WHERE pubkey = ?", (pubkey,)).fetchone()
+        engine.enqueue(pubkey, row[0] if row else pubkey[:12], text, "receipt")
+
+
+async def cmd_post(mc: MeshCore, msg: dict) -> str | list[str]:
+    """>room text, or plain text with a current room (use room)."""
+    text = (msg.get("text") or "").strip()
+    if text.startswith(">"):
+        parts = text[1:].split(maxsplit=1)
+        name, body = (parts[0] if parts else ""), (parts[1] if len(parts) > 1 else "")
+    else:
+        name, body = msg.get("_room", ""), text
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "Rooms need the database and your full contact (send an advert)."
+    err, plan = rooms.post(db, uid, msg.get("_sender_name", "?"), msg.get("_role", "user"),
+                           name, body, MAX_REPLY)
+    if err:
+        return err
+    n = engine.enqueue_room(plan["room_id"], plan["seq"], plan["text"], uid,
+                            msg.get("_sender_name", "?"), plan["recipients"], plan["ttl_s"])
+    log(f"   {plan['room']} #{plan['seq']} from {msg.get('_sender_name')}: queued to {n}")
+    if not plan["recipients"]:
+        return f"{plan['room']} #{plan['seq']} kept; nobody else is in {plan['room']} yet."
+    return []  # the radio's ACK is the receipt; a summary follows if someone's held
+
+
+async def cmd_rooms(mc: MeshCore, msg: dict) -> str | list[str]:
+    if db.state is None:
+        return "No database."
+    rows = rooms.listing(db, sender_uid(mc, msg))
+    if not rows:
+        return "No rooms yet."
+    out = pack(rows, "Rooms: ", ". * = yours. join NAME")
+    return out if len(out) > 1 else out[0]
+
+
+async def cmd_who(mc: MeshCore, msg: dict) -> str | list[str]:
+    words = (msg.get("text") or "").split()
+    r = _room(words[1] if len(words) > 1 else None)
+    if r is None:
+        return "who ROOM (rooms lists them)"
+    uid = sender_uid(mc, msg)
+    if msg.get("_role") != "owner" and not (uid and rooms.is_in(db, r["id"], uid)):
+        return f"who {r['name']} is for its members."
+    name, people = rooms.who(db, r["name"])
+    out = pack(people, f"{name} ({len(people)}): ")
+    return out if len(out) > 1 else out[0]
+
+
+async def cmd_use(mc: MeshCore, msg: dict) -> str:
+    words = (msg.get("text") or "").split()
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "Rooms need the database and your full contact (send an advert)."
+    if len(words) < 2:
+        cur = rooms.current(db, uid)
+        return f"Current room: {cur}. use - to stop." if cur else "use ROOM: plain text posts there."
+    return rooms.use(db, uid, words[1])
+
+
+async def cmd_mute(mc: MeshCore, msg: dict) -> str:
+    words = (msg.get("text") or "").split()
+    uid = sender_uid(mc, msg)
+    if uid is None or len(words) < 2:
+        return "mute ROOM 2h|1d|off"
+    return rooms.mute(db, uid, words[1], words[2] if len(words) > 2 else None)
+
+
+async def cmd_radd(mc: MeshCore, msg: dict) -> str:
+    """radd NAME: create a room here (or reopen a closed one). Owner."""
+    words = (msg.get("text") or "").split()
+    if len(words) != 2:
+        return "radd NAME (a-z 0-9 _ -, up to 20)"
+    await load_channels(mc)
+    return rooms.create(db, words[1], sender_uid(mc, msg), msg.get("_sender_name", "owner"),
+                        list(_channels.values()))
+
+
+async def cmd_rdel(mc: MeshCore, msg: dict) -> str:
+    words = (msg.get("text") or "").split()
+    if len(words) != 2:
+        return "rdel ROOM (closes it; radd ROOM reopens it)"
+    return rooms.close(db, words[1], msg.get("_sender_name", "owner"))
+
+
+async def cmd_rpw(mc: MeshCore, msg: dict) -> str:
+    words = (msg.get("text") or "").split()
+    if len(words) != 3:
+        return "rpw ROOM <password> (one word), or rpw ROOM - to remove it"
+    return rooms.set_password(db, words[1], words[2], msg.get("_sender_name", "owner"))
+
+
+async def cmd_rset(mc: MeshCore, msg: dict) -> str:
+    words = (msg.get("text") or "").split()
+    if len(words) != 4:
+        return "rset ROOM invite|readonly on|off"
+    return rooms.set_flag(db, words[1], words[2], words[3], msg.get("_sender_name", "owner"))
+
+
+async def cmd_kick(mc: MeshCore, msg: dict) -> str:
+    """kick NAME ROOM: remove someone from a room (they may rejoin; ban to stop that)."""
+    words = (msg.get("text") or "").split()
+    if len(words) < 3 or _room(words[-1]) is None:
+        return "kick NAME ROOM"
+    p, err = profiles.pick(db, " ".join(words[1:-1]))
+    if err:
+        return err
+    return rooms.leave(db, p[0], words[-1], msg.get("_sender_name", "owner"))
+
+
+async def _room_playback(mc: MeshCore, msg: dict, mode: str, r: dict, words: list[str]) -> str:
+    prefix = msg.get("pubkey_prefix", "")
+    contact = mc.get_contact_by_key_prefix(prefix)
+    pubkey = (contact or {}).get("public_key", "")
+    if not pubkey or db.state is None:
+        return "Can't queue playback for you (unknown contact or no database)."
+    name = contact.get("adv_name", prefix)
+    uid = engine.user_id(pubkey, name)
+    role = msg.get("_role", "user")
+    _, num, explicit_all, err = playback.parse(words, mode)
+    why = err or rooms.may_play(db, r, uid, role) or playback.rate_limited(db, uid, role)
+    if why:
+        return why
+    keep = rooms.setting_int(db, r["name"], "keep", 500)
+    if mode == "last":
+        n = keep if explicit_all else min(max(1, int(num)), keep) if num else \
+            db.get_int("playback", "default_n", 10)
+        rows, total = rooms.playback_rows(db, r, None, n)
+        what = f"last {len(rows)} of {total}"
+    else:
+        days = min(int(num) if num else 1, db.get_int("playback", "max_days", 14))
+        if days < 1:
+            return f"days must be 1 or more, e.g. days {r['name']} 2"
+        n = days
+        rows, total = rooms.playback_rows(db, r, int(time.time()) - days * 86400,
+                                          keep if explicit_all else
+                                          db.get_int("playback", "max_messages", 100))
+        what = f"{len(rows)} of {total} from the last {days} day{'s' if days != 1 else ''}"
+    if not rows:
+        return f"{r['name']}: nothing in that range."
+    dms = playback.lines_to_dms(rooms.lines(rows), MAX_REPLY)
+    end = f"end of {r['name']} ({len(rows)})"
+    if len((dms[-1] + "\n" + end).encode("utf-8")) <= MAX_REPLY:
+        dms[-1] += "\n" + end
+    else:
+        dms.append(end)
+    rid = db.state.execute(
+        "INSERT INTO playback_requests (user_id, target_kind, room_id, mode, n, matched, queued,"
+        " state) VALUES (?, 'room', ?, ?, ?, ?, ?, 'sending')",
+        (uid, r["id"], mode, n, total, len(rows))).lastrowid
+    if not engine.enqueue_many(pubkey, name, dms, "playback", request_id=rid):
+        return "Playback couldn't be queued (database problem, see listener.log)"
+    log(f"   playback {mode} {r['name']} for {name}: {len(rows)} lines in {len(dms)} DMs")
+    return fit(f"{r['name']}: {what}, oldest first, {len(dms)} msg{'s' if len(dms) != 1 else ''}"
+               + (". stop to cancel" if len(dms) > 3 else ""), MAX_REPLY)
 
 
 # --- Profile commands (profiles.py; spec section 14) ---------------------------
@@ -1172,6 +1401,9 @@ async def _playback(mc: MeshCore, msg: dict, mode: str) -> str:
     pubkey = (contact or {}).get("public_key", "")
     if not pubkey or db.state is None:
         return "Can't queue playback for you (unknown contact or no database)."
+    words = (msg.get("text") or "").split()[1:]
+    if words and find_channel(words[0]) is None and _room(words[0]):
+        return await _room_playback(mc, msg, mode, _room(words[0]), words)
     name = contact.get("adv_name", prefix)
     uid = engine.user_id(pubkey, name)
     plan = playback.request(db, mode=mode, words=(msg.get("text") or "").split()[1:],
@@ -1254,6 +1486,16 @@ COMMANDS = {
     "block": cmd_block,
     "perms": cmd_perms,
     "users": cmd_users,
+    "post": cmd_post,
+    "rooms": cmd_rooms,
+    "who": cmd_who,
+    "use": cmd_use,
+    "mute": cmd_mute,
+    "radd": cmd_radd,
+    "rdel": cmd_rdel,
+    "rpw": cmd_rpw,
+    "rset": cmd_rset,
+    "kick": cmd_kick,
     "members": cmd_members,
     "member": cmd_member,
     "chanpw": cmd_chanpw,
@@ -1377,6 +1619,8 @@ async def handle_message(mc: MeshCore, event) -> None:
                       owner=prefix in ALLOWED_SENDERS)
     engine.heard(prefix)  # resumes their parked messages, if any
     word = text.split()[0].lower() if text else ""
+    if text.startswith(">") and len(text) > 1:
+        word = "post"  # >room text
     role = sender_role(prefix)
     can = commands_for(role, prefix)
     if role == "blocked":
@@ -1411,6 +1655,11 @@ async def handle_message(mc: MeshCore, event) -> None:
     _msgs_since_boot += 1
     _msgs_since_report += 1
 
+    if word not in COMMANDS and "post" in can and db.state is not None:
+        uid = sender_uid(mc, msg)  # plain text with a current room posts there
+        cur = rooms.current(db, uid) if uid else None
+        if cur:
+            word, msg["_room"] = "post", cur
     handler = COMMANDS.get(word) if word in can else None
     msg["_sender_name"] = name
     msg["_role"] = role
@@ -1544,6 +1793,7 @@ async def run_once() -> None:
         await load_channels(mc)
         await mc.start_auto_message_fetching()
         log(f"listening on {PORT} as {mc.self_info.get('name', '?')}")
+        engine.on_room_done = on_room_done  # tell authors how their room posts went
         sender = asyncio.create_task(engine.run(mc))
         await send_reboot_notice(mc)
         adverts = asyncio.create_task(advert_loop(mc))

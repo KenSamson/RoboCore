@@ -90,6 +90,7 @@ class DeliveryEngine:
         self.last_send = 0.0           # monotonic time of the last packet
         self.last_house = 0.0          # last expiry/cleanup run
         self.wake: asyncio.Event | None = None
+        self.on_room_done = None       # callback(message_id) when a room post has settled
         self.load_settings()
 
     # ---------- settings ----------
@@ -174,6 +175,59 @@ class DeliveryEngine:
         if self.wake is not None:
             self.wake.set()
         return len(texts)
+
+    def enqueue_room(self, room_id: int, seq: int, text: str, author_id: int | None,
+                     author_label: str, recipients: list[int], ttl_s: int | None = None) -> int:
+        """Queue one room post to members (user ids), one delivery each.
+        Reuses the post's message row if it's still there (catch-up)."""
+        if self.sql is None or not recipients:
+            return 0
+        now = int(time.time())
+        mkind, prio = KINDS["room"]
+        try:
+            with self.tx():
+                row = self.sql.execute("SELECT id FROM messages WHERE room_id = ? AND room_seq = ?",
+                                       (room_id, seq)).fetchone()
+                if row:
+                    mid = row[0]
+                else:
+                    mid = uuid.uuid4().hex
+                    self.sql.execute(
+                        "INSERT INTO messages (id, kind, log_kind, author_id, author_label, room_id,"
+                        " room_seq, text, priority, created_at, expires_at)"
+                        " VALUES (?, ?, 'room', ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (mid, mkind, author_id, author_label, room_id, seq, text, prio, now,
+                         now + (ttl_s or self.ttl_s)))
+                for uid in recipients:
+                    self.sql.execute(
+                        "INSERT INTO deliveries (message_id, recipient_id, transport, radio_id,"
+                        " priority, created_at) VALUES (?, ?, 'meshcore', ?, ?, ?)",
+                        (mid, uid, self.db.radio_id, prio, now))
+        except Exception as exc:
+            self.db._fail("queue room", exc)
+            return 0
+        if self.wake is not None:
+            self.wake.set()
+        return len(recipients)
+
+    def _room_progress(self, d: dict) -> None:
+        """After a room delivery settles: once none of the post's deliveries
+        is still queued or in flight, hand it to on_room_done (once)."""
+        if not d.get("room_id") or self.on_room_done is None:
+            return
+        try:
+            pending = self.sql.execute(
+                "SELECT 1 FROM deliveries WHERE message_id = ? AND state IN ('queued', 'inflight')"
+                " LIMIT 1", (d["message_id"],)).fetchone()
+            if pending:
+                return
+            n = self.sql.execute("UPDATE messages SET reported_at = unixepoch()"
+                                 " WHERE id = ? AND reported_at IS NULL",
+                                 (d["message_id"],)).rowcount
+            if n:
+                self.on_room_done(d["message_id"])
+        except Exception as exc:
+            self.db._fail("room progress", exc)
 
     def cancel(self, pubkey: str, kind: str) -> int:
         """Cancel someone's waiting messages of one kind (e.g. playback);
@@ -279,6 +333,7 @@ class DeliveryEngine:
         cur = self.sql.execute(
             "SELECT d.id, d.state, d.attempts, d.route, d.sent_ts, d.sent_at, d.ack_codes,"
             " d.recipient_id, d.created_at, d.prefix, m.text,"
+            " m.id AS message_id, m.room_id, m.room_seq,"
             " COALESCE(m.log_kind, m.kind) AS kind,"
             " u.pubkey, u.name"
             " FROM deliveries d JOIN messages m ON m.id = d.message_id"
@@ -401,6 +456,7 @@ class DeliveryEngine:
                           info={"delivery": did})
         else:
             self._update(did, state="failed", last_error="no ack")
+        self._room_progress(d)
         self.wake.set()
 
     def _update(self, did: int, **cols) -> None:
@@ -440,6 +496,11 @@ class DeliveryEngine:
         rtt = f"{trip}ms" if trip is not None else f"~{rtt_ms}ms"
         self._update(did, state="acked", delivered_at=int(now), rtt_ms=rtt_ms,
                      last_error=None)
+        if d.get("room_id"):  # the member's place in the room moves on
+            self.sql.execute(
+                "UPDATE room_members SET last_delivered_seq = MAX(last_delivered_seq, ?)"
+                " WHERE room_id = ? AND user_id = ?", (d["room_seq"], d["room_id"], d["recipient_id"]))
+            self._room_progress(d)
         retries = max(0, d["attempts"] - 1)
         after = (f" after retry {retries}{' (flood)' if retries == MAX_ATTEMPT else ''}"
                  if retries and not late else "")

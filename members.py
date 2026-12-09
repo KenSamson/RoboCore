@@ -58,13 +58,15 @@ def is_member(db, uid: int, chan_id: int) -> str | None:
     return row[0] if row else None
 
 
-def active_ban(db, uid: int, chan_id: int | None):
-    """(id, scope, reason, expires_at) of a ban covering this channel, or None."""
+def active_ban(db, uid: int, chan_id: int | None, room_id: int | None = None):
+    """(id, scope, reason, expires_at) of a ban covering this channel (or
+    room), or None."""
     return db.state.execute(
         "SELECT id, scope, reason, expires_at FROM bans WHERE user_id = ? AND lifted_at IS NULL"
         " AND (expires_at IS NULL OR expires_at > unixepoch())"
-        " AND (scope = 'all' OR (scope = 'channel' AND channel_id = ?))"
-        " ORDER BY scope = 'all' DESC LIMIT 1", (uid, chan_id or -1)).fetchone()
+        " AND (scope = 'all' OR (scope = 'channel' AND channel_id = ?)"
+        "      OR (scope = 'room' AND room_id = ?))"
+        " ORDER BY scope = 'all' DESC LIMIT 1", (uid, chan_id or -1, room_id or -1)).fetchone()
 
 
 def ban_text(ban, channel: str) -> str:
@@ -284,8 +286,10 @@ DURATION_RE = re.compile(r"^(\d+)([mhdw])$", re.I)
 UNIT_S = {"m": 60, "h": 3600, "d": 86400, "w": 604800}
 
 
-def ban(db, uid: int, channel: str | None, words: list[str], by_uid: int | None, by: str) -> str:
-    """channel None = everything. words: optional duration (30m/12h/7d/2w), then reason."""
+def ban(db, uid: int, channel: str | None, words: list[str], by_uid: int | None, by: str,
+        room: tuple[int, str] | None = None) -> str:
+    """channel and room None = everything; room = (id, name) for a room ban.
+    words: optional duration (30m/12h/7d/2w), then reason."""
     expires = None
     if words and DURATION_RE.match(words[0]):
         m = DURATION_RE.match(words[0])
@@ -293,7 +297,10 @@ def ban(db, uid: int, channel: str | None, words: list[str], by_uid: int | None,
         words = words[1:]
     reason = " ".join(words)[:80] or None
     name, _ = _name(db, uid)
-    if channel is None:
+    room_id = None
+    if room is not None:
+        scope, chan_id, room_id, target = "room", None, room[0], room[1]
+    elif channel is None:
         scope, chan_id, target = "all", None, "everything"
     else:
         row = channel_row(db, channel)
@@ -304,13 +311,19 @@ def ban(db, uid: int, channel: str | None, words: list[str], by_uid: int | None,
     try:
         db.state.execute(  # replace an open ban of the same scope
             "UPDATE bans SET lifted_at = unixepoch(), lifted_by = ? WHERE user_id = ? AND scope = ?"
-            " AND IFNULL(channel_id, 0) = IFNULL(?, 0) AND lifted_at IS NULL",
-            (by_uid, uid, scope, chan_id))
+            " AND IFNULL(channel_id, 0) = IFNULL(?, 0) AND IFNULL(room_id, 0) = IFNULL(?, 0)"
+            " AND lifted_at IS NULL", (by_uid, uid, scope, chan_id, room_id))
         db.state.execute(
-            "INSERT INTO bans (user_id, scope, channel_id, reason, banned_by, expires_at)"
-            " VALUES (?, ?, ?, ?, ?, ?)", (uid, scope, chan_id, reason, by_uid, expires))
-        if chan_id is None:
+            "INSERT INTO bans (user_id, scope, channel_id, room_id, reason, banned_by, expires_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)", (uid, scope, chan_id, room_id, reason, by_uid, expires))
+        if scope == "room":
+            gone = db.state.execute(
+                "UPDATE room_members SET left_at = unixepoch() WHERE user_id = ? AND room_id = ?"
+                " AND left_at IS NULL", (uid, room_id)).rowcount
+        elif chan_id is None:
             gone = db.state.execute("DELETE FROM channel_members WHERE user_id = ?", (uid,)).rowcount
+            gone += db.state.execute("UPDATE room_members SET left_at = unixepoch() WHERE user_id = ?"
+                                     " AND left_at IS NULL", (uid,)).rowcount
         else:
             gone = db.state.execute("DELETE FROM channel_members WHERE user_id = ? AND channel_id = ?",
                                     (uid, chan_id)).rowcount
@@ -320,15 +333,21 @@ def ban(db, uid: int, channel: str | None, words: list[str], by_uid: int | None,
         raise
     until = time.strftime(" until %m/%d %H:%M", time.localtime(expires)) if expires else ""
     _log(db, uid, f"banned from {target}{until}" + (f": {reason}" if reason else ""), by,
-         None if chan_id is None else target)
+         target if chan_id is not None else None)
     return (f"{name} banned from {target}{until}" + (f" ({reason})" if reason else "") +
-            (f"; removed from {gone} channel(s)" if gone else "") +
+            (f"; removed from {gone} channel(s)/room(s)" if gone else "") +
             ". The bot won't let them join or replay it; it can't stop them reading on air.")
 
 
-def unban(db, uid: int, channel: str | None, by_uid: int | None, by: str) -> str:
+def unban(db, uid: int, channel: str | None, by_uid: int | None, by: str,
+          room: tuple[int, str] | None = None) -> str:
     name, _ = _name(db, uid)
-    if channel is None:
+    if room is not None:
+        n = db.state.execute("UPDATE bans SET lifted_at = unixepoch(), lifted_by = ?"
+                             " WHERE user_id = ? AND scope = 'room' AND room_id = ?"
+                             " AND lifted_at IS NULL", (by_uid, uid, room[0])).rowcount
+        target = room[1]
+    elif channel is None:
         n = db.state.execute("UPDATE bans SET lifted_at = unixepoch(), lifted_by = ?"
                              " WHERE user_id = ? AND lifted_at IS NULL", (by_uid, uid)).rowcount
         target = "everything"

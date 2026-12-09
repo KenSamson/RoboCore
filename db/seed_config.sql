@@ -90,7 +90,8 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('room:*', 'description', '(no description yet)', 'one line, shown by info', 'seed'),
 ('room:*', 'logged',      'yes',  'yes/no, as for channels', 'seed'),
 ('room:*', 'playback',    'members', 'members / no', 'seed'),
-('room:*', 'ttl_days',    '7',    'undelivered posts expire after this', 'seed'),
+('room:*', 'ttl_days',    '15',   'undelivered posts expire after this', 'seed'),
 ('room:*', 'max_members', '32',   NULL, 'seed'),
 ('room:*', 'keep',        '500',  'posts held for catch-up and playback', 'seed'),
-('room:*', 'catchup_max', '100',   'most posts sent to a member coming back; older ones on request', 'seed');
+('room:*', 'catchup_max', '100',   'most posts sent to a member coming back; older ones on request', 'seed'),
+('room:*', 'summary',     'held', 'tell the author how a post went: all / held (only when someone missed it) / no', 'seed');
