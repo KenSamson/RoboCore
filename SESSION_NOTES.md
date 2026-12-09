@@ -123,6 +123,7 @@ was imported.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 13:45 | Viewers so the owner needn't use SQL: `show_config.py`, `show_history.py`, `watch_channel.py` (read-only; tested on the Pi). History is ordered by time, since the imported rows got later ids than the first new ones |
 | 13:34 | `info` / `info #name` (by DM, open to anyone with a 30 s cooldown) and `!info` / `!help` in channels (answered on the channel, 5 min cooldown) deployed; on air 13:39–13:40 ✅: `info` and `info #test` answered and ACKed (0.7 s), `!info` in #test answered on the channel 3 s later |
 | 13:30 | `import_msglog.py --write`: 141 old TSV lines imported (0 unreadable); re-run imports nothing |
 | ~13:35 | State DB schema v2 on the Pi (live, no restart): `bans` table and an optional channel join password. Bans and membership only govern what the bot does (playback, relays); reading a channel on air is decided by its key alone |
@@ -174,6 +175,7 @@ telemetry/location permission for the RoboCore-One contact.
 | `docs/reticulum-relay.md` | Research and proposed design for the MeshCore⇄LXMF relay (not built) |
 | `db_init.py` | Create/upgrade the state and log databases in `data/` (schema files in `db/`), seed config; `--check` reports versions, tables, rows, integrity. Safe to re-run; doesn't touch the radio |
 | `robodb.py` | Database access for the listener: settings (`get`, channel lookups with `channel:*` fallback), log events, radios/channels/users/contacts, RAM ring for unlogged channels. Never lets a DB problem stop the listener |
+| `show_config.py`, `show_history.py`, `watch_channel.py`, `dbview.py` | Read-only viewers: settings + channel table; history with filters and search; live channel watch (every 10 s). `dbview.py` holds the shared formatting |
 | `import_msglog.py` | One-time import of `logs/messages.log*` into the log DB (dry run without `--write`; never doubles rows) |
 | `db/state_schema.sql`, `db/log_schema.sql`, `db/seed_config.sql` | Schema v1 of both databases and the default settings |
 | `docs/room-server-research.md` | How MeshCore's room server firmware works (login, posts, ACKed per-member push, limits) and options for RoboCore |
@@ -468,6 +470,9 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 sudo systemctl restart rnsd                                          # after editing ~/.reticulum/config
 cd ~/RoboCore && .venv/bin/python add_channel.py list               # radio channels
 cd ~/RoboCore && .venv/bin/python db_init.py --check                # databases
+cd ~/RoboCore && ./show_config.py                                   # all settings + channels
+cd ~/RoboCore && ./show_history.py 100 -m                           # last 100 messages
+cd ~/RoboCore && ./watch_channel.py test                            # watch #test live
 cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlite3.connect("data/robocore.db").execute("select line from v_config_ini")]'   # all settings
 ```
 
@@ -521,4 +526,7 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `141dd37` | Notes: schema v2 |
 | `6313433` | `info` by DM (also for anyone), `!info` / `!help` in channels |
 | `5e5fd71` | Docs: info commands |
-| (this commit) | Notes: info tested on air |
+| (earlier) | Notes: info tested on air |
+| `dd2a990` | Viewers: `show_config.py`, `show_history.py`, `watch_channel.py` |
+| (next) | History ordered by time |
+| (this commit) | Docs: viewers |

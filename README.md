@@ -41,6 +41,17 @@ python radio_info.py
   `db/seed_config.sql`) and logs every event to `robocore-log.db`.
   Channel messages follow `[channel:<name>] logged` (default `yes`);
   unlogged channels keep text only in RAM.
+- **Viewers (no SQL needed, read-only, safe while the listener runs):**
+  - `./show_config.py [TOPIC…] [--changed] [--no-notes]` — all settings,
+    INI style with what each means and who changed it, then the radio's
+    channels with their effective settings (logged, keep, playback…).
+  - `./show_history.py [N] [-d DAYS] [-c CHANNEL] [-p NAME] [-k KINDS] [-m] [-s WORDS] [-i]`
+    — the last N events (default 50), oldest first; filter by channel,
+    person, kind (`-m` = messages only), full-text search, `-i` for
+    route/ACK/SNR notes. Pipe to `less -R` for long output.
+  - `./watch_channel.py [CHANNEL] [-n 10] [--every 10] [--everything]` —
+    the last few messages, then new ones as they arrive (checked every
+    10 s). Ctrl-C to stop.
 - `import_msglog.py [--write]` — one-time import of the old
   `logs/messages.log*` into the log DB (dry run without `--write`).
 - `add_channel.py list | create NAME | add NAME | remove NAME` — manage the
