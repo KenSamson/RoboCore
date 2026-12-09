@@ -1,4 +1,4 @@
-# RoboCore — Session Notes (evening of 2026-12-08 → 11:00 on 2026-12-09)
+# RoboCore — Session Notes (evening of 2026-12-08 → late morning of 2026-12-09)
 
 What was built, what works, what's in place on the Pi, and what we learned
 along the way. See [README.md](README.md) for day-to-day usage.
@@ -15,7 +15,7 @@ status report every 12 hours, announces reboots, logs every message, and
 rotates its logs. Both nodes now share telemetry with each other. Everything
 was tested over the mesh, including remote reboot and crash recovery.
 
-## 2026-12-09 morning in one paragraph
+## 2026-12-09 in one paragraph
 
 Fixed the `advert` command answering "skipped" every time (it was a
 resent copy of the same DM, not the timer), made the listener log channel
@@ -27,6 +27,9 @@ on the Pi with the PC's config, made `rnsd` a boot service, turned off
 transport (routing for others), and added 8 tested public nodes (4 US,
 4 abroad). The MeshCore⇄Reticulum relay was researched and designed
 ([docs/reticulum-relay.md](docs/reticulum-relay.md)) but not built.
+Finally, every outgoing DM is now tracked for delivery: `IN ack` with the
+round-trip time, otherwise a direct retry at 30 s, a path reset and
+flood-routed resend at 60 s, and `OUT noack` at 90 s.
 
 ## Current status at a glance
 
@@ -36,7 +39,7 @@ transport (routing for others), and added 8 tested public nodes (4 US,
 | Pi | Raspberry Pi Zero 2 W, Debian 13 "trixie" (Raspberry Pi OS 64-bit), Python 3.13.5, hostname `RoboCore-One` |
 | Radio | MeshCore companion on USB `/dev/ttyACM0` (CH340, `usb-1a86_USB_Single_Serial…`), node name **RoboCore-One** |
 | Radio settings | 910.525 MHz, BW 62.5 kHz, SF7, CR 4/5, 20 dBm; location set and advertised |
-| Mesh link | Two-way DMs with **RadioManAlpha** confirmed (ack received, replies read); RoboCore-One now has a direct, zero-hop route to it |
+| Mesh link | Two-way DMs with **RadioManAlpha** confirmed; direct, zero-hop route. Replies are acked in ~0.8 s, reports ~2.1 s |
 | Listener | `listener.py` running as systemd service `robocore-listener` (starts at boot, auto-restarts 10 s after a crash) |
 | Crash restart | Tested ✅: `kill -9` at 23:52:02 → systemd restarted it, back listening 23:52:13 (`NRestarts=1`) |
 | Commands over mesh | `ping`, `temp`, `status`, `where`, `advert`, `reboot`, `help` — all tested from RadioManAlpha ✅; `channels`, `join #name`, `leave #name` added 2026-12-09; `join #test` tested, #test messages logged ✅ |
@@ -44,9 +47,9 @@ transport (routing for others), and added 8 tested public nodes (4 US,
 | RoboCore-One telemetry | Radio telemetry modes base/loc/env = 1 (per-contact); RadioManAlpha flags `0x0e` (base + location + environment) — set by `grant_telemetry.py`, read back ✅. Tested from the app ✅: battery and temperature, **no location** (the radio has no GPS; telemetry location comes only from a GPS sensor, not the advert position). Answered by the radio firmware, so it doesn't appear in the Pi's logs |
 | Remote reboot | `reboot` over the mesh tested ✅ (23:36:56 request → back up and reporting 23:38:08) |
 | Boot behaviour | Tested ✅ (3 reboots under cron, 1 under systemd at 23:53): listener starts, waits for NTP (~40 s), sets radio clock, sends reboot notice + flood advert + report |
-| Message log | `logs/messages.log` verified ✅ for IN (`cmd`) and OUT (`reply`, `reboot-notice`, `advert`, `report`) |
+| Message log | `logs/messages.log` verified ✅ for IN (`cmd`, `dup`, `chan`, `ack`) and OUT (`reply`, `reboot-notice`, `advert`, `report`, `retry`); `noack` not seen yet |
 | Log rotation | `/etc/logrotate.d/robocore` installed ✅; forced rotation at 23:58 produced dated copies, and new lines (ping at 23:59:38) landed cleanly in the emptied logs |
-| DM delivery | Every outgoing DM tracked: `IN ack` with round-trip time ✅ (report 11:08 acked in 2.2 s; replies ~0.8 s). No ACK → `OUT retry` at 30 s (direct), at 60 s path reset + **flood** resend, `OUT noack` at 90 s; an ACK to any attempt = `IN ack … after retry N`. Tested with a fake radio ✅; not yet seen on air |
+| DM delivery | Every outgoing DM tracked: `IN ack` with round-trip time ✅ (report 11:08 acked in 2.2 s; replies ~0.8 s). No ACK → `OUT retry` at 30 s (direct), at 60 s path reset + **flood** resend, `OUT noack` at 90 s; an ACK to any attempt = `IN ack … after retry N`. All paths tested with a fake radio ✅. On air: the 11:15 report needed the 30 s direct retry and was acked 0.8 s later ✅; flood step and `noack` not needed yet |
 | Duplicate DMs | Resent copies (same sender timestamp + text) ignored and logged as `IN dup` ✅; `advert` confirmed fixed by the owner at 10:14 |
 | Channels | Channel messages logged as `IN chan` ✅ (Public test 10:20). Radio has 8 slots: `0=Public`, `1=#test` (joined over the mesh, message logged 10:26 ✅) |
 | Private channels | `add_channel.py create/add/remove/list` on the Pi; QR + files tested with a dummy secret ✅; no real private channel created yet |
@@ -89,7 +92,8 @@ transport (routing for others), and added 8 tested public nodes (4 US,
 | 10:59 | Pi config: transport off, dead testnet hosts disabled, 8 public nodes added; `rnsd` restarted, all 9 interfaces up |
 | 11:08 | ACK tracking for outgoing DMs deployed; report acked in 2182 ms |
 | 11:12 | One automatic retry 30 s after an unacknowledged DM deployed |
-| 11:16 | Third attempt at 60 s: path reset + flood-routed resend; give up at 90 s |
+| 11:15 | Third attempt at 60 s (path reset + flood resend), give up at 90 s, deployed. The restart's report wasn't acked; the direct retry at 11:15:51 was, in 0.8 s: first real retry ✅ |
+| ~11:20 | Session notes brought up to date |
 
 ## One-time setup that was done (in case it ever has to be redone)
 
@@ -170,9 +174,20 @@ telemetry/location permission for the RoboCore-One contact.
 
    Commands are case-insensitive (`Ping` works). `msgs N new/M boot` = messages handled since the last 12-hour report /
    since the listener started.
-5. **Adverts heard** from other nodes are logged (`advert heard from X loc=…`
+   A resent copy of a command (same sender, `sender_timestamp` and text,
+   within 15 min) is logged as `IN dup` and not run again. A commanded
+   advert waits 3 s so the ACK for the command gets out first.
+5. **Delivery tracking:** every DM it sends (reply, report, reboot notice,
+   `where` follow-up) is followed in `messages.log` by `IN ack` (with
+   round-trip time). Without an ACK: resent at 30 s on the same route, at
+   60 s the contact's path is reset and it is resent flood-routed, and at
+   90 s `OUT noack`. Retries reuse the timestamp with attempt 1 / 2.
+6. **Channels:** messages on the radio's channels (now `Public`, `#test`)
+   are logged as `IN chan`; channel names (never secrets) are logged at each
+   start. Channel messages never run commands and are never acknowledged.
+7. **Adverts heard** from other nodes are logged (`advert heard from X loc=…`
    and an `IN advert` line in `messages.log`).
-6. **Reconnects** every 10 s if the radio disconnects; if the process itself
+8. **Reconnects** every 10 s if the radio disconnects; if the process itself
    dies, systemd restarts it after 10 s.
 
 ## What's set up on the Pi
@@ -360,7 +375,8 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 - **Relay questions for the owner** (end of docs/reticulum-relay.md): first
   address-book entries, propagation node, the bot's LXMF name, whether
   unknown Reticulum senders reach RadioManAlpha.
-- **Untested:** `leave #name` over the mesh; `add_channel.py add/create` with
+- **Untested:** the flood-routed retry and `noack` on air (e.g. with
+  RadioManAlpha switched off); `leave #name` over the mesh; `add_channel.py add/create` with
   a real private channel; scanning the generated QR in the MeshCore app.
 - **PC Reticulum config** still lists the two dead testnet hosts and none of
   the new nodes; copy changes back if wanted.
@@ -426,4 +442,5 @@ cd ~/RoboCore && .venv/bin/python add_channel.py list               # radio chan
 | `53e179f` | Docs: ACK tracking |
 | `e5a0a4a` | One retry 30 s after an unacknowledged DM |
 | `28461df` | Docs: retry |
-| (this commit) | Flood-routed third attempt at 60 s, give up at 90 s |
+| `abc2e19` | Flood-routed third attempt at 60 s, give up at 90 s |
+| (this commit) | Notes: everything from 2026-12-09 |
