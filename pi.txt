@@ -1,0 +1,5 @@
+
+vcgencmd get_throttled      0 means never throttled
+
+vcgencmd measure_temp
+
