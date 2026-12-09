@@ -597,7 +597,7 @@ text) so a copy of it alone is enough for searches and recaps.
 | Phase | Delivers | Test |
 |---|---|---|
 | 0a | **Done:** both databases created on the Pi (`db_init.py`, schema v1, config seeded) | `db_init.py --check` |
-| 0b | **Done (2026-12-09):** listener settings from `config` (re-read every minute); every event to the log DB (channel `logged`, RAM ring for unlogged); fills `radios`, `channels`, `users`, `contacts_seen`; old `messages.log` imported. **Still to do:** `info`/`!info`; ACK/retry state moved into `deliveries`; round-robin engine | restart mid-retry resumes; `!info` on #test |
+| 0b | **Done (2026-12-09):** listener settings from `config` (re-read every minute); every event to the log DB (channel `logged`, RAM ring for unlogged); fills `radios`, `channels`, `users`, `contacts_seen`; old `messages.log` imported. `info`, `!info`, `!help` (13:34). **Still to do:** ACK/retry state moved into `deliveries`; round-robin engine | restart mid-retry resumes; `!info` on #test |
 | 1 | Playback `last`/`days`/`stop`; profile commands (`me`, `set`, …); `get`/`set` config; local DM relay `@name`, mailbox, parking, receipts | RadioManAlpha ↔ a second local node |
 | 2 | Local rooms (join/post/catch-up/reports), room-server-style CLI | 2–3 local members |
 | 3 | Reticulum people as addresses (LXMF in/out) | Sideband/MeshChat user ↔ RadioManAlpha |

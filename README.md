@@ -67,7 +67,14 @@ python radio_info.py
   | `channels` | the radio's channel slots and names |
   | `join #name` | adds a hashtag channel (key comes from the name) so its messages get logged |
   | `leave #name` | removes a hashtag channel |
+  | `info`   | every channel and whether it's logged; `info #test` for one (description, logging). **Anyone** may send this (`[bot] public_commands`, one answer per sender per 30 s) |
   | `help`   | list of commands                                          |
+
+  In a channel, anyone can post **`!info`** (this channel's description and
+  whether it's logged) or **`!help`**; the bot answers in the channel, at
+  most once per channel per 5 minutes (`[channel:*] info_cooldown_s`).
+  Set a channel's description in `config` (topic `channel:#name`, field
+  `description`).
 
   On startup it also sets the radio's clock from the Pi, so it replaces the
   separate `sync_radio_time.py` boot job. It sends a flood advert at startup
