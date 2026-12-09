@@ -114,7 +114,7 @@ descriptions/roles). The bot re-reads within a minute.
 
 | Topic | Holds |
 |---|---|
-| `bot` | `allowed_senders` (owners), `report_to`, `public_commands` (`info, help`), `user_commands` (`ping, temp, status, where, channels, info, help`), `public_cooldown_s`, `welcome_on_allow`, `tag` |
+| `bot` | `allowed_senders` (owners), `report_to`, `public_commands` (`info, help`), `user_commands` (`ping, temp, status, where, channels, info, last, days, stop, help`), `public_cooldown_s`, `welcome_on_allow`, `tag` |
 | `radio`, `adverts`, `messages`, `reboot` | port/baud, advert interval/gaps, reply sizes + duplicate window, reboot delay |
 | `delivery` | the engine: `tick_ms` 1500, `max_inflight` 3, `retry_after_s`/`flood_after_s`/`park_after_s` 30, `park` yes, `stale_reply_s` 900, `late_after_s` 300 (queue time + `12/9 2:25p ` prefix on late messages), `ttl_days` 7, `keep_done_h` 48 (`airtime_s_per_10min` not used yet) |
 | `logging` | `tsv`, `dms`, `unlogged` (meta/skip) |
@@ -128,8 +128,8 @@ descriptions/roles). The bot re-reads within a minute.
 | Who | Commands |
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
-| allowed users | + `ping`, `temp`, `status`, `where`, `channels` (or their own `perms` list) |
-| owner | + `advert`, `reboot`, `join #x`, `leave #x`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>`, `last <ch> [N\|all]`, `days <ch> D [all]`, `stop` (playback; add to `user_commands` to share) |
+| allowed users | + `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop` (or their own `perms` list) |
+| owner | + `advert`, `reboot`, `join #x`, `leave #x`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 
 How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-permissions-owner).

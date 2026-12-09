@@ -63,7 +63,7 @@ see [user guide §4](docs/user-guide.md#4-permissions-owner)):
 | `join #name` / `leave #name` | add/remove a hashtag channel | owner |
 | `describe <channel> <text>` | set a channel's description (`-` clears it) | owner |
 | `allow` / `deny` / `block <name>`, `perms <name> [cmd,cmd \| default]`, `users` | who may use what | owner |
-| `last <channel> [N\|all]` / `days <channel> D [all]` / `stop` | replay a channel to you by DM, oldest first, `12/9 2:25p Alice: hi` per line, short lines packed per DM; 100 max unless you ask for more (up to 500); `stop` cancels the rest | owner (add to `user_commands` to share) |
+| `last <channel> [N\|all]` / `days <channel> D [all]` / `stop` | replay a channel to you by DM, oldest first, `12/9 2:25p Alice: hi` per line, short lines packed per DM; 100 max unless you ask for more (up to 500); `stop` cancels the rest | users |
 | `queue` / `unpark <name>` | DMs waiting to go out / resume a parked person now | owner |
 | `reboot` | reboot the Pi after 10 s | owner |
 
