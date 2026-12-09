@@ -16,6 +16,13 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     help    -> list of commands
 
 Only senders in ALLOWED_SENDERS get answers (others are logged and ignored).
+
+Settings come from the `config` table in data/robocore.db (see
+db/seed_config.sql; the values below are only fallbacks) and are re-read
+every minute. Every message, ACK, retry and advert is logged to
+data/robocore-log.db (and to logs/messages.log while [logging] tsv = yes).
+Channel messages follow the channel's `logged` setting: unlogged channels
+keep text only in RAM (last `keep` messages), never on disk.
 On startup it also sets the radio's clock from the Pi once NTP has synced,
 so it replaces the separate sync_radio_time.py boot job. It sends a flood
 advert at startup and every 12 hours after that.
@@ -42,14 +49,16 @@ from datetime import datetime
 
 from meshcore import EventType, MeshCore
 
+from robodb import RoboDB, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
 
-PORT = sys.argv[1] if len(sys.argv) > 1 else "/dev/ttyACM0"
+PORT_ARG = sys.argv[1] if len(sys.argv) > 1 else None
+PORT = PORT_ARG or "/dev/ttyACM0"
 BAUD = 115200
 RECONNECT_DELAY_S = 10
 
 # Public-key prefixes (hex, first 6 bytes) allowed to send commands.
-# An empty set would let anyone on the mesh query the Pi.
+# "*" in the set lets anyone on the mesh query the Pi; an empty set, nobody.
 ALLOWED_SENDERS = {
     "0ef56ae89e98",  # RadioManAlpha
 }
@@ -77,29 +86,77 @@ def log(msg: str) -> None:
     print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}", flush=True)
 
 
+db = RoboDB(log=log)
+
+
 MSG_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "logs", "messages.log")
 
 
-def msglog(direction: str, kind: str, peer: str, key: str,
-           text: str, info: str = "") -> None:
-    """Append one line per message to logs/messages.log (tab-separated).
+DM_KINDS = {"cmd", "reply", "report", "reboot-notice", "ignored", "dup",
+            "ack", "retry", "noack"}
 
-    Columns: time, IN/OUT, kind, peer name, peer key prefix, text, info
+
+def msglog(direction: str, kind: str, peer: str, key: str,
+           text: str, info: str = "", **ev) -> None:
+    """Log one message event: the log DB, plus logs/messages.log (TSV).
+
+    TSV columns: time, IN/OUT, kind, peer name, peer key prefix, text, info
     kind: cmd | reply | report | reboot-notice | advert | ignored | dup |
           chan | ack (IN: a DM was delivered) | retry (OUT: resent, at 30 s
           direct, at 60 s flood) | noack (OUT: no ACK by 90 s, gave up)
+    ev: extra log-DB columns (channel, snr, path_len, sender_ts, msg_id,
+        peer_name) and db_text to store different text than the TSV shows.
     """
-    clean = lambda s: str(s).replace("\t", " ").replace("\n", " ")
-    line = "\t".join(clean(x) for x in (
-        f"{datetime.now():%Y-%m-%d %H:%M:%S}", direction, kind,
-        peer, key, text, info))
-    try:
-        os.makedirs(os.path.dirname(MSG_LOG), exist_ok=True)
-        with open(MSG_LOG, "a") as f:
-            f.write(line + "\n")
-    except OSError as exc:
-        log(f"message log write failed: {exc}")
+    if db.get_bool("logging", "tsv", True):
+        clean = lambda s: str(s).replace("\t", " ").replace("\n", " ")
+        line = "\t".join(clean(x) for x in (
+            f"{datetime.now():%Y-%m-%d %H:%M:%S}", direction, kind,
+            peer, key, text, info))
+        try:
+            os.makedirs(os.path.dirname(MSG_LOG), exist_ok=True)
+            with open(MSG_LOG, "a") as f:
+                f.write(line + "\n")
+        except OSError as exc:
+            log(f"message log write failed: {exc}")
+    fields = {"peer_name": peer, "peer_key": key, "text": text, "info": info}
+    if "db_text" in ev:
+        fields["text"] = ev.pop("db_text")
+    fields.update(ev)
+    if kind in DM_KINDS and not db.get_bool("logging", "dms", True):
+        fields["text"] = None
+    db.event(kind, direction, **fields)
+
+
+def load_settings() -> None:
+    """(Re)read settings from the config table; missing ones keep defaults."""
+    global PORT, BAUD, RECONNECT_DELAY_S, ALLOWED_SENDERS, REPORT_TO, MAX_REPLY
+    global ADVERT_EVERY_S, ADVERT_MIN_GAP_S, ADVERT_ACK_DELAY_S, DUP_WINDOW_S
+    global MAX_CHANNELS, REBOOT_DELAY_S
+    global ACK_RETRY_AFTER_S, ACK_FLOOD_AFTER_S, ACK_FINAL_WAIT_S
+    PORT = PORT_ARG or db.get("radio", "port", PORT) or PORT
+    BAUD = db.get_int("radio", "baud", BAUD)
+    RECONNECT_DELAY_S = db.get_int("radio", "reconnect_delay_s", RECONNECT_DELAY_S)
+    MAX_CHANNELS = db.get_int("radio", "max_channels", MAX_CHANNELS)
+    ALLOWED_SENDERS = {k.lower() for k in
+                       db.get_list("bot", "allowed_senders", sorted(ALLOWED_SENDERS))}
+    REPORT_TO = (db.get("bot", "report_to", REPORT_TO) or REPORT_TO).lower()
+    MAX_REPLY = db.get_int("messages", "max_reply", MAX_REPLY)
+    DUP_WINDOW_S = db.get_int("messages", "dup_window_s", DUP_WINDOW_S)
+    ADVERT_EVERY_S = db.get_int("adverts", "every_h", ADVERT_EVERY_S // 3600) * 3600
+    ADVERT_MIN_GAP_S = db.get_int("adverts", "min_gap_s", ADVERT_MIN_GAP_S)
+    ADVERT_ACK_DELAY_S = db.get_int("adverts", "ack_delay_s", ADVERT_ACK_DELAY_S)
+    REBOOT_DELAY_S = db.get_int("reboot", "delay_s", REBOOT_DELAY_S)
+    ACK_RETRY_AFTER_S = db.get_int("delivery", "retry_after_s", ACK_RETRY_AFTER_S)
+    ACK_FLOOD_AFTER_S = db.get_int("delivery", "flood_after_s", ACK_FLOOD_AFTER_S)
+    ACK_FINAL_WAIT_S = db.get_int("delivery", "park_after_s", ACK_FINAL_WAIT_S)
+
+
+def settings_text() -> str:
+    return (f"port={PORT} senders={','.join(sorted(ALLOWED_SENDERS))} "
+            f"report_to={REPORT_TO} advert_every={ADVERT_EVERY_S // 3600}h "
+            f"acks={ACK_RETRY_AFTER_S}/{ACK_FLOOD_AFTER_S}/{ACK_FINAL_WAIT_S}s "
+            f"max_reply={MAX_REPLY} dup_window={DUP_WINDOW_S}s")
 
 
 # ---------- Pi readings ----------
@@ -341,8 +398,9 @@ def telemetry_text(lpp) -> str:
 #   t=60s  OUT retry  ... sent flood ack=C    (attempt 3: path reset, flood)
 #   t=90s  OUT noack  ...                     (gives up)
 #   any time: IN ack ... delivered [after retry N]
-ACK_RETRY_AFTER_S = 30   # each wait: time for repeaters to carry it
-ACK_FINAL_WAIT_S = 30    # wait after the last (flood) attempt
+ACK_RETRY_AFTER_S = 30   # [delivery] retry_after_s: first wait, then resend direct
+ACK_FLOOD_AFTER_S = 30   # [delivery] flood_after_s: second wait, then path reset + flood
+ACK_FINAL_WAIT_S = 30    # [delivery] park_after_s: wait after the flood, then give up
 MAX_ATTEMPT = 2          # attempt numbers 0 (first), 1 (direct), 2 (flood)
 _pending_acks: dict[str, dict] = {}   # ack code -> tracked message (shared)
 _early_acks: dict[str, tuple[float, object]] = {}  # code -> (time, trip ms)
@@ -442,7 +500,7 @@ async def _retry(item: dict) -> None:
     except Exception as exc:
         r, err = None, str(exc)
     waited = time.monotonic() - item["sent"]
-    wait = ACK_FINAL_WAIT_S if n == MAX_ATTEMPT else ACK_RETRY_AFTER_S
+    wait = ACK_FINAL_WAIT_S if n == MAX_ATTEMPT else ACK_FLOOD_AFTER_S
     if r is None or r.type == EventType.ERROR:
         err = err if r is None else r.payload
         log(f"   retry {n} to {item['name']} failed: {note}{err}")
@@ -610,9 +668,14 @@ async def set_radio_clock(mc: MeshCore) -> None:
 
 
 async def advert_loop(mc: MeshCore) -> None:
-    """Send a flood advert at startup and then every ADVERT_EVERY_S."""
+    """Send a flood advert at startup and then every ADVERT_EVERY_S.
+    Also re-reads the settings every minute."""
     global _last_advert
     while True:
+        before = settings_text()
+        load_settings()
+        if settings_text() != before:
+            log(f"settings changed: {settings_text()}")
         due = _last_advert is None or time.monotonic() - _last_advert >= ADVERT_EVERY_S
         if due:
             r = await mc.commands.send_advert(flood=True)
@@ -700,9 +763,14 @@ async def handle_message(mc: MeshCore, event) -> None:
     info = f"snr={msg.get('SNR')} path_len={msg.get('path_len')} " \
            f"sent_at={msg.get('sender_timestamp')}"
 
-    if ALLOWED_SENDERS and prefix not in ALLOWED_SENDERS:
+    ev = {"snr": msg.get("SNR"), "path_len": msg.get("path_len"),
+          "sender_ts": msg.get("sender_timestamp")}
+    if contact:
+        db.user_heard(contact.get("public_key", ""), name,
+                      owner=prefix in ALLOWED_SENDERS)
+    if "*" not in ALLOWED_SENDERS and prefix not in ALLOWED_SENDERS:
         log(f"   ignored: {prefix} not in ALLOWED_SENDERS")
-        msglog("IN", "ignored", name, prefix, text, info)
+        msglog("IN", "ignored", name, prefix, text, info, **ev)
         return
     # The sender's app resends a DM when it misses our ACK; the copy has the
     # same sender timestamp and text. Answer only the first one.
@@ -712,10 +780,10 @@ async def handle_message(mc: MeshCore, event) -> None:
     msg_id = (prefix, msg.get("sender_timestamp"), text)
     if msg_id in _seen_msgs:
         log("   duplicate (sender retry), ignored")
-        msglog("IN", "dup", name, prefix, text, info)
+        msglog("IN", "dup", name, prefix, text, info, **ev)
         return
     _seen_msgs[msg_id] = now
-    msglog("IN", "cmd", name, prefix, text, info)
+    msglog("IN", "cmd", name, prefix, text, info, **ev)
 
     global _msgs_since_boot, _msgs_since_report
     _msgs_since_boot += 1
@@ -756,6 +824,8 @@ async def load_channels(mc: MeshCore) -> None:
     _channels.clear()
     _channels.update(found)
     _channel_slots = slots
+    for name in db.sync_channels(_channels):
+        log(f"new channel {name}: logged={'yes' if db.chan_logged(name) else 'no'}")
     if changed:
         log(f"channels ({slots} slots): " +
             (", ".join(f"{i}={n}" for i, n in _channels.items()) or "none"))
@@ -787,6 +857,8 @@ async def run_once() -> None:
             loc = ""
             if c and has_loc(c.get("adv_lat"), c.get("adv_lon")):
                 loc = f"loc={c['adv_lat']:.5f},{c['adv_lon']:.5f}"
+            if c:
+                db.contact_heard(c)
             log(f"advert heard from {name} {loc or 'no loc'}")
             msglog("IN", "advert", name, key[:12], "", loc or "no loc")
         except Exception as exc:
@@ -801,8 +873,20 @@ async def run_once() -> None:
             text = (p.get("text") or "").strip()
             info = f"snr={p.get('SNR')} path_len={p.get('path_len')} " \
                    f"sent_at={p.get('sender_timestamp')}"
-            log(f"<- [{chan}] {text!r}")
-            msglog("IN", "chan", chan, "", text, info)
+            sender, body = split_sender(text)
+            ev = {"channel": chan, "peer_name": sender, "snr": p.get("SNR"),
+                  "path_len": p.get("path_len"),
+                  "sender_ts": p.get("sender_timestamp")}
+            db.channel_heard(chan)
+            if db.chan_logged(chan):
+                log(f"<- [{chan}] {text!r}")
+                msglog("IN", "chan", chan, "", text, info, db_text=body, **ev)
+            else:  # text stays in RAM only
+                db.remember(chan, sender, body)
+                log(f"<- [{chan}] {sender or '?'}: (not logged)")
+                if db.get("logging", "unlogged", "meta") != "skip":
+                    msglog("IN", "chan", chan, "", "", f"{info} not-logged",
+                           db_text=None, **ev)
         except Exception as exc:
             log(f"channel handler error: {exc}")
 
@@ -820,6 +904,7 @@ async def run_once() -> None:
 
     global _self_info
     _self_info = mc.self_info or {}
+    db.sync_radio(_self_info.get("name") or "radio", PORT, _self_info)
 
     adverts = None
     try:
@@ -839,6 +924,10 @@ async def run_once() -> None:
 
 
 async def main() -> None:
+    db.open()
+    load_settings()
+    log(f"settings: {settings_text()}")
+    db.event("system", "sys", text="listener started", transport=None)
     log("waiting for Pi clock to sync (NTP)...")
     if not await wait_for_ntp():
         log("NTP not synced; continuing, but radio clock will not be trusted")

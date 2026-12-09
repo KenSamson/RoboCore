@@ -45,17 +45,17 @@ def connect(path: Path) -> sqlite3.Connection:
     return con
 
 
-def init_db(path: Path, spec: dict) -> None:
+def init_db(path: Path, spec: dict, out=print) -> None:
     new = not path.exists()
     con = connect(path)
     try:
         app_id = con.execute("PRAGMA application_id").fetchone()[0]
         version = con.execute("PRAGMA user_version").fetchone()[0]
         if not new and app_id not in (0, spec["app_id"]):
-            sys.exit(f"{path.name}: not a RoboCore database (application_id {app_id:#x})")
+            raise ValueError(f"{path.name}: not a RoboCore database (application_id {app_id:#x})")
 
         if con.execute("PRAGMA journal_mode = WAL").fetchone()[0].lower() != "wal":
-            print(f"{path.name}: warning, WAL mode not set")
+            out(f"{path.name}: warning, WAL mode not set")
 
         target = max(spec["migrations"])
         for v in range(version + 1, target + 1):
@@ -71,9 +71,9 @@ def init_db(path: Path, spec: dict) -> None:
             except Exception:
                 con.execute("ROLLBACK")
                 raise
-            print(f"{path.name}: schema version {v} applied")
+            out(f"{path.name}: schema version {v} applied")
         if version >= target:
-            print(f"{path.name}: schema version {version}, up to date")
+            out(f"{path.name}: schema version {version}, up to date")
 
         for f in spec["seed"]:
             before = con.total_changes
@@ -81,7 +81,7 @@ def init_db(path: Path, spec: dict) -> None:
             for stmt in split_sql((SCHEMA_DIR / f).read_text(encoding="utf-8")):
                 con.execute(stmt)
             con.execute("COMMIT")
-            print(f"{path.name}: {f}: {con.total_changes - before} new rows")
+            out(f"{path.name}: {f}: {con.total_changes - before} new rows")
 
         con.execute("PRAGMA optimize")
     finally:

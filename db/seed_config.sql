@@ -11,6 +11,26 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('bot', 'name',  'RoboCore-One', 'node name shown in replies', 'seed'),
 ('bot', 'tag',   '',             'short tag for federation (e.g. KC); empty until decided', 'seed'),
 ('bot', 'owner', 'RadioManAlpha','owner node name (identity is the key in users)', 'seed'),
+('bot', 'allowed_senders', '0ef56ae89e98', 'key prefixes (12 hex, comma-separated) whose DMs run commands; * = anyone', 'seed'),
+('bot', 'report_to',       '0ef56ae89e98', 'key prefix that gets the status report and reboot notice', 'seed'),
+
+-- [radio]
+('radio', 'port',              '/dev/ttyACM0', 'serial port (a command-line argument overrides it)', 'seed'),
+('radio', 'baud',              '115200', NULL, 'seed'),
+('radio', 'reconnect_delay_s', '10',     'wait before reconnecting after the radio drops', 'seed'),
+('radio', 'max_channels',      '40',     'upper bound when reading channel slots', 'seed'),
+
+-- [adverts]
+('adverts', 'every_h',     '12',  'flood advert interval (one also goes out at startup)', 'seed'),
+('adverts', 'min_gap_s',   '300', 'advert command refuses if one went out sooner', 'seed'),
+('adverts', 'ack_delay_s', '3',   'pause before a commanded advert so the ACK goes first', 'seed'),
+
+-- [messages]
+('messages', 'max_reply',    '150', 'replies are cut to this many characters', 'seed'),
+('messages', 'dup_window_s', '900', 'a resent DM (same sender, timestamp, text) within this is ignored', 'seed'),
+
+-- [reboot]
+('reboot', 'delay_s', '10', 'reboot command waits this long so the reply gets out', 'seed'),
 
 -- [logging]
 ('logging', 'unlogged', 'meta', 'channels/rooms with logged=no: meta = record who/when without text, skip = record nothing', 'seed'),
@@ -22,7 +42,7 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('delivery', 'max_inflight',     '3',    'recipients with an unacknowledged message at once (one each)', 'seed'),
 ('delivery', 'retry_after_s',    '30',   'no ACK: resend on the same route after this', 'seed'),
 ('delivery', 'flood_after_s',    '30',   'still no ACK: reset path and flood after this much more', 'seed'),
-('delivery', 'park_after_s',     '30',   'still no ACK: park the recipient after this much more', 'seed'),
+('delivery', 'park_after_s',     '30',   'still no ACK after the flood resend: give up (noack; later: park the recipient)', 'seed'),
 ('delivery', 'ttl_days',         '7',    'undelivered messages expire after this', 'seed'),
 ('delivery', 'airtime_s_per_10min', '60', 'TX budget per radio; lower priorities wait when over', 'seed'),
 
