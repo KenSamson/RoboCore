@@ -44,6 +44,9 @@ python radio_info.py
   and every 12 hours after that (`ADVERT_EVERY_S`). With each advert it DMs a
   report to `REPORT_TO` (RadioManAlpha): the `status` line plus messages
   handled since the last report and since boot (i.e. since the listener started).
+  After each Pi reboot it also DMs `REPORT_TO` a "rebooted" notice with the
+  boot time. It remembers the boot in `logs/last_boot_id`, so restarting just
+  the listener doesn't send one.
 
 ### Running the listener at boot
 

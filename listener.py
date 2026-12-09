@@ -22,6 +22,7 @@ Usage:
 """
 
 import asyncio
+import os
 import shutil
 import subprocess
 import sys
@@ -179,6 +180,47 @@ async def advert_loop(mc: MeshCore) -> None:
         await asyncio.sleep(60)
 
 
+BOOT_ID_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "logs", "last_boot_id")
+
+
+def boot_id() -> str:
+    with open("/proc/sys/kernel/random/boot_id") as f:
+        return f.read().strip()
+
+
+def boot_time() -> datetime:
+    with open("/proc/stat") as f:
+        for line in f:
+            if line.startswith("btime "):
+                return datetime.fromtimestamp(int(line.split()[1]))
+    return datetime.now()
+
+
+async def send_reboot_notice(mc: MeshCore) -> None:
+    """DM REPORT_TO once per boot (not when the listener is merely restarted)."""
+    current = boot_id()
+    try:
+        with open(BOOT_ID_FILE) as f:
+            if f.read().strip() == current:
+                return
+    except FileNotFoundError:
+        pass
+
+    text = (f"RoboCore-One rebooted: up since {boot_time():%Y-%m-%d %H:%M}, "
+            f"CPU {cpu_temp_c():.1f}C")
+    contact = mc.get_contact_by_key_prefix(REPORT_TO)
+    name = contact["adv_name"] if contact else REPORT_TO
+    r = await mc.commands.send_msg(contact or REPORT_TO, text)
+    if r.type == EventType.ERROR:
+        log(f"reboot notice to {name} failed: {r.payload}")
+        return  # try again on the next connect
+    os.makedirs(os.path.dirname(BOOT_ID_FILE), exist_ok=True)
+    with open(BOOT_ID_FILE, "w") as f:
+        f.write(current)
+    log(f"-> {name}: {text!r}")
+
+
 async def send_report(mc: MeshCore) -> None:
     """DM the status report (with message counts) to REPORT_TO."""
     global _msgs_since_report
@@ -250,6 +292,7 @@ async def run_once() -> None:
         await set_radio_clock(mc)
         await mc.start_auto_message_fetching()
         log(f"listening on {PORT} as {mc.self_info.get('name', '?')}")
+        await send_reboot_notice(mc)
         adverts = asyncio.create_task(advert_loop(mc))
         await disconnected.wait()
         log("radio disconnected")
