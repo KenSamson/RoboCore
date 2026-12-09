@@ -1,4 +1,4 @@
-# RoboCore — Session Notes (evening of 2026-12-08 → late morning of 2026-12-09)
+# RoboCore — Session Notes (evening of 2026-12-08 → afternoon of 2026-12-09)
 
 What was built, what works, what's in place on the Pi, and what we learned
 along the way. See [README.md](README.md) for day-to-day usage.
@@ -30,6 +30,14 @@ transport (routing for others), and added 8 tested public nodes (4 US,
 Finally, every outgoing DM is now tracked for delivery: `IN ack` with the
 round-trip time, otherwise a direct retry at 30 s, a path reset and
 flood-routed resend at 60 s, and `OUT noack` at 90 s.
+In the afternoon the plan for what comes next took shape: MeshCore's room
+server firmware was researched from source
+([docs/room-server-research.md](docs/room-server-research.md)), and a full
+spec was written for growing the bot into a store-and-forward relay with
+bot-hosted rooms, a SQLite state database, a monthly compressed log
+database, and bot-to-bot federation over Reticulum that never bridges
+MeshCore packets ([docs/robocore-spec.md](docs/robocore-spec.md)). No code
+for it yet.
 
 ## Current status at a glance
 
@@ -55,6 +63,8 @@ flood-routed resend at 60 s, and `OUT noack` at 90 s.
 | Private channels | `add_channel.py create/add/remove/list` on the Pi; QR + files tested with a dummy secret ✅; no real private channel created yet |
 | Reticulum | `rnsd` 1.6.2 running as enabled systemd service ✅; transport **off**; 9 TCP interfaces up (see Reticulum section); survives reboot not yet tested |
 | MeshCore⇄Reticulum relay | Designed only — [docs/reticulum-relay.md](docs/reticulum-relay.md); waiting on the owner's answers |
+| Group messaging / rooms | Room server firmware researched ([docs/room-server-research.md](docs/room-server-research.md)): per-member ACKed, in-order push, 32 members / 32 posts in RAM, no delivery report to the author. Direction chosen for the spec: build room features into the bot |
+| Next big step | Spec only — [docs/robocore-spec.md](docs/robocore-spec.md): SQLite state DB + monthly zstd log DB, delivery engine, DM relay, rooms, federation, channel links, second radio; 8 open questions; no code |
 
 ## Timeline (times CST)
 
@@ -94,6 +104,9 @@ flood-routed resend at 60 s, and `OUT noack` at 90 s.
 | 11:12 | One automatic retry 30 s after an unacknowledged DM deployed |
 | 11:15 | Third attempt at 60 s (path reset + flood resend), give up at 90 s, deployed. The restart's report wasn't acked; the direct retry at 11:15:51 was, in 0.8 s: first real retry ✅ |
 | ~11:20 | Session notes brought up to date |
+| afternoon | Discussion: only DMs get ACKs (channels never do, private or not); idea of a bot-managed group using per-member DMs |
+| afternoon | MeshCore room server source read (`examples/simple_room_server`, `ClientACL.h`, `BaseChatMesh.cpp`); findings + options A/B/C written up |
+| afternoon | Spec for SQLite store-and-forward, bot-hosted rooms and Reticulum federation between RoboCore bots; owner added: log everything into a separate, compressed log DB |
 
 ## One-time setup that was done (in case it ever has to be redone)
 
@@ -140,6 +153,8 @@ telemetry/location permission for the RoboCore-One contact.
 | `add_channel.py` | `list` / `create NAME` / `add NAME` / `remove NAME`: radio channels, mainly private ones; hidden secret prompt, QR code, saves `secrets/NAME.txt/.png`; stops/starts the listener itself |
 | `systemd/rnsd.service`, `systemd/install_rnsd.sh` | Reticulum shared instance as a boot service + its passwordless start/stop/restart rule |
 | `docs/reticulum-relay.md` | Research and proposed design for the MeshCore⇄LXMF relay (not built) |
+| `docs/room-server-research.md` | How MeshCore's room server firmware works (login, posts, ACKed per-member push, limits) and options for RoboCore |
+| `docs/robocore-spec.md` | Draft spec: databases, delivery engine, rooms, DM relay, federation, channel links, second radio, phases, open questions |
 | `CLAUDE.md`, `AGENTS.md` | Handoff for AI assistants: Pi access, workflow, what needs the owner, rules |
 | `README.md` | Setup, commands, service, sudo rules, log rotation, message log format |
 | `SESSION_NOTES.md` | This file |
@@ -297,6 +312,18 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
   to any code means delivered. Flood: `reset_path(contact)` (needs the full
   32-byte key, i.e. a contact dict, not a 6-byte prefix) and the next
   `send_msg` goes out flood (`MSG_SENT type == 1`).
+- **Only DMs are acknowledged in MeshCore.** Channel messages (Public,
+  hashtag or private) are broadcast and never ACKed; a room server gets
+  ACKs by pushing each post to each member as a DM.
+- **Companion firmware limits** (default build, `companion_radio/MyMesh.h`):
+  `MAX_CONTACTS 100`, `OFFLINE_QUEUE_SIZE 16` (messages the radio holds
+  until the Pi fetches them). A bot can only DM people it has as contacts.
+- **Room server limits** (`simple_room_server`): 32 clients, last 32 posts
+  in RAM (lost on power cycle), only admins saved to flash, post ≤ 151
+  chars, push every 1.2 s, ACK timeout direct 4 s + 2 s/hop, flood 12 s,
+  3 failures → member paused until active. RoboCore-One can log in to a
+  room (`send_login`; posts arrive with `txt_type` 2 + `signature`) but
+  can't be one (different firmware).
 - **The radio answers telemetry by itself**, without involving the Pi, so
   requests *to* RoboCore-One never appear in the Pi's logs.
 - **meshcore_py runs async event handlers as separate tasks**, so a command
@@ -452,4 +479,5 @@ cd ~/RoboCore && .venv/bin/python add_channel.py list               # radio chan
 | `abc2e19` | Flood-routed third attempt at 60 s, give up at 90 s |
 | `9f6f64f` | Notes: everything from 2026-12-09 |
 | `9893ecd` | Room server research |
-| (this commit) | Spec: store-and-forward, rooms, federation |
+| `85d8b76` | Spec: store-and-forward, rooms, federation; `data/` gitignored |
+| (this commit) | Notes: everything from 2026-12-09 |
