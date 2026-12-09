@@ -123,6 +123,7 @@ was imported.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 13:56 | Roles: `allow`/`deny`/`block`/`perms`/`users`. Owner = allowed_senders; users get `[bot] user_commands` or their own list (`[user:<key>] commands`); guests `info, help`; blocked ignored. Fixed: people who DM'd were stored as `user`, now `guest`. Fake-radio tested (22 cases), deployed; `public_commands` set to `info, help` on the Pi |
 | 13:51 | Private channel **Geeks** created (`add_channel.py create`, slot 2; secret + QR in `secrets/`, never shown); description "Conversations for geeks", `logged = yes` set explicitly. [docs/user-guide.md](docs/user-guide.md) written: adding Geeks to the app, sharing private channels, a new person from scratch |
 | 13:49 | `describe #test …` tested on air ✅ |
 | 13:47 | `describe #name <text>` (owner only) sets a channel description over the mesh; `-` clears; changes logged with the old value. Fake-radio tested, deployed |
@@ -446,9 +447,7 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 - **Changing a setting** takes effect within a minute, no restart
   (except `[radio] port/baud`, used at the next reconnect). Untested on
   air: an unlogged channel (set `[channel:#test] logged = no` to try).
-- **Regular-user level** (`allow <name>`): new people can only use `info`,
-  `!info`, `!help`; `allowed_senders` gives full control, so it isn't a
-  way to add users. See docs/user-guide.md §3 step 5.
+- **Roles on air:** `allow`/`perms` untested with a real second person.
 - **Channel descriptions:** only `Public` and `#test` are seeded; set
   real ones with `describe #name <text>` over the mesh.
 - **PC Reticulum config** still lists the two dead testnet hosts and none of
@@ -539,4 +538,6 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `53d6c76` | Docs: viewers |
 | `7535a95` | `describe #channel <text>` |
 | `84cc7ec` | Docs: describe command |
-| (this commit) | User guide; Geeks channel |
+| `4c3bb02` | User guide; Geeks channel |
+| `279f466` | Roles: allow / deny / block / perms / users |
+| (this commit) | Docs: roles |

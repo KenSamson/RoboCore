@@ -80,6 +80,7 @@ python radio_info.py
   | `channels` | the radio's channel slots and names |
   | `join #name` | adds a hashtag channel (key comes from the name) so its messages get logged |
   | `leave #name` | removes a hashtag channel |
+  | `allow`/`deny`/`block NAME`, `perms NAME cmd,cmd`, `users` | who may use the bot (owner). Guests: `info`, `help`; allowed users: `[bot] user_commands`; `perms` gives one person their own list; blocked people are ignored. See [docs/user-guide.md](docs/user-guide.md) §3 |
   | `info`   | every channel and whether it's logged; `info #test` for one (description, logging). **Anyone** may send this (`[bot] public_commands`, one answer per sender per 30 s) |
   | `help`   | list of commands                                          |
 

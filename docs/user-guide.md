@@ -161,25 +161,40 @@ Open RoboCore-One in contacts and send it a direct message:
 Direct messages are acknowledged, so the app shows when the bot got the
 message. Anyone may send `info` (one answer per 30 s each).
 
-### Step 5 — more than `info` (owner adds them)
+### Step 5 — the owner lets them in
 
-Right now everything else (`ping`, `status`, `where`, `advert`, `reboot`,
-`join`, `leave`, `describe`, …) is **owner only**. The bot only obeys
-the keys listed in its settings (`[bot] allowed_senders`), and that list
-gives *full* control, reboot included — so it is not the way to add a
-normal user.
+Everyone starts as a **guest**: only `info` and `help` (one answer per 30 s).
+To let someone use the bot, the owner DMs RoboCore-One:
 
-The plan is a regular-user level: the owner DMs `allow <name>` and that
-person gets the everyday commands (`ping`, `where`, `status`, `channels`,
-later playback and rooms) but not the admin ones. Until that exists, new
-people use `info`, `!info` and `!help`.
+| Owner sends | Result |
+|---|---|
+| `allow Bob` | Bob becomes a **user**: `ping`, `temp`, `status`, `where`, `channels`, `info`, `help`. The bot DMs Bob a welcome. |
+| `perms Bob ping,where` | Bob gets **exactly** those (plus `info`, `help`); also allows him if he wasn't. Owner commands can be given one at a time this way, e.g. `perms Bob ping,advert`. |
+| `perms Bob` | shows what Bob can use |
+| `perms Bob default` | back to the normal user list |
+| `deny Bob` | back to guest (and drops his own list) |
+| `block Bob` | the bot ignores Bob completely (`deny Bob` undoes it) |
+| `users` | who is allowed (`*` = own list) and who is blocked |
 
-What the owner can already see about a newcomer (on the Pi):
+Notes:
+- The person must be in RoboCore-One's contacts, so **they advert first**
+  (step 1). Names are matched exactly (any case), then by the start of
+  the name; if two match, the bot lists them with key prefixes — use
+  `allow b0b0b0b0`.
+- Identity is the radio's key, not the name: renaming a radio doesn't
+  change what it may do; a different radio with the same name gets
+  nothing.
+- Admin commands (`reboot`, `join`, `leave`, `describe`, `allow`, …) stay
+  with the owner unless given explicitly with `perms`.
+- The normal user list is the setting `[bot] user_commands`; the guest
+  list is `[bot] public_commands` (see `./show_config.py bot`).
+
+What the owner can see about a newcomer (on the Pi):
 
 ```bash
 cd ~/RoboCore
 ./show_history.py -p NAME -i      # everything to/from that name, with key prefix
-./show_history.py -k advert -d 1  # adverts heard in the last day
+./show_history.py -k role         # who was allowed/denied/blocked, and by whom
 ```
 
 ---
@@ -193,12 +208,16 @@ cd ~/RoboCore
 | `!info` | `<channel>: <description> \| logged: yes/no` (once per channel per 5 min) |
 | `!help` | how to use `!info` and DM `info` |
 
-**Anyone, by DM to RoboCore-One**
+**Anyone (guests), by DM to RoboCore-One**
 
 | Send | Reply |
 |---|---|
 | `info` | all channels and whether they're logged |
 | `info <channel>` | that channel's description and logging |
+| `help` | the commands *you* can use |
+
+**Allowed users** (after `allow`), by DM: `ping`, `temp`, `status`,
+`where`, `channels`, plus the above — or their own list (`perms`).
 
 **Owner, by DM**
 
@@ -212,6 +231,9 @@ cd ~/RoboCore
 | `join #name` / `leave #name` | add/remove a hashtag channel |
 | `describe <channel> <text>` | set the description (`describe <channel>` shows it, `describe <channel> -` clears it) |
 | `reboot` | reboot the Pi |
+| `allow` / `deny` / `block <name>` | let someone use the bot / back to guest / ignore them |
+| `perms <name> [cmd,cmd \| default]` | show or set one person's own command list |
+| `users` | who is allowed and blocked |
 
 Private channels are added on the Pi with `add_channel.py` (section 2).
 
@@ -238,6 +260,6 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 |---|---|
 | RoboCore-One isn't in my contacts | Not heard its advert yet (every 12 h); ask the owner for `advert`. Check radio settings match. |
 | My DM shows no delivered tick | Out of range, or no path yet; the app retries. Send an advert first so the bot learns a route. |
-| DM delivered but no answer | Only `info` is open to everyone; other commands are ignored unless you're the owner. Or you sent `info` twice within 30 s. |
+| DM delivered but no answer | Guests only get `info` and `help` (once per 30 s); other commands are ignored until the owner sends `allow <you>`. Blocked people get nothing. |
 | `!info` gets no answer | Someone asked in the last 5 minutes, or (private channel) your secret doesn't match. |
 | Can't see Geeks messages | The name doesn't matter, the secret does: re-add with the exact 32-character secret or scan the QR again. |

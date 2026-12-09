@@ -581,8 +581,10 @@ text) so a copy of it alone is enough for searches and recaps.
 - Senders are authenticated by key (a MeshCore DM only decrypts with the
   sender's key; LXMF is signed). Trust keys, never names — which is why
   in-channel commands are limited to `!info`/`!help`/`!verify`.
-- Who may do what: owner (RadioManAlpha) is admin; others per
-  `[users] open_signup` and roles.
+- Who may do what (built 2026-12-09): owner = `[bot] allowed_senders`,
+  every command; `allow NAME` → user (`[bot] user_commands`), `perms NAME
+  cmd,cmd` → own list (`[user:<key prefix>] commands`), guests get
+  `[bot] public_commands`, `block` → ignored. Identity by key.
 - Per-person limits: messages/hour, recipients per message, room posts per
   minute, playback requests per hour. Unknown people get only `help`,
   `info`, `me`.
