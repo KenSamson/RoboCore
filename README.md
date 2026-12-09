@@ -84,8 +84,10 @@ python radio_info.py
   In a channel, anyone can post **`!info`** (this channel's description and
   whether it's logged) or **`!help`**; the bot answers in the channel, at
   most once per channel per 5 minutes (`[channel:*] info_cooldown_s`).
-  Set a channel's description in `config` (topic `channel:#name`, field
-  `description`).
+  Set a channel's description over the mesh with
+  **`describe #name <text>`** (owner only); `describe #name` shows it,
+  `describe #name -` clears it so the default applies. Each change is
+  logged (kind `config`, with the old value).
 
   On startup it also sets the radio's clock from the Pi, so it replaces the
   separate `sync_radio_time.py` boot job. It sends a flood advert at startup

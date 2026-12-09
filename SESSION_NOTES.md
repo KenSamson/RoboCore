@@ -123,6 +123,7 @@ was imported.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 13:47 | `describe #name <text>` (owner only) sets a channel description over the mesh; `-` clears; changes logged with the old value. Fake-radio tested, deployed, on-air test pending |
 | 13:45 | Viewers so the owner needn't use SQL: `show_config.py`, `show_history.py`, `watch_channel.py` (read-only; tested on the Pi). History is ordered by time, since the imported rows got later ids than the first new ones |
 | 13:34 | `info` / `info #name` (by DM, open to anyone with a 30 s cooldown) and `!info` / `!help` in channels (answered on the channel, 5 min cooldown) deployed; on air 13:39–13:40 ✅: `info` and `info #test` answered and ACKed (0.7 s), `!info` in #test answered on the channel 3 s later |
 | 13:30 | `import_msglog.py --write`: 141 old TSV lines imported (0 unreadable); re-run imports nothing |
@@ -443,7 +444,7 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
   (except `[radio] port/baud`, used at the next reconnect). Untested on
   air: an unlogged channel (set `[channel:#test] logged = no` to try).
 - **Channel descriptions:** only `Public` and `#test` are seeded; set
-  real ones in `config` (`channel:<name>` / `description`).
+  real ones with `describe #name <text>` over the mesh.
 - **PC Reticulum config** still lists the two dead testnet hosts and none of
   the new nodes; copy changes back if wanted.
 
@@ -529,4 +530,6 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | (earlier) | Notes: info tested on air |
 | `dd2a990` | Viewers: `show_config.py`, `show_history.py`, `watch_channel.py` |
 | (next) | History ordered by time |
-| (this commit) | Docs: viewers |
+| `53d6c76` | Docs: viewers |
+| `7535a95` | `describe #channel <text>` |
+| (this commit) | Docs: describe |

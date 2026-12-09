@@ -273,7 +273,9 @@ case-insensitive.
   New features add topics instead of new tables.
 - Values are text; the code reads them as yes/no, numbers or durations.
   Unknown fields are kept but ignored.
-- Changing settings: today with SQL (see `db/seed_config.sql`); later with
+- Changing settings: channel descriptions over the mesh with
+  `describe #name <text>` (owner, built 2026-12-09); others with SQL
+  (see `db/seed_config.sql`) and later with
   owner commands over the mesh, `get <topic>.<field>` /
   `set <topic>.<field> <value>`, the same `get`/`set` shape the room
   server's CLI uses (§15). Every change is also written to the log DB
