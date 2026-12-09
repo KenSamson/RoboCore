@@ -389,6 +389,9 @@ cd ~/RoboCore
 | `allow` / `deny` / `block <name>` | let someone use the bot / back to guest / ignore them |
 | `perms <name> [cmd,cmd \| default]` | show or set one person's own command list |
 | `users` | who is allowed and blocked |
+| `last <channel> [N]` | replay the last N messages of a channel to you (default 10; `all` or a number above 100 goes back up to 500) |
+| `days <channel> D` | replay the last D days (up to 14; newest 100 unless you add `all`) |
+| `stop` | cancel the rest of a playback |
 | `queue` | DMs waiting to go out, per person; who is parked |
 | `unpark <name>` | send a parked person's waiting messages now |
 
@@ -400,7 +403,31 @@ anyone else. With no acknowledgement it resends after 30 s, then floods
 it after 60 s; after 90 s it **parks** you: your messages wait until the
 bot hears from you again (any DM, or your advert), then continue where
 they stopped. A reply to a command you sent more than 15 minutes earlier
-is dropped rather than delivered late.
+is dropped rather than delivered late. A message that reaches you more
+than 5 minutes after it was written starts with when it was written,
+e.g. `12/9 2:25p Report: ...`, and the app shows that time too.
+
+**Playback** (`last` / `days`). Ask for a channel's history and it comes
+by DM, oldest first, every message whether you saw it or not, one line
+each: `12/9 2:25p Alice: hello`. Several short lines share one DM to save
+airtime; long ones are cut with `...`. The first answer says how many and
+roughly how long (`#test: last 10 of 37, oldest first, 3 msgs ~9s`); the
+last DM ends with `end of #test (10)`. Examples:
+
+```
+last #test            the last 10
+last #test 50         the last 50
+last #test all        everything held (up to 500)
+days Public 2         the last 2 days (newest 100)
+days Public 7 all     the whole week, up to 500
+stop                  cancel what hasn't been sent yet
+```
+
+Private channels (Geeks) play back only to owners and the channel's
+members. Others get 4 playbacks an hour. Unlogged channels only have what
+arrived since the bot last restarted. Playback is owner-only until the
+owner adds it to the user list: `./set_config.py bot user_commands "ping,
+temp, status, where, channels, info, help, last, days, stop"`.
 
 Private channels are added on the Pi with `add_channel.py` (section 2).
 

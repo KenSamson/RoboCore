@@ -42,7 +42,7 @@ extending MeshCore *through the bot*, never by bridging packets.
 | Pi | `ssh radiomanalpha@RoboCore-One.local` (key auth from the PC); checkout `~/RoboCore`, venv `~/RoboCore/.venv` |
 | Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
 | Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off) — both enabled at boot |
-| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue, schema v4), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
+| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue, schema v5), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
 | Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`) |
 | Secrets | `~/RoboCore/secrets/` (700/600, gitignored): `Geeks.txt` + `Geeks.png` (private channel key + QR). Never print, commit or send them |
 
@@ -92,9 +92,10 @@ is small enough to rewrite.
 | File | Role |
 |---|---|
 | `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
+| `playback.py` | `last`/`days` planning: parse, rights (channel `playback` setting, members for private), rate limit, fetch (log DB or RAM ring), `12/9 2:25p Name: text` lines packed into ≤150-byte DMs, `playback_requests` rows. Queued through the engine as kind `playback` (priority 2); `stop` = `engine.cancel()` |
 | `delivery.py` | `DeliveryEngine`: the DM queue (`messages`/`deliveries`), round-robin tick, retry ladder, ACK matching (incl. early/late ACKs and after a restart), parking/resume, expiry, `queue`/`unpark` data |
 | `robodb.py` | all database access for the bot: `get/set/unset` settings, `chan()` lookup with `channel:*` fallback, `event()` log writes, radios/channels/users/contacts, roles, RAM ring for unlogged channels. Never raises — DB trouble is logged and the bot keeps going |
-| `db_init.py` + `db/*.sql` | create/upgrade both DBs (`PRAGMA user_version` migrations: state v1 `state_schema.sql`, v2 `state_v2.sql` (bans, passwords), v3 `state_v3.sql` (queue columns), v4 `state_v4.sql` (indexes); log v1 `log_schema.sql`, v2 `log_v2.sql` (case-insensitive channel index)), seed settings (`seed_config.sql`, INSERT OR IGNORE). Runs automatically when the listener starts |
+| `db_init.py` + `db/*.sql` | create/upgrade both DBs (`PRAGMA user_version` migrations: state v1 `state_schema.sql`, v2 `state_v2.sql` (bans, passwords), v3 `state_v3.sql` (queue columns), v4 `state_v4.sql` (indexes), v5 `state_v5.sql` (`deliveries.prefix`); log v1 `log_schema.sql`, v2 `log_v2.sql` (case-insensitive channel index)), seed settings (`seed_config.sql`, INSERT OR IGNORE). Runs automatically when the listener starts |
 | `show_config.py`, `set_config.py` | view / change settings without SQL |
 | `show_history.py`, `watch_channel.py`, `show_queue.py` | view the log / follow a channel live / the DM queue (read-only); `dbview.py` = shared formatting |
 | `add_channel.py` | list/create/add/remove radio channels; private-channel secrets + QR into `secrets/` |
@@ -115,11 +116,12 @@ descriptions/roles). The bot re-reads within a minute.
 |---|---|
 | `bot` | `allowed_senders` (owners), `report_to`, `public_commands` (`info, help`), `user_commands` (`ping, temp, status, where, channels, info, help`), `public_cooldown_s`, `welcome_on_allow`, `tag` |
 | `radio`, `adverts`, `messages`, `reboot` | port/baud, advert interval/gaps, reply sizes + duplicate window, reboot delay |
-| `delivery` | the engine: `tick_ms` 1500, `max_inflight` 3, `retry_after_s`/`flood_after_s`/`park_after_s` 30, `park` yes, `stale_reply_s` 900, `ttl_days` 7, `keep_done_h` 48 (`airtime_s_per_10min` not used yet) |
+| `delivery` | the engine: `tick_ms` 1500, `max_inflight` 3, `retry_after_s`/`flood_after_s`/`park_after_s` 30, `park` yes, `stale_reply_s` 900, `late_after_s` 300 (queue time + `12/9 2:25p ` prefix on late messages), `ttl_days` 7, `keep_done_h` 48 (`airtime_s_per_10min` not used yet) |
 | `logging` | `tsv`, `dms`, `unlogged` (meta/skip) |
 | `channel:*` / `channel:<name>` | `description`, `logged` (default yes), `keep` (500), `playback`, `join`, `commands`, `info_cooldown_s` |
 | `user:<key prefix>` | `commands` — that person's own list (set by `perms`) |
-| `playback`, `users`, `user-fields`, `room:*` | for features designed but not built yet |
+| `playback` | `default_n` 10, `max_messages` 100, `max_days` 14, `per_user_per_hour` 4 (channel `keep` 500 is the hard ceiling) |
+| `users`, `user-fields`, `room:*` | for features designed but not built yet |
 
 ## 6. Commands (DM to RoboCore-One)
 
@@ -127,7 +129,7 @@ descriptions/roles). The bot re-reads within a minute.
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
 | allowed users | + `ping`, `temp`, `status`, `where`, `channels` (or their own `perms` list) |
-| owner | + `advert`, `reboot`, `join #x`, `leave #x`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
+| owner | + `advert`, `reboot`, `join #x`, `leave #x`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>`, `last <ch> [N\|all]`, `days <ch> D [all]`, `stop` (playback; add to `user_commands` to share) |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 
 How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-permissions-owner).
@@ -156,7 +158,15 @@ path reset, parking/resume, stale replies dropped, late/early ACKs, ACK
 after a restart, send errors, max_inflight, expiry) and replies through
 the listener.
 
-**Never tested:** `unpark` over the mesh; resume triggered by an advert
+**Playback + late prefix** (14:38, state v5): 30 fake-radio cases
+(defaults, explicit 250/900/all, days caps, private rights, members,
+`playback = no`, RAM ring, packing ≤150 bytes, footer, long lines cut,
+rate limit, `stop`, late prefix + queue time on air, retries reuse it,
+playback never prefixed); dry run on the Pi's real logs OK.
+
+**Never tested:** playback over the mesh (`last #test 5`, `days Public 1`,
+`stop`) and how the app shows multi-line DMs; a late-prefixed message on
+air; `unpark` over the mesh; resume triggered by an advert
 (only by a DM so far); a restart while a DM is in flight on air; `leave #name` over the mesh; Geeks in the phone app (QR scan) and
 the bot's `!info` answer there; roles with a real second person; rnsd
 across a reboot; radio clock after full power loss.
@@ -167,12 +177,10 @@ across a reboot; radio clock after full power loss.
    there; get a second person on (§3) and try `allow` / `perms`.
 2. **Engine follow-ups:** the airtime budget (`airtime_s_per_10min`, not
    enforced yet); receipts to senders; LXMF as a second transport.
-3. **Playback**: `last <ch> N`, `days <ch> N`, `stop` (spec §13) on top of
-   the engine — logged channels from the log DB, unlogged from the RAM ring.
-4. **Profile commands** (`me`, `set`, `clear`, `whois`; spec §14) and
+3. **Profile commands** (`me`, `set`, `clear`, `whois`; spec §14) and
    **channel membership** (`join Geeks <password>`, `verify`, bans; schema v2
    is ready).
-5. **Rooms** (spec §7, §15), then **DM relay** `@name` (§8), then
+4. **Rooms** (spec §7, §15), then **DM relay** `@name` (§8), then
    **Reticulum/LXMF** people and bot-to-bot federation (§10).
 
 Open decisions for the owner: the 9 questions at the end of the spec

@@ -63,6 +63,7 @@ see [user guide §4](docs/user-guide.md#4-permissions-owner)):
 | `join #name` / `leave #name` | add/remove a hashtag channel | owner |
 | `describe <channel> <text>` | set a channel's description (`-` clears it) | owner |
 | `allow` / `deny` / `block <name>`, `perms <name> [cmd,cmd \| default]`, `users` | who may use what | owner |
+| `last <channel> [N\|all]` / `days <channel> D [all]` / `stop` | replay a channel to you by DM, oldest first, `12/9 2:25p Alice: hi` per line, short lines packed per DM; 100 max unless you ask for more (up to 500); `stop` cancels the rest | owner (add to `user_commands` to share) |
 | `queue` / `unpark <name>` | DMs waiting to go out / resume a parked person now | owner |
 | `reboot` | reboot the Pi after 10 s | owner |
 
@@ -78,7 +79,8 @@ first. No ACK in 30 s → resend on the same route; 30 s more → reset the
 path and resend flood-routed; 30 s more → `noack`, and the person is
 **parked**: their messages wait until they're heard again (DM, advert,
 late ACK). The queue survives restarts; undelivered messages expire after
-7 days. Resent DMs from others (same sender, timestamp, text within
+7 days. A message that goes out more than 5 minutes after it was queued
+carries its queue time (the app shows it) and `12/9 2:25p ` in front. Resent DMs from others (same sender, timestamp, text within
 15 min) are answered only once.
 
 **Settings** live in the database's `config` table, INI-style

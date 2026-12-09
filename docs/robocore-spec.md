@@ -361,6 +361,13 @@ on the user is stronger: the bot ignores them completely.
 
 ## 13. Playback: `last` and `days`
 
+**Built 2026-12-09** ([playback.py](../playback.py)) as below, with two
+changes the owner chose: times read `12/9 2:25p`, and short lines are
+**packed** several to a DM (newline-separated, ≤150 bytes) to save
+airtime, so the per-message cost below is an upper bound. Playback DMs get
+a fresh timestamp; other late DMs get their queue time and a
+`12/9 2:25p ` prefix ([delivery] late_after_s).
+
 By DM to the bot:
 
 | Command | Sends |
