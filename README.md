@@ -119,7 +119,10 @@ one tab-separated line each:
 time  IN/OUT  kind  peer  key-prefix  text  info
 ```
 
-`kind` is `cmd`, `reply`, `report`, `reboot-notice`, `advert` or `ignored`.
+`kind` is `cmd`, `reply`, `report`, `reboot-notice`, `advert`, `ignored` or
+`dup` (a resend of a message already answered: same sender, sender timestamp
+and text; the sender's app resends when it misses the ACK, and the listener
+doesn't run it again).
 `IN advert` lines are adverts the radio heard, with the location if any.
 For incoming messages `info` has SNR, path length and the sender's own
 timestamp; for outgoing it says `sent` or `FAILED …` ("sent" means the radio

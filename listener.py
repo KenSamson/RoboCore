@@ -57,6 +57,8 @@ MAX_REPLY = 150  # MeshCore direct messages are limited to ~160 bytes
 
 ADVERT_EVERY_S = 12 * 3600  # flood advert interval; the first goes out at startup
 _last_advert: float | None = None  # monotonic time of last advert, survives reconnects
+_seen_msgs: dict[tuple, float] = {}  # (key prefix, sender_timestamp, text) -> monotonic time
+DUP_WINDOW_S = 15 * 60  # how long a message id is remembered for duplicate checks
 
 # Who gets the status report sent with each flood advert.
 REPORT_TO = "0ef56ae89e98"  # RadioManAlpha
@@ -335,6 +337,7 @@ async def send_dm(mc: MeshCore, prefix: str, text: str, kind: str) -> bool:
 
 
 ADVERT_MIN_GAP_S = 5 * 60  # `advert` command refuses if any advert went out sooner
+ADVERT_ACK_DELAY_S = 3     # pause before a commanded advert so our ACK goes first
 
 
 async def cmd_advert(mc: MeshCore, msg: dict) -> str:
@@ -345,9 +348,15 @@ async def cmd_advert(mc: MeshCore, msg: dict) -> str:
             wait = int(ADVERT_MIN_GAP_S - ago)
             return (f"Advert skipped: last one {int(ago)}s ago. "
                     f"Try again in {wait // 60}m{wait % 60:02d}s")
+    previous = _last_advert
+    _last_advert = time.monotonic()  # claim the slot before waiting
+    # Let the radio's ACK for this command get out before the advert takes the
+    # air; a lost ACK makes the sender's app resend the command.
+    await asyncio.sleep(ADVERT_ACK_DELAY_S)
     r = await mc.commands.send_advert(flood=True)
     if r.type == EventType.ERROR:
         msglog("OUT", "advert", "(flood)", "", "", f"FAILED {r.payload}")
+        _last_advert = previous
         return f"Flood advert failed: {r.payload}"
     msglog("OUT", "advert", "(flood)", "", "", "sent (by command)")
     _last_advert = time.monotonic()  # next scheduled one is 12 h from now
@@ -474,6 +483,17 @@ async def handle_message(mc: MeshCore, event) -> None:
         log(f"   ignored: {prefix} not in ALLOWED_SENDERS")
         msglog("IN", "ignored", name, prefix, text, info)
         return
+    # The sender's app resends a DM when it misses our ACK; the copy has the
+    # same sender timestamp and text. Answer only the first one.
+    now = time.monotonic()
+    for k in [k for k, t in _seen_msgs.items() if now - t > DUP_WINDOW_S]:
+        del _seen_msgs[k]
+    msg_id = (prefix, msg.get("sender_timestamp"), text)
+    if msg_id in _seen_msgs:
+        log("   duplicate (sender retry), ignored")
+        msglog("IN", "dup", name, prefix, text, info)
+        return
+    _seen_msgs[msg_id] = now
     msglog("IN", "cmd", name, prefix, text, info)
 
     global _msgs_since_boot, _msgs_since_report

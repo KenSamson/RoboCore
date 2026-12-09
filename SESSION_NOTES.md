@@ -192,6 +192,14 @@ of 415 MB, 4% of 117 GB SD used.
   so commands got re-sent and three flood adverts went out within 12 s.
   Fixed: `where` answers at once and follows up; `advert` is limited to one
   per 5 minutes.
+- **The sender's app resends a DM when it misses the ACK**, and the copy
+  arrives as a normal new message with the *same* `sender_timestamp` and text.
+  It happened on every `advert` command, probably because the flood advert
+  took the air right as the ACK was due, so the resend got "Advert skipped:
+  last one 5s ago". Fixed (2026-12-09): the listener ignores a repeat of
+  (sender, sender_timestamp, text) seen in the last 15 min (logged as
+  `IN dup`), and waits 3 s before sending a commanded advert. Two messages
+  with *different* `sent_at` really were sent twice.
 - **Telemetry permissions (MeshCore firmware, `examples/companion_radio/MyMesh.cpp`):**
   the node has three modes — base (battery), location, environment — each
   0 = deny (default), 1 = per-contact flags, 2 = allow everyone. Contact flag
@@ -276,4 +284,6 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `beaa7c8` | `advert` rate limit (5 min); `where` answers at once, telemetry follows |
 | `ec5322a` | `where` shows all telemetry readings; `grant_telemetry.py` |
 | `c97c5cd`, `45fd6ce` | Notes: telemetry permissions and app test |
-| (this commit) | Notes: timeline, setup steps, final status |
+| `f81cf47` | Notes: timeline, setup steps, final status |
+| `874427b` | `CLAUDE.md` / `AGENTS.md` handoff for AI assistants |
+| (this commit) | Ignore resent duplicate DMs; 3 s pause before a commanded advert |
