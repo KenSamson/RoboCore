@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""RoboCore command listener.
+
+Stays connected to the MeshCore companion radio and answers direct messages:
+
+    ping    -> pong (with signal info when available)
+    temp    -> Pi CPU temperature
+    status  -> uptime, load, memory, disk, temp, throttling, radio battery
+    help    -> list of commands
+
+Only senders in ALLOWED_SENDERS get answers (others are logged and ignored).
+On startup it also sets the radio's clock from the Pi once NTP has synced,
+so it replaces the separate sync_radio_time.py boot job.
+
+The radio's serial port can only be used by one program at a time: stop the
+listener before running radio_info.py or sync_radio_time.py by hand.
+
+Usage:
+    python listener.py                 # uses /dev/ttyACM0
+    python listener.py /dev/ttyACM1
+"""
+
+import asyncio
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime
+
+from meshcore import EventType, MeshCore
+
+from sync_radio_time import ntp_synced, wait_for_ntp
+
+PORT = sys.argv[1] if len(sys.argv) > 1 else "/dev/ttyACM0"
+BAUD = 115200
+RECONNECT_DELAY_S = 10
+
+# Public-key prefixes (hex, first 6 bytes) allowed to send commands.
+# An empty set would let anyone on the mesh query the Pi.
+ALLOWED_SENDERS = {
+    "0ef56ae89e98",  # RadioManAlpha
+}
+
+MAX_REPLY = 150  # MeshCore direct messages are limited to ~160 bytes
+
+
+def log(msg: str) -> None:
+    print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}", flush=True)
+
+
+# ---------- Pi readings ----------
+
+def cpu_temp_c() -> float:
+    with open("/sys/class/thermal/thermal_zone0/temp") as f:
+        return int(f.read().strip()) / 1000
+
+
+def uptime_text() -> str:
+    with open("/proc/uptime") as f:
+        secs = int(float(f.read().split()[0]))
+    days, rem = divmod(secs, 86400)
+    hours, rem = divmod(rem, 3600)
+    mins = rem // 60
+    return f"{days}d{hours}h{mins}m" if days else f"{hours}h{mins}m"
+
+
+def load_1m() -> str:
+    with open("/proc/loadavg") as f:
+        return f.read().split()[0]
+
+
+def mem_available_mb() -> int:
+    with open("/proc/meminfo") as f:
+        for line in f:
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    return -1
+
+
+def disk_used_pct() -> int:
+    usage = shutil.disk_usage("/")
+    return round(usage.used * 100 / usage.total)
+
+
+def throttled() -> str:
+    try:
+        out = subprocess.run(["vcgencmd", "get_throttled"],
+                             capture_output=True, text=True, timeout=5)
+        return out.stdout.strip().split("=")[-1] or "?"
+    except Exception:
+        return "?"
+
+
+# ---------- Commands ----------
+
+async def cmd_ping(mc: MeshCore, msg: dict) -> str:
+    extras = []
+    if msg.get("SNR") is not None:
+        extras.append(f"snr {msg['SNR']}dB")
+    path_len = msg.get("path_len")
+    if path_len is not None and path_len != 255:
+        extras.append(f"{path_len} hops")
+    return "pong" + (f" ({', '.join(extras)})" if extras else "")
+
+
+async def cmd_temp(mc: MeshCore, msg: dict) -> str:
+    return f"CPU {cpu_temp_c():.1f}C"
+
+
+async def cmd_status(mc: MeshCore, msg: dict) -> str:
+    parts = [
+        f"up {uptime_text()}",
+        f"load {load_1m()}",
+        f"mem {mem_available_mb()}M free",
+        f"disk {disk_used_pct()}%",
+        f"CPU {cpu_temp_c():.1f}C",
+        f"thr {throttled()}",
+    ]
+    bat = await mc.commands.get_bat()
+    if bat.type != EventType.ERROR and "level" in bat.payload:
+        parts.append(f"radio {bat.payload['level'] / 1000:.2f}V")
+    return " | ".join(parts)
+
+
+async def cmd_help(mc: MeshCore, msg: dict) -> str:
+    return "Commands: " + ", ".join(COMMANDS)
+
+
+COMMANDS = {
+    "ping": cmd_ping,
+    "temp": cmd_temp,
+    "status": cmd_status,
+    "help": cmd_help,
+}
+
+
+# ---------- Radio ----------
+
+async def set_radio_clock(mc: MeshCore) -> None:
+    if not ntp_synced():
+        log("Pi clock not NTP-synced; leaving radio clock alone")
+        return
+    r = await mc.commands.set_time(int(time.time()))
+    if r.type == EventType.ERROR:
+        log(f"set_time failed: {r.payload}")
+    else:
+        log("radio clock set from Pi")
+
+
+async def handle_message(mc: MeshCore, event) -> None:
+    msg = event.payload
+    prefix = msg.get("pubkey_prefix", "")
+    text = (msg.get("text") or "").strip()
+    contact = mc.get_contact_by_key_prefix(prefix)
+    name = contact["adv_name"] if contact else prefix
+    log(f"<- {name}: {text!r}")
+
+    if ALLOWED_SENDERS and prefix not in ALLOWED_SENDERS:
+        log(f"   ignored: {prefix} not in ALLOWED_SENDERS")
+        return
+
+    word = text.split()[0].lower() if text else ""
+    handler = COMMANDS.get(word)
+    try:
+        reply = await handler(mc, msg) if handler else \
+            f"Unknown '{word[:20]}'. Try: help"
+    except Exception as exc:
+        reply = f"error: {exc}"
+    reply = reply[:MAX_REPLY]
+
+    r = await mc.commands.send_msg(contact or prefix, reply)
+    log(f"-> {name}: {reply!r}" +
+        (f"  (send failed: {r.payload})" if r.type == EventType.ERROR else ""))
+
+
+async def run_once() -> None:
+    """Connect, listen until the radio disconnects, then return."""
+    mc = await MeshCore.create_serial(PORT, BAUD)
+    if mc is None:
+        raise ConnectionError(f"no radio on {PORT}")
+
+    disconnected = asyncio.Event()
+
+    async def on_msg(event):
+        try:
+            await handle_message(mc, event)
+        except Exception as exc:
+            log(f"handler error: {exc}")
+
+    async def on_disconnect(event):
+        disconnected.set()
+
+    mc.subscribe(EventType.CONTACT_MSG_RECV, on_msg)
+    mc.subscribe(EventType.DISCONNECTED, on_disconnect)
+
+    try:
+        await mc.ensure_contacts()
+        await set_radio_clock(mc)
+        await mc.start_auto_message_fetching()
+        log(f"listening on {PORT} as {mc.self_info.get('name', '?')}")
+        await disconnected.wait()
+        log("radio disconnected")
+    finally:
+        await mc.disconnect()
+
+
+async def main() -> None:
+    log("waiting for Pi clock to sync (NTP)...")
+    if not await wait_for_ntp():
+        log("NTP not synced; continuing, but radio clock will not be trusted")
+
+    while True:
+        try:
+            await run_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log(f"connection problem: {exc}")
+        await asyncio.sleep(RECONNECT_DELAY_S)
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

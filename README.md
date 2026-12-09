@@ -29,14 +29,37 @@ python radio_info.py
 
 - `sync_radio_time.py` — wait for the Pi's clock to sync (NTP), then set the
   radio's clock from it. The radio loses its time when it loses power.
+- `listener.py` — stays connected to the radio and answers direct messages
+  from allowed senders (`ALLOWED_SENDERS`, by public-key prefix):
 
-### Radio clock at boot
+  | Send     | Reply                                                     |
+  |----------|-----------------------------------------------------------|
+  | `ping`   | `pong` (with SNR / hops when known)                       |
+  | `temp`   | Pi CPU temperature                                        |
+  | `status` | uptime, load, free memory, disk, CPU temp, throttling, radio battery |
+  | `help`   | list of commands                                          |
+
+  On startup it also sets the radio's clock from the Pi, so it replaces the
+  separate `sync_radio_time.py` boot job.
+
+### Running the listener at boot
 
 Installed in the Pi user's crontab (`crontab -l`):
 
 ```
-@reboot cd ~/RoboCore && .venv/bin/python sync_radio_time.py >> ~/RoboCore/logs/sync_radio_time.log 2>&1
+@reboot cd ~/RoboCore && .venv/bin/python listener.py >> ~/RoboCore/logs/listener.log 2>&1
 ```
+
+Only one program can use the radio's serial port at a time. To run
+`radio_info.py` or `sync_radio_time.py` by hand, stop the listener first and
+start it again afterwards:
+
+```bash
+pkill -f listener.py
+cd ~/RoboCore && nohup .venv/bin/python listener.py >> logs/listener.log 2>&1 &
+```
+
+Watch it live with `tail -f ~/RoboCore/logs/listener.log`.
 
 ## Handy Pi commands
 
