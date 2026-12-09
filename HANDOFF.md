@@ -116,7 +116,7 @@ descriptions/roles). The bot re-reads within a minute.
 
 | Topic | Holds |
 |---|---|
-| `bot` | `allowed_senders` (owners), `report_to`, `public_commands` (`info, help`), `user_commands` (`ping, temp, status, where, channels, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help`), `public_cooldown_s`, `welcome_on_allow`, `tag` |
+| `bot` | `allowed_senders` (owners), `report_to`, `public_commands` (`info, help`), `user_commands` (`ping, temp, status, where, channels, join, leave, verify, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help`), `public_cooldown_s`, `welcome_on_allow`, `tag` |
 | `radio`, `adverts`, `messages`, `reboot` | port/baud, advert interval/gaps, reply sizes + duplicate window, reboot delay |
 | `delivery` | the engine: `tick_ms` 1500, `max_inflight` 3, `retry_after_s`/`flood_after_s`/`park_after_s` 30, `park` yes, `stale_reply_s` 900, `late_after_s` 300 (queue time + `12/9 2:25p ` prefix on late messages), `ttl_days` 7, `keep_done_h` 48 (`airtime_s_per_10min` not used yet) |
 | `logging` | `tsv`, `dms`, `unlogged` (meta/skip) |
@@ -130,7 +130,7 @@ descriptions/roles). The bot re-reads within a minute.
 | Who | Commands |
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
-| allowed users (membership `join`/`leave`/`verify` not in the list yet) | + `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
+| allowed users | + `join`, `leave`, `verify`, `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
 | owner | + `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 

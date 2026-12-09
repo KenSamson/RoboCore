@@ -60,7 +60,7 @@ see [user guide §4](docs/user-guide.md#4-permissions-owner)):
 | `where` | your distance from the bot (advert position, then live telemetry if you allow it) | users |
 | `channels` | the radio's channel slots | users |
 | `advert` | flood advert now (not within 5 min of the last) | owner |
-| `join <channel> [password]` / `leave <channel>` / `verify <channel>` | become a member of a channel (what lets the bot replay a private one to you) / stop / prove you hold a private channel's key by posting a code in it | owner (add to `user_commands` to share) |
+| `join <channel> [password]` / `leave <channel>` / `verify <channel>` | become a member of a channel (what lets the bot replay a private one to you) / stop / prove you hold a private channel's key by posting a code in it | users |
 | `addchan #name` / `delchan #name` | put a hashtag channel on the radio / remove it (an owner's `join #new` also adds it) | owner |
 | `members <ch>`, `member add\|del <ch> <name>`, `chanpw <ch> <pw>\|-`, `ban <name> <ch>\|all [7d] [why]`, `unban <name> [<ch>]`, `bans` | membership admin | owner |
 | `describe <channel> <text>` | set a channel's description (`-` clears it) | owner |

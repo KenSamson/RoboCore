@@ -220,7 +220,7 @@ name.
 | Role | Who | Can use by DM |
 |---|---|---|
 | **owner** | keys in the setting `[bot] allowed_senders` (RadioManAlpha) | every command |
-| **user** | people you `allow` | the standard user list `[bot] user_commands` — today `ping, temp, status, where, channels, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help` — **or** their own list set with `perms` |
+| **user** | people you `allow` | the standard user list `[bot] user_commands` — today `ping, temp, status, where, channels, join, leave, verify, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help` — **or** their own list set with `perms` |
 | **guest** | everyone else (the default) | `[bot] public_commands` — `info, help` — at most one answer per 30 s |
 | **blocked** | people you `block` | nothing; the bot ignores them completely |
 
@@ -255,7 +255,7 @@ their key prefix (at least 6 hex characters). Names with spaces work:
 
 ```
 You:  allow Bob
-Bot:  Bob (b0b0b0b0) allowed: ping, temp, status, where, channels, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
+Bot:  Bob (b0b0b0b0) allowed: ping, temp, status, where, channels, join, leave, verify, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
 Bot → Bob (5 s later):  Hi Bob, you can now use RoboCore-One. Send help for commands, info for channels.
 ```
 
@@ -292,7 +292,7 @@ Bot:  Allowed: Alice*, Bob, Carol* (*own command list)
 
 ```
 You:  perms Alice default
-Bot:  Alice can use: ping, temp, status, where, channels, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
+Bot:  Alice can use: ping, temp, status, where, channels, join, leave, verify, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
 ```
 
 **6. Take access away.**
@@ -318,7 +318,7 @@ new channel with a new key — see section 2).
 You:  allow Bo
 Bot:  More than one: Bob b0b0b0b0, Bob Smith b5b5b5b5. Use: allow <key prefix>
 You:  allow b5b5b5b5
-Bot:  Bob Smith (b5b5b5b5) allowed: ping, temp, status, where, channels, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
+Bot:  Bob Smith (b5b5b5b5) allowed: ping, temp, status, where, channels, join, leave, verify, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
 ```
 An exact name always wins: `allow Bob` picks Bob, not Bob Smith.
 
@@ -361,7 +361,7 @@ Owners can't be changed with `allow`/`deny`/`perms` — only here.
 | `ping`, `temp`, `status`, `where`, `channels`, `info`, `help`, `last`, `days`, `stop`, `me`, `fields`, `set`, `clear`, `vis`, `share`, `whois`, `forget` | health, distance, channel list, channel playback (private channels only for members; 4 per hour), their own profile and others' visible ones | anyone you allow (the standard list) |
 | `advert` | make the bot flood an advert (uses airtime; at most one per 5 min) | trusted helpers |
 | `describe` | change channel descriptions everyone sees | trusted helpers |
-| `join`, `leave`, `verify` | become / stop being a member of a channel (private channels still need the password or the key) | anyone you allow, once they're in the list |
+| `join`, `leave`, `verify` | become / stop being a member of a channel (private channels still need the password or the key) | anyone you allow |
 | `addchan`, `delchan` | add/remove the bot's hashtag channels (changes what's logged) | owners |
 | `members`, `member`, `chanpw`, `ban`, `unban`, `bans` | who's a member, passwords, bans | owners |
 | `allow`, `deny`, `block`, `perms`, `users` | change who can use the bot — including making themselves more powerful | owners only |
