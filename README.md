@@ -64,7 +64,7 @@ see [user guide §4](docs/user-guide.md#4-permissions-owner)):
 | `describe <channel> <text>` | set a channel's description (`-` clears it) | owner |
 | `allow` / `deny` / `block <name>`, `perms <name> [cmd,cmd \| default]`, `users` | who may use what | owner |
 | `last <channel> [N\|all]` / `days <channel> D [all]` / `stop` | replay a channel to you by DM, oldest first, `12/9 2:25p Alice: hi` per line, short lines packed per DM; 100 max unless you ask for more (up to 500); `stop` cancels the rest | users |
-| `me`, `fields`, `set <field> <value>`, `clear <field>`/`all`, `vis <field> private`/`local`/`shared`, `share on`/`off`, `whois <name>`, `forget me` | your profile: optional info you choose to give (name, call, loc, gear, note); `whois` shows what others chose to make visible | owner (add to `user_commands` to share) |
+| `me`, `fields`, `set <field> <value>`, `clear <field>`/`all`, `vis <field> private`/`local`/`shared`, `share on`/`off`, `whois <name>`, `forget me` | your profile: optional info you choose to give (name, call, loc, gear, note); `whois` shows what others chose to make visible | users |
 | `user <name>`, `setinfo <name> <field> <value>` | everything about someone (private fields too) / set or clear (`-`) a field for them | owner |
 | `queue` / `unpark <name>` | DMs waiting to go out / resume a parked person now | owner |
 | `reboot` | reboot the Pi after 10 s | owner |
