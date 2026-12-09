@@ -378,6 +378,9 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 - **Untested:** the flood-routed retry and `noack` on air (e.g. with
   RadioManAlpha switched off); `leave #name` over the mesh; `add_channel.py add/create` with
   a real private channel; scanning the generated QR in the MeshCore app.
+- **Group messaging with ACKs:** room server researched in
+  [docs/room-server-research.md](docs/room-server-research.md); choose a real
+  room server (2nd radio), the same features in the Pi bot, or both.
 - **PC Reticulum config** still lists the two dead testnet hosts and none of
   the new nodes; copy changes back if wanted.
 
