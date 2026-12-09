@@ -61,6 +61,12 @@ def may_play(db, channel: str, role: str, user_id: int | None) -> str | None:
     """None if allowed, else the reason."""
     if role == "owner":
         return None
+    if user_id is not None and db.state is not None:
+        from members import active_ban, ban_text, channel_row
+        row = channel_row(db, channel)
+        ban = active_ban(db, user_id, row[0] if row else None)
+        if ban:
+            return ban_text(ban, channel)
     rule = str(db.chan(channel, "playback", "auto")).strip().lower()
     if rule == "no":
         return f"Playback is off for {channel}."

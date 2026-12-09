@@ -20,6 +20,11 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     me, fields, set F V, clear F|all, vis F private|local|shared, share on|off,
     whois NAME, forget me [yes] -> profile info people choose to give
                (profiles.py); owner: user NAME, setinfo NAME F V|-
+    join #ch [pw] / leave #ch / verify #ch -> channel membership (members.py);
+               owner: join #new also puts a new hashtag channel on the radio
+    addchan/delchan #name -> put a hashtag channel on the radio / remove it (owner)
+    members #ch, member add|del #ch NAME, chanpw #ch pw|-, ban/unban NAME #ch|all,
+    bans    -> membership admin (owner)
     queue   -> what's waiting to be sent, per person (owner)
     unpark NAME -> resume a parked person's messages now (owner)
     allow/deny/block NAME, users -> who may use the bot (owner):
@@ -75,6 +80,7 @@ from datetime import datetime
 
 from meshcore import EventType, MeshCore
 
+import members
 import playback
 import profiles
 from delivery import DeliveryEngine
@@ -511,17 +517,17 @@ async def cmd_channels(mc: MeshCore, msg: dict) -> str:
     return f"Channels ({len(_channels)}/{_channel_slots} slots): {used}"
 
 
-async def cmd_join(mc: MeshCore, msg: dict) -> str:
-    """Add a hashtag channel; its key is derived from the name."""
+async def cmd_addchan(mc: MeshCore, msg: dict) -> str:
+    """addchan #name: put a hashtag channel on the radio (key from the name)."""
     name = hashtag_arg(msg)
     if name is None:
-        return "Usage: join #name (hashtag channels only; a-z 0-9 _ -)"
+        return "Usage: addchan #name (hashtag channels only; a-z 0-9 _ -)"
     await load_channels(mc)
     if name in _channels.values():
         return f"Already in {name}"
     free = next((i for i in range(_channel_slots) if i not in _channels), None)
     if free is None:
-        return f"No free channel slot ({_channel_slots} used). leave one first"
+        return f"No free channel slot ({_channel_slots} used). delchan one first"
     r = await mc.commands.set_channel(free, name)  # key = sha256(name)[:16]
     if r.type == EventType.ERROR:
         return f"join {name} failed: {r.payload}"
@@ -530,11 +536,12 @@ async def cmd_join(mc: MeshCore, msg: dict) -> str:
     return f"Joined {name} (slot {free}); its messages are now logged"
 
 
-async def cmd_leave(mc: MeshCore, msg: dict) -> str:
-    """Remove a hashtag channel (private channels: add_channel.py on the Pi)."""
+async def cmd_delchan(mc: MeshCore, msg: dict) -> str:
+    """delchan #name: remove a hashtag channel from the radio (private
+    channels: add_channel.py on the Pi)."""
     name = hashtag_arg(msg)
     if name is None:
-        return "Usage: leave #name (hashtag channels only)"
+        return "Usage: delchan #name (hashtag channels only)"
     await load_channels(mc)
     idx = next((i for i, n in _channels.items() if n.lower() == name), None)
     if idx is None:
@@ -596,7 +603,10 @@ def commands_for(role: str, prefix: str = "") -> list[str]:
 
 USAGE = {  # how to use the commands that take something; help shows those you have
     "info": "info #ch", "last": "last #ch 20", "days": "days #ch 2",
-    "set": "set call KA0XXX", "whois": "whois name", "join": "join/leave #ch",
+    "set": "set call KA0XXX", "whois": "whois name", "join": "join #ch [password]",
+    "verify": "verify #ch", "member": "member add|del #ch name", "members": "members #ch",
+    "chanpw": "chanpw #ch pw|-", "ban": "ban name #ch|all [7d] [why]",
+    "unban": "unban name [#ch]", "addchan": "addchan/delchan #ch",
     "describe": "describe #ch text", "allow": "allow/deny/block name",
     "perms": "perms name cmd,cmd", "user": "user name",
     "setinfo": "setinfo name field value", "unpark": "unpark name",
@@ -874,6 +884,163 @@ async def cmd_describe(mc: MeshCore, msg: dict) -> str:
     return f"Saved. {channel_info(name, MAX_REPLY)}"
 
 
+# --- Channel membership (members.py; spec section 12) ---------------------------
+
+SECRET_ARG = {"join": 2, "chanpw": 2}   # command -> index of a password word
+
+
+def redact(text: str) -> str:
+    """Mask passwords before a command is logged anywhere."""
+    words = text.split()
+    i = SECRET_ARG.get(words[0].lower()) if words else None
+    if i is not None and len(words) > i:
+        words[i:] = ["****"]
+        return " ".join(words)
+    return text
+
+
+def _chan_arg(arg: str) -> str | None:
+    found = find_channel(arg) if arg else None
+    return found[1] if found else None
+
+
+def _split_name_chan(words: list[str]) -> tuple[str, str | None, list[str]] | None:
+    """'Bob Smith #fam 7d spam' -> ('Bob Smith', '#fam', ['7d', 'spam']).
+    'all' as the channel -> None. No channel word -> None overall."""
+    for i, w in enumerate(words):
+        if i and (w.lower() == "all" or _chan_arg(w)):
+            chan = None if w.lower() == "all" else _chan_arg(w)
+            return " ".join(words[:i]), chan, words[i + 1:]
+    return None
+
+
+async def _member_cmd(mc: MeshCore, msg: dict, fn) -> str | list[str]:
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "Membership needs the database and your full contact (send an advert)."
+    try:
+        return fn(uid)
+    except Exception as exc:
+        log(f"membership error: {exc}")
+        return "Couldn't do that (database problem, see listener.log)"
+
+
+async def cmd_join(mc: MeshCore, msg: dict) -> str:
+    """join #ch [password]: become a member. Owner + a hashtag channel the
+    radio doesn't have yet: put it on the radio first (the old join)."""
+    words = (msg.get("text") or "").split()
+    if len(words) < 2:
+        return "join #ch [password]. info lists the channels."
+    chan = _chan_arg(words[1])
+    if chan is None and msg.get("_role") == "owner" and words[1].startswith("#"):
+        added = await cmd_addchan(mc, {"text": f"addchan {words[1]}"})
+        chan = _chan_arg(words[1])
+        if chan is None:
+            return added
+    if chan is None:
+        return f"No channel '{words[1][:20]}'. Try: info"
+    pw = words[2] if len(words) > 2 else None
+    return await _member_cmd(mc, msg, lambda uid: members.join(
+        db, uid, msg.get("_role", "user"), chan, pw))
+
+
+async def cmd_leave(mc: MeshCore, msg: dict) -> str:
+    words = (msg.get("text") or "").split()
+    chan = _chan_arg(words[1]) if len(words) > 1 else None
+    if chan is None:
+        return "leave #ch (stop being a member; the radio keeps the channel)"
+    return await _member_cmd(mc, msg, lambda uid: members.leave(db, uid, chan))
+
+
+async def cmd_verify(mc: MeshCore, msg: dict) -> str:
+    words = (msg.get("text") or "").split()
+    chan = _chan_arg(words[1]) if len(words) > 1 else None
+    if chan is None:
+        return "verify #ch: I DM you a code to post in that channel."
+    return await _member_cmd(mc, msg, lambda uid: members.start_verify(
+        db, uid, msg.get("_role", "user"), chan)[0])
+
+
+async def on_channel_verify(mc: MeshCore, chan: str, body: str) -> None:
+    """A `!verify 1234` posted in a channel: make the code's owner a member."""
+    try:
+        hit = members.channel_verify(db, chan, body)
+    except Exception as exc:
+        log(f"verify error: {exc}")
+        return
+    if not hit:
+        return
+    uid, name = hit
+    row = db.state.execute("SELECT pubkey, name FROM users WHERE id = ?", (uid,)).fetchone()
+    if row and row[0]:
+        log(f"   {row[1]} verified in {name}: now a member")
+        await send_dm(mc, row[0][:12], f"Verified: you're a member of {name}.", "reply")
+
+
+async def cmd_members(mc: MeshCore, msg: dict) -> str | list[str]:
+    words = (msg.get("text") or "").split()
+    chan = _chan_arg(words[1]) if len(words) > 1 else None
+    if chan is None or db.state is None:
+        return "members #ch"
+    name, who = members.members(db, chan)
+    return pack(who, f"{name} ({len(who)}): ") if who else f"{name}: no members yet."
+
+
+async def cmd_member(mc: MeshCore, msg: dict) -> str:
+    """member add|del #ch NAME (owner)."""
+    words = (msg.get("text") or "").split()
+    if len(words) < 4 or words[1].lower() not in ("add", "del"):
+        return "member add|del #ch NAME"
+    chan = _chan_arg(words[2])
+    if chan is None:
+        return f"No channel '{words[2][:20]}'."
+    p, err = profiles.pick(db, " ".join(words[3:]))
+    if err:
+        return err
+    who = msg.get("_sender_name", "owner")
+    fn = members.member_add if words[1].lower() == "add" else members.member_del
+    return fn(db, p[0], chan, who)
+
+
+async def cmd_chanpw(mc: MeshCore, msg: dict) -> str:
+    """chanpw #ch <password>|- (owner). Never logged in clear."""
+    words = (msg.get("text") or "").split()
+    chan = _chan_arg(words[1]) if len(words) > 1 else None
+    if chan is None or len(words) != 3:
+        return "chanpw #ch <password> (one word), or chanpw #ch - to remove it"
+    return members.set_password(db, chan, words[2], msg.get("_sender_name", "owner"))
+
+
+async def cmd_ban(mc: MeshCore, msg: dict) -> str:
+    """ban NAME #ch|all [30m|12h|7d|2w] [reason] (owner)."""
+    split = _split_name_chan((msg.get("text") or "").split()[1:])
+    if split is None or not split[0]:
+        return "ban NAME #ch|all [7d] [reason]"
+    p, err = profiles.pick(db, split[0])
+    if err:
+        return err
+    return members.ban(db, p[0], split[1], split[2], sender_uid(mc, msg),
+                       msg.get("_sender_name", "owner"))
+
+
+async def cmd_unban(mc: MeshCore, msg: dict) -> str:
+    """unban NAME [#ch|all] (owner); no channel = every ban."""
+    words = (msg.get("text") or "").split()[1:]
+    split = _split_name_chan(words) or (" ".join(words), None, [])
+    if not split[0]:
+        return "unban NAME [#ch]"
+    p, err = profiles.pick(db, split[0])
+    if err:
+        return err
+    return members.unban(db, p[0], split[1], sender_uid(mc, msg),
+                         msg.get("_sender_name", "owner"))
+
+
+async def cmd_bans(mc: MeshCore, msg: dict) -> str | list[str]:
+    rows = members.bans(db) if db.state else []
+    return pack(rows, "Bans: ") if rows else "No bans."
+
+
 # --- Profile commands (profiles.py; spec section 14) ---------------------------
 
 def pack_bar(parts: list[str]) -> list[str]:
@@ -1076,6 +1243,9 @@ COMMANDS = {
     "channels": cmd_channels,
     "join": cmd_join,
     "leave": cmd_leave,
+    "verify": cmd_verify,
+    "addchan": cmd_addchan,
+    "delchan": cmd_delchan,
     "info": cmd_info,
     "describe": cmd_describe,
     "allow": cmd_allow,
@@ -1083,6 +1253,12 @@ COMMANDS = {
     "block": cmd_block,
     "perms": cmd_perms,
     "users": cmd_users,
+    "members": cmd_members,
+    "member": cmd_member,
+    "chanpw": cmd_chanpw,
+    "ban": cmd_ban,
+    "unban": cmd_unban,
+    "bans": cmd_bans,
     "me": cmd_me,
     "fields": cmd_fields,
     "set": cmd_set,
@@ -1188,7 +1364,8 @@ async def handle_message(mc: MeshCore, event) -> None:
     text = (msg.get("text") or "").strip()
     contact = mc.get_contact_by_key_prefix(prefix)
     name = contact["adv_name"] if contact else prefix
-    log(f"<- {name}: {text!r}")
+    shown = redact(text)  # passwords never reach a log
+    log(f"<- {name}: {shown!r}")
     info = f"snr={msg.get('SNR')} path_len={msg.get('path_len')} " \
            f"sent_at={msg.get('sender_timestamp')}"
 
@@ -1203,17 +1380,17 @@ async def handle_message(mc: MeshCore, event) -> None:
     can = commands_for(role, prefix)
     if role == "blocked":
         log(f"   ignored: {name} is blocked")
-        msglog("IN", "ignored", name, prefix, text, info + " (blocked)", **ev)
+        msglog("IN", "ignored", name, prefix, shown, info + " (blocked)", **ev)
         return
     if role == "guest":
         if word not in can:
             log(f"   ignored: {prefix} is a guest ('{word}' not public)")
-            msglog("IN", "ignored", name, prefix, text, info + " (guest)", **ev)
+            msglog("IN", "ignored", name, prefix, shown, info + " (guest)", **ev)
             return
         now = time.monotonic()
         if now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
             log(f"   ignored: {word} from {prefix} again within {PUBLIC_COOLDOWN_S}s")
-            msglog("IN", "ignored", name, prefix, text, info + " (public cooldown)", **ev)
+            msglog("IN", "ignored", name, prefix, shown, info + " (public cooldown)", **ev)
             return
         _public_reply_at[prefix] = now
     # The sender's app resends a DM when it misses our ACK; the copy has the
@@ -1224,10 +1401,10 @@ async def handle_message(mc: MeshCore, event) -> None:
     msg_id = (prefix, msg.get("sender_timestamp"), text)
     if msg_id in _seen_msgs:
         log("   duplicate (sender retry), ignored")
-        msglog("IN", "dup", name, prefix, text, info, **ev)
+        msglog("IN", "dup", name, prefix, shown, info, **ev)
         return
     _seen_msgs[msg_id] = now
-    msglog("IN", "cmd", name, prefix, text, info, **ev)
+    msglog("IN", "cmd", name, prefix, shown, info, **ev)
 
     global _msgs_since_boot, _msgs_since_report
     _msgs_since_boot += 1
@@ -1333,6 +1510,8 @@ async def run_once() -> None:
                     msglog("IN", "chan", chan, "", "", f"{info} not-logged",
                            db_text=None, **ev)
             word = body.split()[0].lower() if body.split() else ""
+            if word == "!verify" and idx in _channels:
+                asyncio.create_task(on_channel_verify(mc, chan, body))
             if word in CHAN_COMMANDS and idx in _channels:
                 asyncio.create_task(chan_command(mc, idx, chan, sender, word))
         except Exception as exc:
