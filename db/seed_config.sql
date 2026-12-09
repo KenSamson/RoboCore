@@ -1,0 +1,66 @@
+-- Default settings.  INSERT OR IGNORE: running db_init.py again never
+-- overwrites a value the owner has changed.  To change a setting:
+--   UPDATE config SET value = 'no', updated_at = unixepoch(), updated_by = 'owner'
+--    WHERE topic = 'channel:Public' AND field = 'logged';
+-- To add one:
+--   INSERT INTO config(topic, field, value, updated_by)
+--   VALUES ('channel:#fam', 'description', 'Family channel', 'owner');
+
+INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
+-- [bot]
+('bot', 'name',  'RoboCore-One', 'node name shown in replies', 'seed'),
+('bot', 'tag',   '',             'short tag for federation (e.g. KC); empty until decided', 'seed'),
+('bot', 'owner', 'RadioManAlpha','owner node name (identity is the key in users)', 'seed'),
+
+-- [logging]
+('logging', 'unlogged', 'meta', 'channels/rooms with logged=no: meta = record who/when without text, skip = record nothing', 'seed'),
+('logging', 'dms',      'yes',  'log DM text to/from the bot and relayed DMs (yes/no)', 'seed'),
+('logging', 'tsv',      'yes',  'also keep logs/messages.log (TSV) (yes/no)', 'seed'),
+
+-- [delivery]  round-robin delivery engine
+('delivery', 'tick_ms',          '1500', 'round-robin tick: one send to the next waiting recipient per tick', 'seed'),
+('delivery', 'max_inflight',     '3',    'recipients with an unacknowledged message at once (one each)', 'seed'),
+('delivery', 'retry_after_s',    '30',   'no ACK: resend on the same route after this', 'seed'),
+('delivery', 'flood_after_s',    '30',   'still no ACK: reset path and flood after this much more', 'seed'),
+('delivery', 'park_after_s',     '30',   'still no ACK: park the recipient after this much more', 'seed'),
+('delivery', 'ttl_days',         '7',    'undelivered messages expire after this', 'seed'),
+('delivery', 'airtime_s_per_10min', '60', 'TX budget per radio; lower priorities wait when over', 'seed'),
+
+-- [playback]  'last' and 'days' commands
+('playback', 'default_n',         '10', 'n when the command gives none', 'seed'),
+('playback', 'max_messages',      '100', 'normal ceiling per request; more only when asked explicitly (last N / all), up to keep', 'seed'),
+('playback', 'max_days',          '14', 'largest n for days', 'seed'),
+('playback', 'per_user_per_hour', '4',  'requests per user per hour', 'seed'),
+
+-- [users]
+('users', 'info_max_len',       '60',    'longest value for a profile field', 'seed'),
+('users', 'default_visibility', 'local', 'visibility of a newly set field: private/local/shared', 'seed'),
+('users', 'open_signup',        'no',    'yes = anyone may use relays/rooms; no = owner adds people', 'seed'),
+
+-- [user-fields]  profile fields people may set:  set <field> <value>
+('user-fields', 'name',  'Name or handle',                     NULL, 'seed'),
+('user-fields', 'call',  'Amateur radio callsign',             NULL, 'seed'),
+('user-fields', 'loc',   'Town or area (not an exact location)', NULL, 'seed'),
+('user-fields', 'gear',  'Radio / node / antenna',             NULL, 'seed'),
+('user-fields', 'note',  'Anything else, short',               NULL, 'seed'),
+
+-- [channel:*]  defaults for every channel
+('channel:*', 'description',     '(no description yet)', 'one line, shown by info', 'seed'),
+('channel:*', 'keep',            '500',  'messages held for playback (unlogged: RAM ring of this size)', 'seed'),
+('channel:*', 'logged',          'yes',  'yes = text kept forever in the log DB; no = see [logging] unlogged', 'seed'),
+('channel:*', 'playback',        'auto', 'auto = anyone for public/hashtag, members for private; anyone; members; no', 'seed'),
+('channel:*', 'commands',        'yes',  'answer !info and !help posted in the channel (yes/no)', 'seed'),
+('channel:*', 'info_cooldown_s', '300',  'at most one in-channel reply per this many seconds', 'seed'),
+
+-- channels on RoboCore-One today
+('channel:Public', 'description', 'MeshCore public channel (everyone)', NULL, 'seed'),
+('channel:#test',  'description', 'Test channel',                      NULL, 'seed'),
+
+-- [room:*]  defaults for every bot-hosted room
+('room:*', 'description', '(no description yet)', 'one line, shown by info', 'seed'),
+('room:*', 'logged',      'yes',  'yes/no, as for channels', 'seed'),
+('room:*', 'playback',    'members', 'members / no', 'seed'),
+('room:*', 'ttl_days',    '7',    'undelivered posts expire after this', 'seed'),
+('room:*', 'max_members', '32',   NULL, 'seed'),
+('room:*', 'keep',        '500',  'posts held for catch-up and playback', 'seed'),
+('room:*', 'catchup_max', '100',   'most posts sent to a member coming back; older ones on request', 'seed');

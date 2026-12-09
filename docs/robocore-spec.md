@@ -1,6 +1,7 @@
 # RoboCore — specification for store-and-forward, rooms and bot federation
 
-Status: **draft spec, no code** (2026-12-09). Builds on what runs today
+Status: **draft spec** (2026-12-09). Databases built (schema v1, empty,
+on the Pi); no code uses them yet. Builds on what runs today
 (`listener.py`: commands, ACK tracking with 30/60/90 s retries, duplicate
 filter, channel logging; `rnsd` + LXMF installed) and on
 [room-server-research.md](room-server-research.md) and
@@ -19,9 +20,15 @@ filter, channel logging; `rnsd` + LXMF installed) and on
 4. **Federation**: two or more RoboCore bots exchange DMs, room posts and
    linked private-channel traffic **over Reticulum** (internet or any other
    RNS path). Each bot delivers to its own local people.
-5. **Everything persisted in SQLite**; **everything logged** in a separate,
-   compressed log database.
-6. Later: **a second radio** on another frequency for capacity.
+5. **Everything persisted in SQLite**, settings in an **INI-style config
+   table**; traffic logged in a **separate log database, kept forever**
+   (per channel/room `logged` setting), ready for weekly recaps.
+6. **Channel info and playback**: anyone can see what a channel/room is
+   and whether it's logged (`info`); people can replay the last *n*
+   messages or *n* days (`last`, `days`), up to 500 held per channel/room.
+7. **Users** with optional profile info they choose to give (`set`, `me`).
+8. **Feels like a room server** to people who know MeshCore rooms (§15).
+9. Later: **a second radio** on another frequency for capacity.
 
 ## 2. The rule: extend through the bot, never the protocol
 
@@ -53,7 +60,7 @@ Why this matters:
                      │                     │
                      └──────── state DB (robocore.db) ───────┘
                                    │
-                              log DB (logs/YYYY-MM.db → compressed)
+                        log DB (data/robocore-log.db, kept forever)
 ```
 
 - **One process** (the listener grows into it), asyncio, owning every radio
@@ -108,6 +115,10 @@ typo is never sent to someone by mistake:
 | `rooms`, `join lobby [pw]`, `leave lobby`, `who lobby` | rooms |
 | `share on/off`, `whois bob`, `where bob` | directory / opt-in |
 | `mute lobby 2h`, `receipts on/off` | personal settings |
+| `info #test`, `info lobby`, `info` | what a channel/room is, logged or not (§12) |
+| `last #test 10`, `days #test 2`, `stop` | playback (§13) |
+| `me`, `fields`, `set call KA0XXX`, `clear call`, `vis call private`, `forget me` | my profile (§14) |
+| owner: `ver`, `clock`, `get`/`set`, `neighbors`, `setperm` … | room-server-style CLI (§15) |
 | owner only: `radd`, `rdel`, `kick`, `peer add/del/list`, `link …`, `queue`, `stats` | admin |
 
 Text budget: MeshCore DM ≈ 150 bytes. A relayed DM arrives as
@@ -125,7 +136,14 @@ One **delivery** = one message to one recipient over one transport.
 
 - **Per-recipient queue, one in flight, in order** (as the room server
   does): the next message to Bob goes only after the current one is ACKed
-  or given up. Order is by message sequence.
+  or given up. Order is by priority, then queue order.
+- **Round-robin across recipients** (as the room server does): every
+  `[delivery] tick_ms` (1.5 s) the scheduler takes the **next** recipient
+  in the ring that has something queued and nothing in flight, and sends
+  one message. At most `[delivery] max_inflight` (3) recipients wait on an
+  ACK at once. So a 100-message playback to Bob, a room post to 6 members
+  and a DM to Carol interleave: nobody waits behind someone else's
+  backlog, and the radio sends at most one packet per tick.
 - **MeshCore ladder** (today's): send → 30 s → resend same route → 60 s →
   path reset + flood → 90 s → **park**.
 - **Parked** recipients get nothing until they are heard again (a DM from
@@ -158,8 +176,10 @@ with repeaters and retries. Estimates — measure on air once built.
 
 ## 7. Rooms (bot-hosted)
 
-- Room: name, home bot, description, **password (salted hash)** or
-  invite-only, read-only flag, max members, TTL, owner(s).
+- Room: name, home bot, **password (salted hash)** or invite-only,
+  read-only flag, owner(s). Description, `logged`, `keep`, `playback`,
+  TTL, max members are settings in `config` (`[room:lobby]`, defaults
+  `[room:*]`).
 - Roles: owner, member (post + read), reader (read only).
 - **Membership with a cursor**: each member has `last_delivered_seq`
   (like the room server's `sync_since`, but on disk, so it survives
@@ -169,7 +189,10 @@ with repeaters and retries. Estimates — measure on air once built.
   ACKed → author gets a summary when done or at a timeout:
   `lobby #42: 5/6 delivered (carol held)`.
 - Catch-up: a member who comes back gets everything after their cursor,
-  oldest first (capped, e.g. last 50, then "N older posts skipped, `get`").
+  oldest first, through the round-robin engine, up to
+  `[room:*] catchup_max` (100), then "N older posts skipped — `last lobby
+  300`". Unlike the room server (32 posts in RAM, lost on power cycle),
+  the last `keep` (500) posts are on disk.
 - **Federated rooms**: a room lives on its *home* bot, which assigns the
   sequence numbers. Members on another bot join through their own bot.
   The home bot sends **one copy per peer bot** (not per member); each peer
@@ -224,113 +247,361 @@ with repeaters and retries. Estimates — measure on air once built.
   can't fill the local radio's budget.
 - `rnsd` stays transport-off (plain client), as configured now.
 
-## 11. Data: the state database (`~/RoboCore/data/robocore.db`)
+## 11. Configuration: an INI-style `config` table
 
-SQLite 3.46 (on the Pi), WAL, `foreign_keys=ON`, schema version in
-`PRAGMA user_version` with numbered migrations. Mode 600, gitignored.
+All settings live in one table in the state DB, organized like an INI file:
+**topic** (the `[section]`), **field** (the key), **value** (text), plus a
+note saying what it means, and who changed it and when. Topic and field are
+case-insensitive.
 
-| Table | Key columns |
+```
+[delivery]        tick_ms = 1500
+[playback]        max_messages = 100
+[channel:*]       logged = yes          ; default for every channel
+[channel:#test]   description = Test channel
+[channel:#test]   logged = no           ; overrides the default
+[room:lobby]      keep = 500
+[user-fields]     call = Amateur radio callsign
+```
+
+- **Lookup rule** for a channel or room: its own topic (`channel:#test`)
+  first, then the `*` topic (`channel:*`). So a new channel works at once
+  with the defaults, and only differences are written down.
+- Topics in use: `bot`, `logging`, `delivery`, `playback`, `users`,
+  `user-fields`, `channel:*`, `channel:<name>`, `room:*`, `room:<name>`.
+  New features add topics instead of new tables.
+- Values are text; the code reads them as yes/no, numbers or durations.
+  Unknown fields are kept but ignored.
+- Changing settings: today with SQL (see `db/seed_config.sql`); later with
+  owner commands over the mesh, `get <topic>.<field>` /
+  `set <topic>.<field> <value>`, the same `get`/`set` shape the room
+  server's CLI uses (§15). Every change is also written to the log DB
+  (`kind = config`).
+- The view `v_config_ini` prints the table as INI lines;
+  `v_channel_info` / `v_room_info` show each channel's/room's effective
+  settings with the defaults filled in.
+- Seeded defaults: [db/seed_config.sql](../db/seed_config.sql). Re-running
+  `db_init.py` never overwrites a value the owner changed.
+
+## 12. Channels: description, logging, keep, `info`
+
+Settings per channel (topic `channel:<name>`, defaults in `channel:*`):
+
+| Field | Default | Meaning |
+|---|---|---|
+| `description` | `(no description yet)` | One line: what the channel is for. Shown by `info`. |
+| `logged` | `yes` | `yes` = every message's text goes to the log DB and is **kept forever** (no trimming until the owner writes trim functions). `no` = text is never written to disk; see `[logging] unlogged`. |
+| `keep` | `500` | How many recent messages the bot holds for playback (§13). |
+| `playback` | `auto` | Who may replay it: `auto` (anyone for public/hashtag channels, members only for private), `anyone`, `members`, `no`. |
+| `commands` | `yes` | Answer `!info` / `!help` posted in the channel. |
+| `info_cooldown_s` | `300` | At most one in-channel reply per channel per 5 minutes (airtime). |
+
+**Where messages are held**:
+- **Logged channel**: everything in the log DB, forever. Playback reaches
+  back the last `keep` messages (the owner and recap tools can see all).
+- **Unlogged channel**: the last `keep` messages in a **RAM ring** inside
+  the bot, like the room server's post buffer. Never written to disk, gone
+  on restart. RAM is plentiful: 500 messages × ~200 bytes ≈ 100 KB per
+  channel, ~4 MB for 40 channels. The log DB gets either a metadata row
+  (who, when, no text — `[logging] unlogged = meta`, the default, so
+  recaps can still count activity) or nothing (`skip`).
+- The TSV `messages.log` follows the same rule: no text for unlogged
+  channels.
+
+**`info` — so people can see what's logged.**
+- Posted **in a channel**: `!info` → the bot answers in that channel (one
+  message, everyone sees it, cooldown applies):
+  `#test: Test channel · logged: yes (kept) · playback: DM me "last #test 10"`
+- **By DM**: `info #test` (any channel the bot is in) or `info lobby`
+  (a room); `info` alone lists every channel and room with logged yes/no,
+  e.g. `Public:log #test:nolog lobby:log` (split over messages if long).
+- `!help` in a channel → one line: `!info · DM me: last #ch N, days #ch N`.
+- In-channel commands are only `!info` and `!help`: a channel post carries
+  only the sender's *name*, not their key, so anything that sends to a
+  person (playback) must come by DM, where the sender is known by key.
+
+**Private-channel membership** (needed before replaying a private channel
+to someone by DM — a DM proves who you are, not that you know the
+channel's secret):
+- Owner adds them (`member add #fam bob`), or
+- **Verify**: DM `verify #fam` → the bot DMs a one-time code → post
+  `!verify 4821` in `#fam` within 10 min → the bot sees it on the channel
+  (proof of the secret) and records the member (`channel_members`,
+  `via = verified`).
+
+## 13. Playback: `last` and `days`
+
+By DM to the bot:
+
+| Command | Sends |
 |---|---|
-| `radios` | id, port (by-id path), node key, name, freq/bw/sf/cr |
-| `people` | id, kind (meshcore/lxmf/remote), pubkey or lxmf hash, home bot, display name, alias, opt-in share, receipts on, role, last_heard, parked |
-| `contacts_seen` | radio, pubkey, name, last advert, lat/lon, path len, on-radio flag |
-| `bots` | id, tag, lxmf hash, trust, version, last_seen, rate limits |
-| `rooms` | id, name, home bot, pw hash + salt, flags, ttl, next_seq |
-| `room_members` | room, person, role, last_delivered_seq, muted_until, joined |
-| `messages` | id (UUID), kind (dm/room/chan/system), origin bot, author, room + seq, text, created, expires |
-| `deliveries` | message, recipient, transport, state (queued/inflight/acked/held/parked/failed/expired), attempts, ack codes, next_try, last_error, delivered_at |
-| `receipts` | message, to whom, state, sent |
-| `chan_links` | local radio + channel, peer bot, peer link name, direction |
-| `seen_ids` | id, source, first_seen (dedupe: MeshCore sender+timestamp+text hash, LXMF ids, protocol UUIDs) |
-| `kv` | settings (budgets, TTLs, tag) |
+| `last #test 10` | the last 10 messages from `#test` |
+| `days #test 2` | messages from the last 2 days (48 h) |
+| `last lobby 20` / `days lobby 1` | same for a room |
+| `last #test` | `[playback] default_n` (10) |
+| `last #test 300` / `last #test all` | explicitly further back, up to `keep` (500) |
+| `days #test 7 all` | all of the last 7 days, up to 500 instead of 100 |
+| `stop` | cancels the rest of my playback |
 
-Only **live** data lives here: delivered/expired messages are deleted from
-`messages`/`deliveries` after a short grace period (e.g. 7 days) — their
-permanent record is the log DB.
+- **How many**: `[playback] max_messages` = **100** is the normal
+  ceiling. Going further back has to be **asked for explicitly** in the
+  command, up to the channel's/room's `keep` (**500**):
+  - `last #test 300` — an explicit number above 100 is honoured, up to
+    500 (`last #test 900` → 500, with a note).
+  - `last #test all` — everything held, up to 500.
+  - `days #test 7` — capped at the newest 100, with a header saying how
+    many older ones were left out and how to get them:
+    `days #test 7 all` → up to 500.
+  - `days` ≤ `max_days` (14); `per_user_per_hour` (4) requests.
+- **Always a full replay**: playback sends every message in the range
+  **whether or not the person has seen it before** — it ignores room
+  cursors, earlier playbacks and what was delivered live, and it doesn't
+  move any cursor. The requester's own posts are included. (Each
+  playback message is a new DM from the bot with a fresh timestamp, so
+  neither the bot's duplicate filter nor the app treats it as a repeat.)
+- Messages come **oldest first**, each one an ordinary DM through the
+  **round-robin delivery engine** (§6), ACKed and retried, interleaved
+  with everyone else's traffic. Header first, footer last:
+  `#test: last 10 of 37, oldest first` … `end of #test (10)`.
+- Each line: `12/08 14:02 Alice: hello` (the channel name is in the
+  header, so it isn't repeated). If the original was near the 150-byte
+  limit, the line is cut with `…`.
+- Rights: channel `playback` setting (§12); rooms: members only.
+  Unlogged channels replay from the RAM ring (nothing after a restart:
+  "#x is not logged; nothing held since 10:02").
+- Cost, so people know: 100 messages ≈ 100 × 0.65 s ≈ **65 s of airtime**
+  per hop and several minutes to arrive; 500 ≈ **5½ min of airtime** and
+  roughly 15–25 min to arrive. A request over 100 gets a confirmation
+  line first (`500 messages ≈ 20 min, send "stop" to cancel`). The airtime
+  budget (§6) still applies; playback is low priority.
+- Recorded in `playback_requests` (rate limits, `stop`) and in the log.
 
-## 12. Data: the log database (everything, compressed)
+## 14. Users and their info
 
-Every room post, every DM (in and out, relayed or not), every channel
-message heard or relayed, every ACK/retry/park/expiry, every federation
-message, every advert heard and every command goes to the **log DB**, a
-separate SQLite file so logging can never lock or bloat the state DB.
+Every person the bot deals with is a row in **`users`**, identified by key
+(MeshCore public key, LXMF hash, or remote bot + id) — names are labels.
+The bot fills it from DMs, adverts and peer rosters. Role:
+`owner`, `admin`, `user`, `guest`, `blocked`.
 
-- **One file per month**: `~/RoboCore/logs/db/2026-12.db`. Append-only
-  table `events` (ts, kind, direction, transport, radio, peer/person,
-  room, message id, text, info JSON) + indexes on ts, person, room,
-  message id.
-- **Compression**: at the start of each month the previous file is
-  `VACUUM`ed, checked (`PRAGMA integrity_check`), and compressed with
-  **zstd** (`.db.zst`, typically 5–10× smaller for text), then the
-  uncompressed copy is removed. The current month stays plain for fast
-  writes and queries. (Per-row compression is not worth it: messages are
-  ~150 bytes and compress poorly one at a time.)
-- **Reading old months**: a small tool decompresses to a temp file and
-  queries it (`robolog search bob --from 2026-10`), or the owner copies the
-  `.zst` to the PC.
-- The current TSV `messages.log` can stay as a human-readable tail, or be
-  retired once the log DB has a viewer — owner's choice.
-- **Retention**: keep forever by default (SD card has ~108 GB free; even
-  10 000 messages/month is a few MB). Owner can set a retention period.
-- **Privacy**: the log holds plain text of private DMs, private rooms and
-  private channels. Files are owner-only (dir 700, files 600), never in
-  git, and `secrets/` stays separate. Worth deciding whether some rooms
-  are "no-log" (log metadata only).
-- **Backups**: nightly `sqlite3 .backup` of the state DB (keep 7);
-  compressed monthly log files are already backup-friendly (copy to the
-  PC with `scp`).
+**Profile info is optional and only what the user chooses to give**, in
+`user_info` (one row per field). The fields allowed are listed in
+`[user-fields]` (seeded: `name`, `call`, `loc`, `gear`, `note`; the owner
+can add more). Each value ≤ `[users] info_max_len` (60), and has a
+visibility:
 
-## 13. Second radio (later)
+| Visibility | Who sees it |
+|---|---|
+| `private` | the user and the owner |
+| `local` (default) | anyone on this bot (`whois`) |
+| `shared` | also users of peer bots (only if the user has `share on`) |
+
+Commands (DM):
+
+| Command | Does |
+|---|---|
+| `me` | my info, role, rooms, verified channels |
+| `fields` | the fields I can set, with descriptions |
+| `set call KA0XXX` | set a field (also `set loc Lawrence KS`) |
+| `clear call` / `clear all` | remove a field / all my info |
+| `vis call private` | change a field's visibility |
+| `share on` / `share off` | list me to peer bots |
+| `whois bob` | Bob's visible info |
+| `forget me` | delete my info, memberships and directory entry |
+| owner: `user bob`, `role bob admin`, `setinfo bob call …`, `block bob` | admin |
+
+`forget me` can't reach into the log DB (kept forever); the reply says so.
+Whether to also blank the name in old log rows is an open question.
+
+## 15. Room-server-style commands (feel at home)
+
+People who know MeshCore room servers should find the same things work. A
+room server has no member commands (the app does login and sync); its
+CLI is for admins. RoboCore keeps that split:
+
+**Members (what the room server does automatically, the bot does too):**
+- Join with a password → `join lobby <password>` (DM) — like the app's
+  room login. Wrong password → read-only if the room allows it, like
+  `allow.read.only`.
+- Automatic catch-up when they come back (cursor per member, §7), up to
+  `[room:*] catchup_max` (100); older with `last lobby N` (up to `keep`).
+- Posting → `>lobby text` (or just `text` when the user has a *current
+  room* set with `use lobby`, so it feels like typing in a room).
+- ACKed delivery of each post to each member, in order, round-robin.
+
+**Owner/admin CLI** — same names as the room server/repeater CLI where
+they mean the same thing:
+
+| Room server CLI | RoboCore |
+|---|---|
+| `ver` | version, uptime, DB versions |
+| `clock`, `clock sync` | show bot/radio time; sync radio clock from the Pi |
+| `advert` | flood advert (exists today) |
+| `reboot` | reboot the Pi (exists today) |
+| `neighbors` | contacts heard recently (from `contacts_seen`) |
+| `stats-core`, `stats-radio`, `stats-packets` | uptime/queues; radio stats; message counts |
+| `get <param>` / `set <param> <value>` | read/write `config`: `get playback.max_messages`, `set channel:#test.logged no` |
+| `get name`, `get owner.info`, `set owner.info …` | mapped to `[bot]` fields |
+| `password <pw>` | room admin password (`set room:lobby.password …` stores a salted hash) |
+| `guest.password` | room member password |
+| `allow.read.only on/off` | room `read_only` guests |
+| `setperm <name> <role>` | `role` / room membership role |
+
+Radio-config commands (`set freq`, `tx`, `prv.key`, `erase`, OTA …) are
+**not** exposed over the mesh.
+
+## 16. Data: the state database (`~/RoboCore/data/robocore.db`)
+
+**Built (2026-12-09), schema v1**, by `db_init.py` from
+[db/state_schema.sql](../db/state_schema.sql). SQLite 3.46, WAL,
+`foreign_keys=ON`, schema version in `PRAGMA user_version`, file marked
+with `application_id`. Folder 700, file 600, gitignored. Times are unix
+seconds; keys are hex.
+
+| Table | Holds |
+|---|---|
+| `config` | INI-style settings (§11) |
+| `radios` | each companion radio: name, port, node key, radio settings |
+| `bots` | this bot (`is_self`) and peer bots: tag, LXMF hash, trust, limits |
+| `users` | everyone (§14): kind, key/hash, name, alias, role, share, receipts, parked, first/last heard |
+| `user_info` | optional profile fields with visibility |
+| `contacts_seen` | what each radio heard: key, name, type, last advert, path len, on-radio |
+| `channels` | channels per radio: name, kind, slot, secret fingerprint (not the secret) |
+| `channel_members` | verified/owner-added members (for private-channel playback) |
+| `verify_codes` | one-time membership codes |
+| `rooms` | bot-hosted rooms: home bot, password hash, flags, `next_seq` |
+| `room_members` | role and per-member cursor `last_delivered_seq` |
+| `playback_requests` | `last`/`days` requests: rate limits, `stop` |
+| `messages` | queued/retained messages (UUID): dm, room post, playback, receipt… |
+| `deliveries` | one per message × recipient: state, attempts, route, ACK code, timings |
+| `chan_links` | private channel links to peer bots |
+| `seen_ids` | de-duplication ids |
+
+Views: `v_config_ini`, `v_channel_info`, `v_room_info`, `v_queue`.
+
+**Indexes on nearly every column used to find, filter or sort** (66 in
+total): every foreign key, every state/role/kind flag, every timestamp,
+names (case-insensitive), and composite indexes for the hot paths — e.g.
+`deliveries(recipient_id, state, priority, id)` for "Bob's next message",
+`deliveries(state, next_try_at)` for "what's due", `room_members(room_id,
+last_delivered_seq)` for catch-up. Free-text columns aren't indexed
+(full-text search lives in the log DB). Unique indexes enforce the rules:
+one delivery per message × recipient, room names unique per home bot, one
+`is_self` bot.
+
+Room posts stay in `messages` up to the room's `keep` (for catch-up and
+playback, surviving reboots even for unlogged rooms); other delivered or
+expired messages are removed after a grace period, the log DB holding the
+record.
+
+## 17. Data: the log database (`~/RoboCore/data/robocore-log.db`)
+
+**Built (2026-12-09), schema v1**, from
+[db/log_schema.sql](../db/log_schema.sql). A separate file so logging can
+never lock or bloat the state DB, and self-contained (names stored as
+text) so a copy of it alone is enough for searches and recaps.
+
+- **`events`**: one row per thing that happened — channel/room/DM
+  messages in and out, commands and replies, ACKs, retries, no-ACKs,
+  adverts, playback, relays, federation, config changes. Columns: ts,
+  sender_ts, kind, direction, transport, radio, channel, room, room_seq,
+  peer key and name, bot tag, msg_id, path_len, SNR, text, info (JSON).
+  Text is NULL for unlogged channels/rooms (metadata rows).
+- **Kept forever.** One file (not monthly files as first drafted), so
+  "last 10 in #test", "this week in Public" and multi-month searches are
+  one indexed query. Trim functions come later, written by the owner.
+- **Indexes** on ts and on (kind|direction|channel|room|peer_key|peer_name|
+  bot|radio|transport, ts), msg_id and sender_ts (16 in total). Playback
+  "last N in #test" is a backwards walk of `events(channel, ts)`.
+- **Full-text search**: FTS5 table `events_fts` over the text, kept in step
+  by triggers: `WHERE events_fts MATCH 'antenna'`.
+- **`recaps`**: summaries produced from the log (scope channel/room/all,
+  name, period, event count, who made it — script or AI model, text).
+- Views for people and for recap prompts: `v_events` (local times),
+  `v_messages` (logged channel/room messages: time, place, author, text),
+  `v_daily_counts` (messages and distinct people per place per day).
+- **Weekly recap** = `SELECT time, place, author, text FROM v_messages
+  WHERE ts >= <a week ago> AND place = 'Public' ORDER BY ts`, handed to a
+  summarizer, stored in `recaps`.
+- **Size**: ~0.5 KB per message with indexes and FTS → 10 000
+  messages/month ≈ 5 MB/month; the SD card has ~108 GB free.
+- **Compression** (from the first draft) is deferred: it goes with the
+  trim functions — e.g. export closed months to `zstd` archive files and
+  trim them from the live DB. Not needed for years at this size.
+- **Privacy**: holds plain text of private DMs, rooms and channels. Owner
+  only (700/600), never in git; `info` tells everyone what's logged.
+- **Backups**: nightly `.backup` of both files (keep 7); copy to the PC
+  with `scp` when wanted.
+
+## 18. Second radio (later)
 
 - A second companion radio on another frequency/preset (the Pi already
   has a USB hub). Use `/dev/serial/by-id/...` names, not `ttyACMn`.
 - It is a second `MeshCoreTransport` with its own contacts, budget and
-  ACK tracking. The bot relays between the two meshes by the same rule:
-  re-originate, never bridge.
+  ACK tracking (a second row in `radios`). The bot relays between the two
+  meshes by the same rule: re-originate, never bridge.
 - Uses: a separate "backhaul"/room frequency for heavy users, splitting
   load, or reaching a second local mesh. People are per radio; the
   directory knows which radio reaches whom.
+- Channel topics become `channel:<name>@<radio>` if both radios have a
+  channel of the same name.
 - Needs: a second companion radio (USB), power budget check on the Pi Zero
   (two radios at 20 dBm TX), and per-radio rate limits.
 
-## 14. Security and abuse
+## 19. Security and abuse
 
 - Senders are authenticated by key (a MeshCore DM only decrypts with the
-  sender's key; LXMF is signed). Trust keys, never names.
-- Who may do what: owner (RadioManAlpha) is admin; others need to be
-  allowed (open sign-up via `join`, invite, or owner add — owner's choice).
+  sender's key; LXMF is signed). Trust keys, never names — which is why
+  in-channel commands are limited to `!info`/`!help`/`!verify`.
+- Who may do what: owner (RadioManAlpha) is admin; others per
+  `[users] open_signup` and roles.
 - Per-person limits: messages/hour, recipients per message, room posts per
-  minute. Unknown people get only `help`.
-- Room passwords stored salted+hashed; channel secrets only in `secrets/`.
-- Public repo: no DB files, secrets, peer hashes or coordinates in git.
+  minute, playback requests per hour. Unknown people get only `help`,
+  `info`, `me`.
+- Private channels replay only to owner-added or verified members.
+- Room passwords stored salted+hashed; channel secrets only in `secrets/`
+  (the DB holds an 8-hex fingerprint).
+- Public repo: no DB files, secrets, peer hashes or coordinates in git
+  (`data/` is gitignored; only the schema is in git).
 - Remote bots are trusted only for what they relay; a remote bot can't run
   commands on another bot (except protocol messages from peers).
 
-## 15. Build phases (each testable on its own)
+## 20. Build phases (each testable on its own)
 
 | Phase | Delivers | Test |
 |---|---|---|
-| 0 | State DB + log DB; ACK/retry state moved into `deliveries`; current logging mirrored into the log DB; monthly compression job | restart mid-retry resumes; month roll-over compresses |
-| 1 | Local DM relay `@name`, mailbox (`inbox`/`get`), parking, receipts | RadioManAlpha ↔ a second local node |
-| 2 | Local rooms (create/join/post/catch-up/reports) | 2–3 local members |
+| 0a | **Done:** both databases created on the Pi (`db_init.py`, schema v1, config seeded) | `db_init.py --check` |
+| 0b | Listener writes the log DB (events, channel `logged`/`keep`, RAM ring) and fills `users`, `channels`, `contacts_seen`; `info`/`!info`; ACK/retry state moved into `deliveries`; round-robin engine | restart mid-retry resumes; `!info` on #test |
+| 1 | Playback `last`/`days`/`stop`; profile commands (`me`, `set`, …); `get`/`set` config; local DM relay `@name`, mailbox, parking, receipts | RadioManAlpha ↔ a second local node |
+| 2 | Local rooms (join/post/catch-up/reports), room-server-style CLI | 2–3 local members |
 | 3 | Reticulum people as addresses (LXMF in/out) | Sideband/MeshChat user ↔ RadioManAlpha |
-| 4 | Federation: peers, roster, cross-bot DMs, federated rooms | **needs a second RoboCore** (second Pi + radio, or a test bot on the PC with fake/real radio) |
+| 4 | Federation: peers, roster, cross-bot DMs, federated rooms | **needs a second RoboCore** |
 | 5 | Private channel links | two bots on different meshes |
 | 6 | Second radio | second companion radio on the hub |
 
-A **fake transport** (in-memory radio and LXMF) is built in phase 0 so every
-phase can be tested without airtime, the way the retry ladder was tested.
+A **fake transport** (in-memory radio and LXMF) is built in phase 0b so
+every phase can be tested without airtime, the way the retry ladder was
+tested.
 
-## 16. Open questions for the owner
+## 21. Open questions for the owner
 
-1. Who may use relays/rooms: only allowed people (owner adds), anyone who
-   joins, or anyone on the mesh with limits?
+Answered 2026-12-09: logging is kept forever with a per-channel/room
+`logged` setting and a `keep` count (500), unlogged channels in RAM like
+the room server, playback shows at most 100, round-robin delivery,
+settings in an INI-style config table, users table with opt-in info,
+room-server-style commands.
+
+Still open:
+1. Who may use relays/rooms: only people the owner adds, anyone who
+   joins, or anyone on the mesh with limits? (`[users] open_signup`)
 2. Receipts: on by default (more airtime) or off?
 3. Message TTL default (7 days?) and per-room overrides?
-4. Log everything forever, or a retention period? Any "no-log" rooms?
-5. Bot tag for RoboCore-One (e.g. `KC`)? Who runs the second bot, and
+4. Default `logged` for a *newly seen* channel: `yes` (seeded) or `no`?
+   And for unlogged channels, keep metadata rows (`meta`) or nothing?
+5. `forget me`: also blank the person's name/key in old log rows?
+6. Bot tag for RoboCore-One (e.g. `KC`)? Who runs the second bot, and
    where?
-6. Message syntax OK (`@name`, `>room`), or prefer words (`dm`, `post`)?
-7. Long Reticulum messages toward MeshCore: cut with `…`, or split into
+7. Message syntax OK (`@name`, `>room`, `use lobby`), or prefer words
+   (`dm`, `post`)?
+8. Long Reticulum messages toward MeshCore: cut with `…`, or split into
    numbered parts (more airtime)?
-8. Keep the TSV `messages.log` alongside the log DB?
+9. Keep the TSV `messages.log` alongside the log DB?
