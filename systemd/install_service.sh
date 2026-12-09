@@ -26,9 +26,13 @@ echo "== removing cron @reboot entry"
     | crontab -u "$USER_NAME" -
 crontab -u "$USER_NAME" -l 2>/dev/null || echo "(crontab now empty)"
 
-echo "== stopping any listener started outside systemd"
-pkill -u "$USER_NAME" -f '[l]istener[.]py' || true
-sleep 2
+if systemctl is-active --quiet "$UNIT"; then
+    echo "== $UNIT already running under systemd; leaving it alone"
+else
+    echo "== stopping any listener started outside systemd"
+    pkill -u "$USER_NAME" -f '[l]istener[.]py' || true
+    sleep 2
+fi
 
 echo "== installing unit"
 mkdir -p "/home/$USER_NAME/RoboCore/logs"

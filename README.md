@@ -87,6 +87,22 @@ service before running `radio_info.py` or `sync_radio_time.py` by hand.
 
 Watch it live with `tail -f ~/RoboCore/logs/listener.log`.
 
+### Log rotation
+
+[logrotate/robocore](logrotate/robocore) is installed to
+`/etc/logrotate.d/robocore` (by `install_service.sh`, or by hand with
+`sudo install -m 644 ~/RoboCore/logrotate/robocore /etc/logrotate.d/robocore`).
+Debian's daily `logrotate.timer` applies it:
+
+| Log | Rotated | Kept |
+|---|---|---|
+| `listener.log`, `sync_radio_time.log` | weekly, or sooner at 5 MB | 8 (≈2 months) |
+| `messages.log` | monthly, or sooner at 5 MB | 24 (≈2 years) |
+
+Old logs are gzipped and dated, e.g. `messages.log-20270101.gz`
+(read with `zcat`). `copytruncate` is used because systemd keeps
+`listener.log` open, so the listener never needs restarting for rotation.
+
 ### Message log
 
 Every message in and out (commands, replies, reports, reboot notices,
