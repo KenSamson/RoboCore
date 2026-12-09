@@ -12,10 +12,11 @@ along the way. See [README.md](README.md) for day-to-day usage.
 | Radio | MeshCore companion on USB `/dev/ttyACM0` (CH340, `usb-1a86_USB_Single_Serial…`), node name **RoboCore-One** |
 | Radio settings | 910.525 MHz, BW 62.5 kHz, SF7, CR 4/5, 20 dBm; location set and advertised |
 | Mesh link | Two-way DMs with **RadioManAlpha** confirmed (ack received, replies read) |
-| Listener | `listener.py` running on the Pi, started at every boot by cron |
+| Listener | `listener.py` running as systemd service `robocore-listener` (starts at boot, auto-restarts 10 s after a crash) |
+| Crash restart | Tested ✅: `kill -9` at 23:52:02 → systemd restarted it, back listening 23:52:13 (`NRestarts=1`) |
 | Commands over mesh | `ping`, `temp`, `status`, `reboot`, `help` — all tested from RadioManAlpha ✅ |
 | Remote reboot | `reboot` over the mesh tested ✅ (23:36:56 request → back up and reporting 23:38:08) |
-| Boot behaviour | Tested by 3 reboots ✅: listener starts, waits for NTP, sets radio clock, sends reboot notice + flood advert + report |
+| Boot behaviour | Tested by 3 reboots under cron ✅: listener starts, waits for NTP, sets radio clock, sends reboot notice + flood advert + report. Not yet re-tested with a reboot since moving to systemd |
 | Message log | `logs/messages.log` live; OUT entries verified, IN entries not yet seen (no command sent since it started) |
 
 ## What's in the repo
@@ -25,6 +26,9 @@ along the way. See [README.md](README.md) for day-to-day usage.
 | `listener.py` | The long-running service: answers commands, periodic adverts/reports, reboot notice, radio clock, logging |
 | `radio_info.py` | One-shot: print radio settings, battery, contacts (stop the listener first) |
 | `sync_radio_time.py` | One-shot: wait for NTP, set radio clock (stop the listener first). Its `wait_for_ntp`/`ntp_synced` are reused by the listener |
+| `systemd/robocore-listener.service` | systemd unit: runs the listener as `radiomanalpha`, `Restart=always`, `RestartSec=10`, logs appended to `logs/listener.log` |
+| `systemd/install_service.sh` | One-time `sudo` installer: removes cron entry, stops stray listener, installs unit + sudo rule, enables and starts |
+| `.gitattributes` | Forces LF line endings for `.sh`, `.service`, `.py` (repo is edited on Windows) |
 | `requirements.txt` | `meshcore` (2.3.24 installed on the Pi) |
 | `README.md` | Setup, commands, boot entry, sudo rule, message log format |
 | `pi.txt` | Original notes (`vcgencmd` commands) |
@@ -54,15 +58,17 @@ along the way. See [README.md](README.md) for day-to-day usage.
 
    `msgs N new/M boot` = messages handled since the last 12-hour report /
    since the listener started.
-5. **Reconnects** every 10 s if the radio disconnects.
+5. **Reconnects** every 10 s if the radio disconnects; if the process itself
+   dies, systemd restarts it after 10 s.
 
 ## What's set up on the Pi
 
 | Item | Where / what |
 |---|---|
 | Project checkout | `~/RoboCore` (git clone of the GitHub repo), venv in `~/RoboCore/.venv` |
-| Boot start | User crontab: `@reboot cd ~/RoboCore && .venv/bin/python listener.py >> ~/RoboCore/logs/listener.log 2>&1` |
+| Service | `/etc/systemd/system/robocore-listener.service`, enabled (`multi-user.target`). The old cron `@reboot` entry was removed; crontab is empty |
 | Reboot permission | `/etc/sudoers.d/robocore-reboot`: `radiomanalpha ALL=(root) NOPASSWD: /usr/sbin/reboot` (only reboot, nothing else) |
+| Service permission | `/etc/sudoers.d/robocore-listener`: passwordless `systemctl start/stop/restart robocore-listener` only |
 | SSH | Enabled at boot; this Windows PC's ed25519 key is in `~/.ssh/authorized_keys` (passwordless from the PC) |
 | Logs | `~/RoboCore/logs/listener.log` (everything), `~/RoboCore/logs/messages.log` (messages only, TSV), `~/RoboCore/logs/last_boot_id` |
 | User groups | `radiomanalpha` already in `dialout` (serial access) |
@@ -88,11 +94,13 @@ of 415 MB, 4% of 117 GB SD used.
 - **Restarting the listener** resets the message counters and sends an
   extra advert + report (the 12-hour timer restarts).
 - **`pkill -f listener.py` inside an SSH command kills the SSH command
-  itself** (its own command line matches). Use `pkill -f "[l]istener[.]py"`
-  and start the new listener in a *separate* SSH call. This caused two short
-  outages during the session.
+  itself** (its own command line matches). This caused two short outages
+  before we moved to systemd. Now: `sudo systemctl restart robocore-listener`.
 - **Background processes started over SSH** need `setsid … < /dev/null &`
-  inside `( … )` or SSH hangs / the process dies with the session.
+  inside `( … )` or SSH hangs / the process dies with the session — another
+  reason to let systemd own the process.
+- **cron `@reboot` only starts once**; a crash would leave the listener down
+  until the next boot. systemd `Restart=always` fixes that.
 - **Rebooting needs sudo** (password) unless a sudoers rule allows it — hence
   the narrow `robocore-reboot` rule.
 - **After a reboot, SSH/mDNS takes 1–2 min** before `RoboCore-One.local`
@@ -110,9 +118,8 @@ of 415 MB, 4% of 117 GB SD used.
   so we haven't seen the listener fix a fully reset radio clock.
 - **Verify IN lines in `messages.log`:** send any command and check
   `tail ~/RoboCore/logs/messages.log`.
-- **Crash restart:** cron starts the listener once at boot; if it crashes it
-  stays down until the next reboot. A systemd service with `Restart=always`
-  (needs sudo once) would fix that.
+- **Reboot under systemd:** send `reboot` over the mesh once to confirm the
+  service comes back at boot (expected: reboot notice + advert + report).
 - **Log growth:** logs grow forever; add logrotate (or size-based rotation)
   at some point.
 - **Acks:** "sent" in the message log means the radio accepted it, not that
@@ -134,10 +141,10 @@ On the Pi:
 ```bash
 tail -f ~/RoboCore/logs/listener.log                                # live log
 column -t -s $'\t' ~/RoboCore/logs/messages.log | less -S           # message log
-pgrep -af "[p]ython listener"                                       # is it running?
-pkill -f "[l]istener[.]py"                                          # stop it
-cd ~/RoboCore && (setsid .venv/bin/python listener.py >> logs/listener.log 2>&1 < /dev/null &)   # start it
-cd ~/RoboCore && git pull                                           # update code (then restart)
+systemctl status robocore-listener                                  # is it running?
+sudo systemctl stop robocore-listener                               # stop it (no password)
+sudo systemctl start robocore-listener                              # start it
+cd ~/RoboCore && git pull && sudo systemctl restart robocore-listener   # update code
 vcgencmd get_throttled; vcgencmd measure_temp                       # health
 ```
 
@@ -154,3 +161,5 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `49e9807` | Reboot notice DM |
 | `905f84c` | `reboot` command; message counters in `status` |
 | `3ae2d0e` | `logs/messages.log` for every message in/out |
+| `205cddc` | This file |
+| `b9b59d7` | systemd service + installer (replaces cron) |
