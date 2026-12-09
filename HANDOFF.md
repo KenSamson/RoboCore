@@ -162,11 +162,13 @@ the listener.
 (defaults, explicit 250/900/all, days caps, private rights, members,
 `playback = no`, RAM ring, packing ≤150 bytes, footer, long lines cut,
 rate limit, `stop`, late prefix + queue time on air, retries reuse it,
-playback never prefixed); dry run on the Pi's real logs OK.
+playback never prefixed); dry run on the Pi's real logs OK. **On air
+14:41:** `last #test 5` → header, 3 lines packed in one DM, footer, all
+ACKed within 4 s; the app shows packed lines as separate lines (a long
+one wraps).
 
-**Never tested:** playback over the mesh (`last #test 5`, `days Public 1`,
-`stop`) and how the app shows multi-line DMs; a late-prefixed message on
-air; `unpark` over the mesh; resume triggered by an advert
+**Never tested:** `days` and `stop` over the mesh; a late-prefixed message
+on air; `unpark` over the mesh; resume triggered by an advert
 (only by a DM so far); a restart while a DM is in flight on air; `leave #name` over the mesh; Geeks in the phone app (QR scan) and
 the bot's `!info` answer there; roles with a real second person; rnsd
 across a reboot; radio clock after full power loss.
