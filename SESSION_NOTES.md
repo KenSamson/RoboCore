@@ -1,7 +1,19 @@
-# RoboCore — Session Notes (2026-12-08)
+# RoboCore — Session Notes (evening of 2026-12-08 → 00:20 on 2026-12-09)
 
 What was built, what works, what's in place on the Pi, and what we learned
 along the way. See [README.md](README.md) for day-to-day usage.
+
+## Tonight in one paragraph
+
+Starting from an empty folder and a Pi Zero 2 W with a MeshCore companion
+radio on USB, we put the project on GitHub, gave Claude SSH access to the Pi,
+set the radio's location and clock, exchanged the first messages with
+RadioManAlpha, and built `listener.py`: a systemd service that answers
+commands over the mesh (`ping`, `temp`, `status`, `where`, `advert`,
+`reboot`, `help`), keeps the radio's clock right, sends a flood advert and a
+status report every 12 hours, announces reboots, logs every message, and
+rotates its logs. Both nodes now share telemetry with each other. Everything
+was tested over the mesh, including remote reboot and crash recovery.
 
 ## Current status at a glance
 
@@ -11,16 +23,68 @@ along the way. See [README.md](README.md) for day-to-day usage.
 | Pi | Raspberry Pi Zero 2 W, Debian 13 "trixie" (Raspberry Pi OS 64-bit), Python 3.13.5, hostname `RoboCore-One` |
 | Radio | MeshCore companion on USB `/dev/ttyACM0` (CH340, `usb-1a86_USB_Single_Serial…`), node name **RoboCore-One** |
 | Radio settings | 910.525 MHz, BW 62.5 kHz, SF7, CR 4/5, 20 dBm; location set and advertised |
-| Mesh link | Two-way DMs with **RadioManAlpha** confirmed (ack received, replies read) |
+| Mesh link | Two-way DMs with **RadioManAlpha** confirmed (ack received, replies read); RoboCore-One now has a direct, zero-hop route to it |
 | Listener | `listener.py` running as systemd service `robocore-listener` (starts at boot, auto-restarts 10 s after a crash) |
 | Crash restart | Tested ✅: `kill -9` at 23:52:02 → systemd restarted it, back listening 23:52:13 (`NRestarts=1`) |
 | Commands over mesh | `ping`, `temp`, `status`, `where`, `advert`, `reboot`, `help` — all tested from RadioManAlpha ✅ |
-| RadioManAlpha location | Known from its advert ✅ and from live telemetry ✅ (≈0.5 km from RoboCore-One; telemetry permission granted on RadioManAlpha) |
+| RadioManAlpha location | Known from its advert ✅ and from live telemetry ✅ (≈0.5 km from RoboCore-One, altitude ≈260 m; telemetry permission for RoboCore-One granted in the app on RadioManAlpha) |
 | RoboCore-One telemetry | Radio telemetry modes base/loc/env = 1 (per-contact); RadioManAlpha flags `0x0e` (base + location + environment) — set by `grant_telemetry.py`, read back ✅. Tested from the app ✅: battery and temperature, **no location** (the radio has no GPS; telemetry location comes only from a GPS sensor, not the advert position). Answered by the radio firmware, so it doesn't appear in the Pi's logs |
 | Remote reboot | `reboot` over the mesh tested ✅ (23:36:56 request → back up and reporting 23:38:08) |
 | Boot behaviour | Tested ✅ (3 reboots under cron, 1 under systemd at 23:53): listener starts, waits for NTP (~40 s), sets radio clock, sends reboot notice + flood advert + report |
 | Message log | `logs/messages.log` verified ✅ for IN (`cmd`) and OUT (`reply`, `reboot-notice`, `advert`, `report`) |
 | Log rotation | `/etc/logrotate.d/robocore` installed ✅; forced rotation at 23:58 produced dated copies, and new lines (ping at 23:59:38) landed cleanly in the emptied logs |
+
+## Timeline (times CST)
+
+| Time | What happened |
+|---|---|
+| 12-08 evening | `git init`, first commit, GitHub CLI installed, repo **KenSamson/RoboCore** created private, then made public |
+| ~22:50 | Radio found on `/dev/ttyACM0`; `radio_info.py` read it: name RoboCore-One, 910.525 MHz / 62.5 kHz / SF7, no contacts |
+| ~22:57 | SSH key from this PC added to the Pi; Claude can run commands on the Pi |
+| ~23:05 | Radio location set and a flood advert sent; RoboCore-One heard RadioManAlpha's advert (first contact) |
+| 23:11 | Radio clock was 2026-02-28 → set from the Pi |
+| 23:14 | First reboot test: `sync_radio_time.py` from cron set the clock at boot |
+| ~23:16 | First DM to RadioManAlpha ("Hello from RoboCore-One", acked); reply "Hello back..." read |
+| 23:19 | `listener.py` live with `ping` / `temp` / `status` / `help` |
+| 23:23–23:27 | 12-hour flood advert + status report + reboot notice added; reboot test passed |
+| 23:33–23:38 | `reboot` command and message counters; remote reboot over the mesh worked |
+| 23:41 | `logs/messages.log` (every message in/out) |
+| 23:51 | Moved from cron to the systemd service; crash test at 23:52 restarted in 10 s |
+| 23:53 | Reboot under systemd: came back by itself |
+| 23:58 | Log rotation installed and forced once; logging continued cleanly |
+| 12-09 00:05 | `where` + `advert` commands; RadioManAlpha's location learned from its advert |
+| 00:09 | `advert` limited to one per 5 min; `where` answers at once, telemetry follows |
+| 00:13 | RoboCore-One telemetry granted to RadioManAlpha; `where` shows altitude, battery, temperature |
+| 00:15 | App telemetry from RoboCore-One: battery + temperature, no location (no GPS) |
+
+## One-time setup that was done (in case it ever has to be redone)
+
+On this Windows PC:
+
+1. `winget install --id GitHub.cli`, then `gh auth login` as KenSamson.
+2. `gh repo create KenSamson/RoboCore --private --source . --push`, later
+   `gh repo edit … --visibility public`.
+3. `ssh-keygen -t ed25519` (no passphrase), public key pasted into the Pi's
+   `~/.ssh/authorized_keys`.
+
+On the Pi — steps run by hand in the Connect shell because they need the
+sudo password:
+
+1. `sudo systemctl enable --now ssh`
+2. Reboot permission for the `reboot` command:
+   `echo 'radiomanalpha ALL=(root) NOPASSWD: /usr/sbin/reboot' | sudo tee /etc/sudoers.d/robocore-reboot`
+   (+ `chmod 440`, `visudo -cf` check)
+3. `sudo bash ~/RoboCore/systemd/install_service.sh` (service, its sudo rule,
+   cron entry removed)
+4. `sudo install -m 644 ~/RoboCore/logrotate/robocore /etc/logrotate.d/robocore`
+   (the installer now does this too)
+
+Done by Claude over SSH (no sudo): clone + venv + `pip install meshcore`,
+radio location, radio clock, telemetry permissions (`grant_telemetry.py`),
+pulling code and restarting the service.
+
+In the MeshCore app on RadioManAlpha: location sharing in adverts, and
+telemetry/location permission for the RoboCore-One contact.
 
 ## What's in the repo
 
@@ -35,7 +99,8 @@ along the way. See [README.md](README.md) for day-to-day usage.
 | `.gitattributes` | Forces LF line endings for `.sh`, `.service`, `.py` (repo is edited on Windows) |
 | `grant_telemetry.py` | `NAME [--revoke]`: set radio telemetry modes to per-contact and grant/revoke a contact's base/location/environment flags (stop the listener first) |
 | `requirements.txt` | `meshcore` (2.3.24 installed on the Pi) |
-| `README.md` | Setup, commands, boot entry, sudo rule, message log format |
+| `README.md` | Setup, commands, service, sudo rules, log rotation, message log format |
+| `SESSION_NOTES.md` | This file |
 | `pi.txt` | Original notes (`vcgencmd` commands) |
 
 ## What the listener does
@@ -63,7 +128,7 @@ along the way. See [README.md](README.md) for day-to-day usage.
    | `help` | `Commands: ping, temp, status, where, advert, reboot, help` |
    | anything else | `Unknown '<word>'. Try: help` |
 
-   `msgs N new/M boot` = messages handled since the last 12-hour report /
+   Commands are case-insensitive (`Ping` works). `msgs N new/M boot` = messages handled since the last 12-hour report /
    since the listener started.
 5. **Adverts heard** from other nodes are logged (`advert heard from X loc=…`
    and an `IN advert` line in `messages.log`).
@@ -135,6 +200,16 @@ of 415 MB, 4% of 117 GB SD used.
   `set_telemetry_mode_*` and `change_contact_flags` in meshcore_py.
 - **With permission granted, telemetry answers in ~3 s** over a direct
   (zero-hop) path.
+- **Telemetry location needs a GPS chip.** RoboCore-One answers telemetry with
+  battery and temperature only; the firmware doesn't substitute the advert
+  position. Its position is still visible to others through its adverts.
+- **The radio answers telemetry by itself**, without involving the Pi, so
+  requests *to* RoboCore-One never appear in the Pi's logs.
+- **meshcore_py runs async event handlers as separate tasks**, so a command
+  handler can wait for another event (e.g. a telemetry reply) without
+  blocking the listener.
+- **Each listener restart costs a flood advert**, so batch code changes
+  before restarting rather than restarting for every small change.
 - **logrotate lives in `/usr/sbin`**, which isn't on the normal user's PATH
   (`logrotate: command not found` doesn't mean it's missing).
 - **Rotate with `copytruncate`** because systemd holds `listener.log` open in
@@ -152,6 +227,11 @@ of 415 MB, 4% of 117 GB SD used.
 - **Acks:** "sent" in the message log means the radio accepted it, not that
   RadioManAlpha acknowledged it.
 - **Counters across restarts:** could persist the counters to disk.
+- **No extra advert on a plain restart:** remember the last advert time on
+  disk so restarting the service for a code update doesn't flood the mesh.
+- **GPS for RoboCore-One** (hardware) if its telemetry should include location.
+- **Other contacts:** only RadioManAlpha can send commands
+  (`ALLOWED_SENDERS`) or get telemetry (`grant_telemetry.py`).
 - **This PC's clock** isn't syncing (Windows Time "free-running").
 
 ## Quick reference
@@ -171,10 +251,11 @@ systemctl status robocore-listener                                  # is it runn
 sudo systemctl stop robocore-listener                               # stop it (no password)
 sudo systemctl start robocore-listener                              # start it
 cd ~/RoboCore && git pull && sudo systemctl restart robocore-listener   # update code
+sudo systemctl stop robocore-listener && cd ~/RoboCore && .venv/bin/python radio_info.py; sudo systemctl start robocore-listener   # radio info
 vcgencmd get_throttled; vcgencmd measure_temp                       # health
 ```
 
-## Commit history (this session)
+## Commit history (tonight)
 
 | Commit | Change |
 |---|---|
@@ -194,3 +275,5 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `8af4cbc` | `where` and `advert` commands; log adverts heard |
 | `beaa7c8` | `advert` rate limit (5 min); `where` answers at once, telemetry follows |
 | `ec5322a` | `where` shows all telemetry readings; `grant_telemetry.py` |
+| `c97c5cd`, `45fd6ce` | Notes: telemetry permissions and app test |
+| (this commit) | Notes: timeline, setup steps, final status |
