@@ -216,6 +216,11 @@ sent only when someone was held (`[room:*] summary held`, or all/no);
 
 ## 8. DM relay
 
+**Local part built 2026-12-09** ([relay.py](../relay.py)): `@name text`,
+`re text`, `receipts on|off`, held while away, sender told when held and
+when it then gets through (receipts on = every delivery). `[relay]
+per_hour` 100. Remote addresses (`@bob@B`, `@lxmf:`) wait for §10.
+
 - Local → local: `@bob text` from Alice → stored → delivered to Bob as
   `[alice] text` → receipt to Alice (optional).
 - Local → remote: Alice@A `@bob@B text` → A stores → LXMF to bot B →

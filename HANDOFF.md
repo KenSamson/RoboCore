@@ -1,4 +1,4 @@
-# RoboCore — handoff (state as of 2026-12-09, ~15:10 CST)
+# RoboCore — handoff (state as of 2026-12-09, ~15:25 CST)
 
 Start here when picking the project up in a new session. It says what
 exists, where it runs, how to work on it safely, what's verified, and
@@ -92,6 +92,7 @@ is small enough to rewrite.
 | File | Role |
 |---|---|
 | `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
+| `relay.py` | DM relay `@name text`: name resolution, checks (contact, blocked, ban, length, `[relay] per_hour`), `re` target, receipts, the held/delivered notes to the sender (engine hook `on_relay`) — §12 |
 | `rooms.py` | bot-hosted rooms: create/close, passwords, invite-only/read-only, join/leave/kick, `>room` posts numbered per room in `room_posts` (last `keep`), fan-out through the engine (`enqueue_room`: one message, a delivery per member), each member's place `last_delivered_seq` moved on ACK (engine), catch-up on rejoin, author summary (`on_room_done`), mute, `use` (current room: plain text posts), playback from `room_posts` |
 | `backup_db.py` | online backup of both DBs to `backups/<date-time>/`, integrity check, keeps 10 |
 | `members.py` | channel membership: join policy (`[channel:*] join`), passwords (salted PBKDF2, 5 tries/hour), verify codes (`!verify 1234` in the channel, 10 min, single use), owner add/remove, bans (channel or all, expiry, history); logged as kind `member`. The listener masks passwords (`redact()`) before any log |
@@ -125,6 +126,7 @@ descriptions/roles). The bot re-reads within a minute.
 | `channel:*` / `channel:<name>` | `description`, `logged` (default yes), `keep` (500), `playback`, `join`, `commands`, `info_cooldown_s` |
 | `user:<key prefix>` | `commands` — that person's own list (set by `perms`) |
 | `playback` | `default_n` 10, `max_messages` 100, `max_days` 14, `per_user_per_hour` 4 (channel `keep` 500 is the hard ceiling) |
+| `relay` | `per_hour` 100 (0 = no limit; owners never limited), `held_notice` yes |
 | `room:*` / `room:<name>` | `description`, `logged` yes, `keep` 500, `catchup_max` 100, `ttl_days` 15, `max_members` 32, `playback` members, `summary` held (§11) |
 | `users`, `user-fields` | `user-fields`: profile fields; `users`: sign-up settings for features not built yet |
 
@@ -133,7 +135,7 @@ descriptions/roles). The bot re-reads within a minute.
 | Who | Commands |
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
-| allowed users | + rooms (`rooms`, `join`/`leave ROOM`, `>ROOM text`, `use ROOM\|-`, `who ROOM`, `mute ROOM 2h\|off`, `last`/`days ROOM`), `join`, `leave`, `verify`, `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
+| allowed users | + relay (`@NAME text`, `re text`, `receipts on\|off`), rooms (`rooms`, `join`/`leave ROOM`, `>ROOM text`, `use ROOM\|-`, `who ROOM`, `mute ROOM 2h\|off`, `last`/`days ROOM`), `join`, `leave`, `verify`, `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
 | owner | + room admin (`radd`, `rdel`, `rpw`, `rset`, `kick`, `member add\|del ROOM NAME [reader\|owner]`, `ban NAME ROOM`), `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 
@@ -190,7 +192,12 @@ password, invite-only, reader, leave + catch-up, mute, playback, who/rooms/
 info/me, room ban, kick, close/reopen, password not logged). Backups taken
 before and after the v6 migration (`backups/2026-12-09_150748`, `_150817`).
 
-**Never tested:** rooms over the mesh; membership over the mesh (`join`, `verify` with a real
+**DM relay** (15:18): 27 cases through the real engine (names with spaces,
+key prefix, `re`, refusals, away note once an hour, delivered-after-held
+note, receipts, per-hour limit, owner unlimited, blocked, ban all, parked
+relay delivered after an engine restart).
+
+**Never tested:** relay over the mesh; rooms over the mesh; membership over the mesh (`join`, `verify` with a real
 `!verify` post in Geeks, `chanpw`); profile commands over the mesh; `days` and `stop` over the mesh; a late-prefixed message
 on air; `unpark` over the mesh; resume triggered by an advert
 (only by a DM so far); a restart while a DM is in flight on air; `leave #name` over the mesh; Geeks in the phone app (QR scan) and
@@ -208,7 +215,7 @@ across a reboot; radio clock after full power loss.
    yet for rooms: `describe` for rooms (use
    set_config), federation (§7), the §15 room-server CLI (`ver`, `clock`,
    `get`/`set`, `neighbors`).
-4. **DM relay** `@name` (§8), then
+4. **DM relay on air** (needs a second person; §12), then
    **Reticulum/LXMF** people and bot-to-bot federation (§10).
 
 Open decisions for the owner: the 9 questions at the end of the spec
@@ -352,3 +359,41 @@ room-server CLI (`ver`, `clock`, `get`/`set`, `neighbors`).
 **Tests:** `test_rooms.py` (49 cases) in the session scratchpad drove
 the listener and the real engine with a fake radio. It isn't in the repo;
 rebuild it from SESSION_NOTES if needed.
+
+## 12. DM relay: how it works
+
+How to *use* it: [user guide §6](docs/user-guide.md#6-messaging-someone-through-the-bot-relay).
+
+`@name text` (`handle_message` maps a leading `@` to the internal command
+`relay`) → `relay.resolve` (longest exact name over the first 4 words,
+then name / alias / key prefix / unique name start via `profiles.find_users`)
+→ `relay.check` (not yourself; not banned from `all`; recipient has a full
+key, isn't blocked and **is a contact on the radio**; text fits
+`max_reply` − tag − 12; `[relay] per_hour` unless owner, 0 = off) →
+`engine.enqueue(..., "relay", author_id=sender)`: a `messages` row
+(kind `dm`, `log_kind` `relay`, `author_id`) and a `deliveries` row,
+priority 1. From there it's an ordinary engine delivery: in the DB,
+retried, parked when the person doesn't ACK, resumed in order when
+they're heard (DM or advert), across restarts.
+
+The engine calls `on_relay(d, 'held')` when it parks a relay and
+`on_relay(d, 'acked')` on delivery; `listener.on_relay` → `relay.notice`
+decides what to tell the sender and queues it as a `receipt` (priority 0):
+
+- held: "X is away ..." once per sender+recipient per hour (checked in the
+  DB: `messages.reported_at` within the hour), if `[relay] held_notice`.
+- acked: "Delivered to X 3:42p (was held): ..." if the sender has
+  `users.receipts = 1` (`receipts on`) or the message had been held.
+
+`re text` → `relay.last_from`: the author of the newest relay delivered
+to me (from `deliveries`/`messages`, which keep 48 h; `keep_done_h`).
+Logged: the incoming DM as usual, plus an event kind `relay` (who → whom,
+no text).
+
+Not built: remote addresses (`@bob@KC`, `@lxmf:…`) need the LXMF
+transport and federation (spec §10); an `inbox` command (not needed while
+parking delivers everything); telling the sender when a held relay
+finally expires (it's just marked expired).
+
+Tests: `test_relay.py` (27 cases, session scratchpad), including a
+parked relay delivered after an engine restart.

@@ -9,9 +9,10 @@ people can see later what was said. This guide covers:
 3. [A brand-new person, from nothing to using the bot and the channels](#3-a-brand-new-person-from-scratch)
 4. [Permissions: who may use what, with examples](#4-permissions-owner) (owner)
 5. [Rooms: joining, posting, catching up, running them](#5-rooms)
-6. [Commands](#6-commands)
-7. [What gets logged](#7-what-gets-logged)
-8. [Troubleshooting](#8-troubleshooting)
+6. [Messaging someone through the bot (relay)](#6-messaging-someone-through-the-bot-relay)
+7. [Commands](#7-commands)
+8. [What gets logged](#8-what-gets-logged)
+9. [Troubleshooting](#9-troubleshooting)
 
 "Boards" today means **channels**: Public, hashtag channels like `#test`,
 and private ones like `Geeks`, plus **rooms** the bot keeps, where everyone
@@ -212,6 +213,9 @@ short version: once they've adverted, the owner DMs RoboCore-One
 Once allowed, they can send `rooms` to see the bot's rooms and
 `join lobby` (with the password if it has one), then post with
 `>lobby hello`. The whole walkthrough is in [section 5](#5-rooms).
+
+They can also message another person through the bot, even one who's
+away: `@Bob hello` ([section 6](#6-messaging-someone-through-the-bot-relay)).
 
 ---
 
@@ -614,7 +618,142 @@ bot's ~100 contacts.
 
 ---
 
-## 6. Commands
+## 6. Messaging someone through the bot (relay)
+
+You can send a message to another person *through* RoboCore-One. Why not
+just DM them yourself?
+
+- **They're away.** If their radio is off or out of range, the bot keeps
+  your message (on its disk, so a reboot doesn't lose it) and sends it
+  the moment it hears from them again: any DM to the bot, or their radio's
+  advert. It waits up to 7 days.
+- **Delivery.** The bot retries, then floods, and gets an ACK, like every
+  DM it sends.
+- **You don't need them as a contact**, or a route to them. The bot only
+  needs to have heard them once.
+
+Like the other commands, you need to be allowed first (§3, Step 5).
+This is for people on this MeshCore mesh. Reticulum/Sideband people and
+people on other RoboCore bots come later.
+
+### Sending
+
+```
+You:  @Bob are you on 2m tonight?
+```
+
+Bob gets a DM from RoboCore-One:
+
+```
+Bot → Bob:  [Alice] are you on 2m tonight?
+```
+
+The bot doesn't reply to you. The ✓ on your phone means it has the
+message, and **no news means it was delivered**.
+
+Who to send to:
+
+| Write | Means |
+|---|---|
+| `@Bob` | the person called Bob, or whose name starts with Bob if only one does |
+| `@Bob Smith hello` | a name with spaces: the longest exact name match wins |
+| `@b0b0b0b0 hello` | their key prefix (6+ hex characters): always exact |
+| `@bob` | an alias, if they've been given one |
+
+If more than one person matches, the bot lists them with their key
+prefixes; use the prefix.
+
+### Answering
+
+```
+Bot → Bob:  [Alice] are you on 2m tonight?
+Bob:        re sure, 7pm
+Bot → Alice:  [Bob] sure, 7pm
+```
+
+`re` answers whoever last sent you a message through the bot (in the
+last two days). `@Alice ...` works too.
+
+### When they're away
+
+```
+You:  @Dave call me when you're back
+Bot:  Dave is away: your message waits and goes when they're heard (up to 7 days).
+      ... later, when Dave's radio is heard ...
+Bot:  Delivered to Dave 12/9 6:12p (was held): call me when you're back
+```
+
+You get one "away" note per person per hour, however many messages you
+send them, and they all arrive in order. A message delivered more than
+5 minutes late starts with the time you sent it: `12/9 3:05p [Alice] call me...`.
+
+**Receipts.** `receipts on` tells you about *every* delivery
+(`Delivered to Bob 3:42p: are you on 2m...`), not just held ones. Each
+receipt is an extra DM to you, so it's off by default. `receipts off`
+turns it off again, and `receipts` shows which you have.
+
+### How many messages can I send? (the relay limit)
+
+Each person may send **100 messages an hour** through the bot. In plain
+terms:
+
+- **It's a rolling hour, not a clock hour.** The bot looks back 60 minutes
+  from right now and counts what you sent. Nothing resets at the top of the
+  hour: each message stops counting exactly one hour after you sent it.
+  If you hit the limit at 3:40, your 3:00 message drops off at 4:00 and
+  you can send one more.
+- **It counts what *you* send, to everyone together.** Ten messages to Bob
+  and ten to Carol are 20. It doesn't matter who receives them, or how many
+  people send to the same person.
+- **Every message the bot accepts counts**, including `re` answers and
+  messages held for someone who's away. They count when you send them, not
+  when they arrive.
+- **Refused messages don't count.** Too long, unknown name, no contact, or
+  over the limit: none of these use up anything.
+- **Only relays count.** Room posts (`>lobby`), commands and replay
+  (`last`) have their own rules and don't use this up.
+- **At the limit**, the bot answers
+  `That's 100 relays this hour (limit 100). Try later.` and does **not**
+  keep the message. Send it again once older ones have dropped off.
+- **The owner is never limited.**
+
+**Why there's a limit at all.** Every relay is a radio transmission,
+more if it needs retries, and the mesh's airtime is shared by everyone in
+range. The limit stops one person (or a stuck script) from filling the air.
+100 an hour is more than one every 40 seconds for a whole hour, far more than
+a normal conversation, so in practice you shouldn't notice it. The owner can
+change it (`[relay] per_hour`, below), or set it to 0 for no limit.
+
+**Separate from the limit: speed.** However many messages are waiting, the
+bot sends about one radio packet every 1.5 seconds, sharing turns fairly
+between everyone it's sending to. If you send several in a row they go out
+one after another, in order, each after the previous one was ACKed. They
+aren't lost; they just take a moment.
+
+### What it won't do
+
+| Bot says | Why |
+|---|---|
+| `I can't reach Frank: they're not in my contacts...` | the bot's radio has never heard Frank (or he's blocked). He needs to send an advert or DM the bot once |
+| `I don't know 'Zed'...` | no one by that name |
+| `Too long: 140 bytes, 130 max for Bob. Not sent.` | one MeshCore message is ~150 bytes, minus the `[Alice] ` tag. Long messages are refused, never split |
+| `That's 100 relays this hour (limit 100). Try later.` | you've sent 100 in the last 60 minutes: see the relay limit above |
+| `You're banned from anything on this bot` | `ban NAME all` also stops relays |
+
+People the owner hasn't allowed (guests) can *receive* relays, but can't
+send or `re`.
+
+**Owner settings** (on the Pi):
+
+| Setting | Default | Means |
+|---|---|---|
+| `[relay] per_hour` | 100 | most relays one person may send in any 60 minutes; `0` = no limit. Change with `./set_config.py relay per_hour 200` |
+| `[relay] held_notice` | yes | tell the sender when the recipient is away |
+| `[delivery] ttl_days` | 7 | how long a held message waits (shared by every DM the bot sends) |
+
+---
+
+## 7. Commands
 
 **Anyone, in a channel the bot is in**
 
@@ -643,6 +782,7 @@ bot's ~100 contacts.
 | `where` | your distance from RoboCore-One |
 | `advert` | flood advert now (not more than one per 5 min) |
 | `channels` | the radio's channel slots |
+| `@NAME text`, `re text`, `receipts on\|off` | message someone through the bot: see [section 6](#6-messaging-someone-through-the-bot-relay) |
 | `rooms`, `join ROOM [pw]`, `>ROOM text`, `use ROOM`, `who ROOM`, `mute ROOM 2h`, `last ROOM N`, `leave ROOM` | rooms: see [section 5](#5-rooms) |
 | `radd`, `rdel`, `rpw`, `rset`, `kick`, `member add ROOM NAME [reader]` | (owner) running rooms: [section 5](#running-rooms-owner) |
 | `join <channel> [password]` | become a member (Public and hashtag channels: just join; private: the password, or `verify`) |
@@ -729,7 +869,7 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 
 ---
 
-## 7. What gets logged
+## 8. What gets logged
 
 - **Logged channels** (all of them today, including Geeks): every message's
   text, who sent it and when, **kept forever** in the bot's log database
@@ -746,7 +886,7 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 
 ---
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 | Problem | Likely cause |
 |---|---|
