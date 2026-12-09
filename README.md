@@ -36,7 +36,8 @@ python radio_info.py
   |----------|-----------------------------------------------------------|
   | `ping`   | `pong` (with SNR / hops when known)                       |
   | `temp`   | Pi CPU temperature                                        |
-  | `status` | uptime, load, free memory, disk, CPU temp, throttling, radio battery |
+  | `status` | uptime, load, free memory, disk, CPU temp, throttling, radio battery, `msgs N new/M boot` (handled since the last 12-hour report / since boot) |
+  | `reboot` | `Rebooting in 10s`, then reboots the Pi (needs the sudo rule below) |
   | `help`   | list of commands                                          |
 
   On startup it also sets the radio's clock from the Pi, so it replaces the
@@ -47,6 +48,18 @@ python radio_info.py
   After each Pi reboot it also DMs `REPORT_TO` a "rebooted" notice with the
   boot time. It remembers the boot in `logs/last_boot_id`, so restarting just
   the listener doesn't send one.
+
+### Allowing the `reboot` command
+
+The listener runs as your normal user, so it needs permission to run
+`reboot` (and only `reboot`) through sudo without a password. One-time setup
+on the Pi:
+
+```bash
+echo 'radiomanalpha ALL=(root) NOPASSWD: /usr/sbin/reboot' | sudo tee /etc/sudoers.d/robocore-reboot
+sudo chmod 440 /etc/sudoers.d/robocore-reboot
+sudo visudo -cf /etc/sudoers.d/robocore-reboot
+```
 
 ### Running the listener at boot
 

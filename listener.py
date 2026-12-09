@@ -5,7 +5,9 @@ Stays connected to the MeshCore companion radio and answers direct messages:
 
     ping    -> pong (with signal info when available)
     temp    -> Pi CPU temperature
-    status  -> uptime, load, memory, disk, temp, throttling, radio battery
+    status  -> uptime, load, memory, disk, temp, throttling, radio battery,
+               messages handled (since last report / since boot)
+    reboot  -> reboot the Pi after 10 s (needs passwordless sudo, see README)
     help    -> list of commands
 
 Only senders in ALLOWED_SENDERS get answers (others are logged and ignored).
@@ -128,7 +130,7 @@ async def status_text(mc: MeshCore) -> str:
     parts = [
         f"up {uptime_text()}",
         f"load {load_1m()}",
-        f"mem {mem_available_mb()}M free",
+        f"mem {mem_available_mb()}M",
         f"disk {disk_used_pct()}%",
         f"CPU {cpu_temp_c():.1f}C",
         f"thr {throttled()}",
@@ -136,7 +138,33 @@ async def status_text(mc: MeshCore) -> str:
     bat = await mc.commands.get_bat()
     if bat.type != EventType.ERROR and "level" in bat.payload:
         parts.append(f"radio {bat.payload['level'] / 1000:.2f}V")
+    # "new" = since the last 12-hour report; "boot" = since the listener started
+    parts.append(f"msgs {_msgs_since_report} new/{_msgs_since_boot} boot")
     return " | ".join(parts)
+
+
+REBOOT_CMD = ["sudo", "-n", "/usr/sbin/reboot"]
+REBOOT_DELAY_S = 10  # time for the reply to get out before the Pi goes down
+
+
+def reboot_allowed() -> bool:
+    """True if sudo lets this user run reboot without a password."""
+    out = subprocess.run(["sudo", "-n", "-l", "/usr/sbin/reboot"],
+                         capture_output=True, text=True)
+    return out.returncode == 0
+
+
+async def reboot_later() -> None:
+    await asyncio.sleep(REBOOT_DELAY_S)
+    log("rebooting the Pi (requested over the mesh)")
+    subprocess.run(REBOOT_CMD)
+
+
+async def cmd_reboot(mc: MeshCore, msg: dict) -> str:
+    if not reboot_allowed():
+        return "Can't reboot: passwordless sudo for /usr/sbin/reboot not set up"
+    asyncio.get_running_loop().create_task(reboot_later())
+    return f"Rebooting in {REBOOT_DELAY_S}s"
 
 
 async def cmd_help(mc: MeshCore, msg: dict) -> str:
@@ -147,6 +175,7 @@ COMMANDS = {
     "ping": cmd_ping,
     "temp": cmd_temp,
     "status": cmd_status,
+    "reboot": cmd_reboot,
     "help": cmd_help,
 }
 
@@ -224,8 +253,7 @@ async def send_reboot_notice(mc: MeshCore) -> None:
 async def send_report(mc: MeshCore) -> None:
     """DM the status report (with message counts) to REPORT_TO."""
     global _msgs_since_report
-    text = (f"Report: {await status_text(mc)} | msgs "
-            f"{_msgs_since_report} new, {_msgs_since_boot} since boot")[:MAX_REPLY]
+    text = f"Report: {await status_text(mc)}"[:MAX_REPLY]
     contact = mc.get_contact_by_key_prefix(REPORT_TO)
     name = contact["adv_name"] if contact else REPORT_TO
     r = await mc.commands.send_msg(contact or REPORT_TO, text)
