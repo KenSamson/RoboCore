@@ -14,7 +14,8 @@ when the held message finally gets through. `receipts on` adds a note for
 every delivery. Relays are refused to and from blocked people, from anyone
 banned from everything, and to people the radio has no contact for.
 
-Settings `[relay]`: per_hour (20 relays per sender), held_notice (yes).
+Settings `[relay]`: per_hour (100 relays per sender per hour; 0 = no limit),
+held_notice (yes).
 """
 from __future__ import annotations
 
@@ -68,8 +69,8 @@ def check(db, uid: int, bot_role: str, to: tuple, text: str, max_bytes: int,
     if len(text.encode("utf-8")) > room_for:
         return (f"Too long: {len(text.encode('utf-8'))} bytes, {room_for} max for {to_name}. "
                 f"Not sent."), ""
-    if bot_role != "owner":
-        limit = db.get_int("relay", "per_hour", 20)
+    limit = db.get_int("relay", "per_hour", 100)
+    if bot_role != "owner" and limit > 0:  # 0 = no limit
         n = db.state.execute(
             "SELECT count(*) FROM messages WHERE author_id = ? AND log_kind = 'relay'"
             " AND created_at > ?", (uid, int(time.time()) - 3600)).fetchone()[0]

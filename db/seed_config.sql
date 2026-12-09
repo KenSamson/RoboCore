@@ -87,7 +87,7 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('channel:#test',  'description', 'Test channel',                      NULL, 'seed'),
 
 -- [relay]  @name DMs through the bot
-('relay', 'per_hour',    '20',  'most relays one person may send per hour (owners: no limit)', 'seed'),
+('relay', 'per_hour',    '100', 'most relays one person may send per hour; 0 = no limit (owners: never limited)', 'seed'),
 ('relay', 'held_notice', 'yes', 'tell the sender when the recipient is away (once per person per hour)', 'seed'),
 
 -- [room:*]  defaults for every bot-hosted room
