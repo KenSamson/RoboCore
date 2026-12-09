@@ -113,6 +113,40 @@ class RoboDB:
             return list(default)
         return [x.strip() for x in str(v).replace(" ", ",").split(",") if x.strip()]
 
+    def set(self, topic: str, field: str, value: str, by: str) -> bool:
+        """Write a setting (insert or update) and log the change."""
+        if self.state is None:
+            return False
+        try:
+            old = self.get(topic, field)
+            self.state.execute(
+                "INSERT INTO config (topic, field, value, updated_at, updated_by)"
+                " VALUES (?,?,?,?,?) ON CONFLICT(topic, field) DO UPDATE SET"
+                "  value = excluded.value, updated_at = excluded.updated_at,"
+                "  updated_by = excluded.updated_by",
+                (topic, field, value, int(time.time()), by))
+        except Exception as exc:
+            self._fail(f"set {topic}.{field}", exc)
+            return False
+        self.event("config", "sys", text=f"[{topic}] {field} = {value}",
+                   peer_name=by, transport=None, info={"old": old})
+        return True
+
+    def unset(self, topic: str, field: str, by: str) -> bool:
+        """Remove a setting so the default ([channel:*] etc.) applies again."""
+        if self.state is None:
+            return False
+        try:
+            old = self.get(topic, field)
+            self.state.execute("DELETE FROM config WHERE topic = ? AND field = ?",
+                               (topic, field))
+        except Exception as exc:
+            self._fail(f"unset {topic}.{field}", exc)
+            return False
+        self.event("config", "sys", text=f"[{topic}] {field} removed (default applies)",
+                   peer_name=by, transport=None, info={"old": old})
+        return True
+
     def chan(self, name: str, field: str, default=None):
         """A channel setting: [channel:<name>] first, then [channel:*]."""
         v = self.get(f"channel:{name}", field)

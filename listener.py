@@ -13,6 +13,8 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     advert  -> send a flood advert now (restarts the 12-hour timer); refused
                if any advert went out in the last 5 minutes
     reboot  -> reboot the Pi after 10 s (needs passwordless sudo, see README)
+    describe #ch text -> set a channel's description (shown by info/!info);
+               `describe #ch` shows it, `describe #ch -` clears it
     info    -> every channel and whether it's logged; `info #test` for one
                (also answered for anyone, not just ALLOWED_SENDERS, see
                [bot] public_commands)
@@ -653,7 +655,8 @@ async def cmd_leave(mc: MeshCore, msg: dict) -> str:
 
 
 async def cmd_help(mc: MeshCore, msg: dict) -> str:
-    return "Commands: " + ", ".join(COMMANDS) + " (join/leave #name, info #name)"
+    return ("Commands: " + ", ".join(COMMANDS) +
+            " (join/leave #name, info #name, describe #name text)")
 
 
 # ---------- info ----------
@@ -743,6 +746,36 @@ async def chan_command(mc: MeshCore, idx: int, chan: str, sender, word: str) -> 
 CHAN_COMMANDS = {"!info", "!help"}
 
 
+async def cmd_describe(mc: MeshCore, msg: dict) -> str:
+    """describe #ch            -> show the description
+       describe #ch <text>     -> set it
+       describe #ch -          -> remove it (back to the [channel:*] default)"""
+    parts = (msg.get("text") or "").split(maxsplit=2)
+    if len(parts) < 2:
+        return "Usage: describe #name <text>  (- to clear, no text to show)"
+    await load_channels(mc)
+    found = find_channel(parts[1])
+    if found is None:
+        return f"No channel '{parts[1][:20]}' here. Try: info"
+    _, name = found
+    topic = f"channel:{name}"
+    if len(parts) == 2:
+        own = db.get(topic, "description")
+        return (f"{name}: {own}" if own else
+                f"{name} has no description (default: {db.chan(name, 'description', '')})"
+                )[:MAX_REPLY]
+    who = msg.get("_sender_name") or msg.get("pubkey_prefix", "?")
+    text = " ".join(parts[2].split())  # one line
+    if text == "-":
+        if not db.unset(topic, "description", who):
+            return "Could not clear it (database problem, see listener.log)"
+        return f"{name}: description cleared"
+    if not db.set(topic, "description", text, who):
+        return "Could not save it (database problem, see listener.log)"
+    log(f"   description of {name} set by {who}: {text!r}")
+    return f"Saved. {channel_info(name, MAX_REPLY)}"
+
+
 COMMANDS = {
     "ping": cmd_ping,
     "temp": cmd_temp,
@@ -754,6 +787,7 @@ COMMANDS = {
     "join": cmd_join,
     "leave": cmd_leave,
     "info": cmd_info,
+    "describe": cmd_describe,
     "help": cmd_help,
 }
 
@@ -903,6 +937,7 @@ async def handle_message(mc: MeshCore, event) -> None:
     _msgs_since_report += 1
 
     handler = COMMANDS.get(word)
+    msg["_sender_name"] = name
     try:
         reply = await handler(mc, msg) if handler else \
             f"Unknown '{word[:20]}'. Try: help"
