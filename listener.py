@@ -17,6 +17,9 @@ Stays connected to the MeshCore companion radio and answers direct messages:
                `describe #ch` shows it, `describe #ch -` clears it
     last #ch [N|all] / days #ch D [all] -> replay a channel by DM, oldest
                first, with times; stop cancels the rest (playback.py)
+    me, fields, set F V, clear F|all, vis F private|local|shared, share on|off,
+    whois NAME, forget me [yes] -> profile info people choose to give
+               (profiles.py); owner: user NAME, setinfo NAME F V|-
     queue   -> what's waiting to be sent, per person (owner)
     unpark NAME -> resume a parked person's messages now (owner)
     allow/deny/block NAME, users -> who may use the bot (owner):
@@ -73,6 +76,7 @@ from datetime import datetime
 from meshcore import EventType, MeshCore
 
 import playback
+import profiles
 from delivery import DeliveryEngine
 from robodb import YES, RoboDB, channel_kind, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -590,14 +594,26 @@ def commands_for(role: str, prefix: str = "") -> list[str]:
     return [c for c in COMMANDS if c in allowed]
 
 
+USAGE = {  # how to use the commands that take something; help shows those you have
+    "info": "info #ch", "last": "last #ch 20", "days": "days #ch 2",
+    "set": "set call KA0XXX", "whois": "whois name", "join": "join/leave #ch",
+    "describe": "describe #ch text", "allow": "allow/deny/block name",
+    "perms": "perms name cmd,cmd", "user": "user name",
+    "setinfo": "setinfo name field value", "unpark": "unpark name",
+}
+
+
 async def cmd_help(mc: MeshCore, msg: dict) -> str | list[str]:
     role = msg.get("_role", "owner")
-    out = pack(commands_for(role, msg.get("pubkey_prefix", "")), "Commands: ")
-    if role == "owner":
-        out.append("Usage: join/leave #name, info #name, describe #name text, "
-                   "allow/deny/block name, perms name cmd,cmd, users")
-    elif "info" in commands_for(role, msg.get("pubkey_prefix", "")):
-        out[-1] += ". info #name for one channel"
+    cmds = commands_for(role, msg.get("pubkey_prefix", ""))
+    out = pack(cmds, "Commands: ")
+    hints = [u for c, u in USAGE.items() if c in cmds]
+    if hints:
+        usage = pack(hints, "e.g. ")
+        if len(usage) == 1 and len(out[-1]) + 2 + len(usage[0]) <= MAX_REPLY:
+            out[-1] += ". " + usage[0]
+        else:
+            out += usage
     return out if len(out) > 1 else out[0]
 
 
@@ -858,6 +874,129 @@ async def cmd_describe(mc: MeshCore, msg: dict) -> str:
     return f"Saved. {channel_info(name, MAX_REPLY)}"
 
 
+# --- Profile commands (profiles.py; spec section 14) ---------------------------
+
+def pack_bar(parts: list[str]) -> list[str]:
+    """Join parts with ' | ' into as few replies of <= MAX_REPLY as fit."""
+    out, cur = [], ""
+    for p in parts:
+        p = p[:MAX_REPLY]
+        if cur and len(cur) + 3 + len(p) <= MAX_REPLY:
+            cur += " | " + p
+        else:
+            if cur:
+                out.append(cur)
+            cur = p
+    return out + ([cur] if cur else [])
+
+
+def sender_uid(mc: MeshCore, msg: dict) -> int | None:
+    """users.id of whoever sent this DM (None without a DB or full key)."""
+    contact = mc.get_contact_by_key_prefix(msg.get("pubkey_prefix", ""))
+    pubkey = (contact or {}).get("public_key", "")
+    if db.state is None or len(pubkey) != 64:
+        return None
+    return engine.user_id(pubkey, contact.get("adv_name", ""))
+
+
+def _args(msg: dict, n: int) -> list[str]:
+    """The words after the command, the last one taking the rest."""
+    return (msg.get("text") or "").split(maxsplit=n)[1:]
+
+
+async def _profile(mc: MeshCore, msg: dict, fn) -> str | list[str]:
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "Profiles need the database and your full contact (send an advert)."
+    try:
+        return fn(uid)
+    except Exception as exc:
+        log(f"profile error: {exc}")
+        return "Couldn't do that (database problem, see listener.log)"
+
+
+async def cmd_me(mc: MeshCore, msg: dict) -> list[str]:
+    return await _profile(mc, msg, lambda uid: pack_bar(
+        profiles.me(db, uid, msg.get("_role", "user"))))
+
+
+async def cmd_fields(mc: MeshCore, msg: dict) -> list[str]:
+    return pack_bar(profiles.list_fields(db)) if db.state else "No database."
+
+
+async def cmd_set(mc: MeshCore, msg: dict) -> str:
+    a = _args(msg, 2)
+    if len(a) < 2:
+        return "set FIELD VALUE, e.g. set call KA0XXX. fields lists them."
+    who = msg.get("_sender_name", "")
+    return await _profile(mc, msg, lambda uid: profiles.set_field(db, uid, a[0], a[1], who))
+
+
+async def cmd_clear(mc: MeshCore, msg: dict) -> str:
+    a = _args(msg, 1)
+    if not a:
+        return "clear FIELD, or clear all"
+    who = msg.get("_sender_name", "")
+    return await _profile(mc, msg, lambda uid: profiles.clear(db, uid, a[0].strip(), who))
+
+
+async def cmd_vis(mc: MeshCore, msg: dict) -> str:
+    a = _args(msg, 2)
+    if len(a) < 2:
+        return "vis FIELD private|local|shared (private = only you and the owner)"
+    return await _profile(mc, msg, lambda uid: profiles.visibility(db, uid, a[0], a[1].strip()))
+
+
+async def cmd_share(mc: MeshCore, msg: dict) -> str:
+    a = _args(msg, 1)
+    return await _profile(mc, msg, lambda uid: profiles.share(db, uid, a[0].strip() if a else ""))
+
+
+async def cmd_whois(mc: MeshCore, msg: dict) -> str:
+    a = _args(msg, 1)
+    if not a:
+        return "whois NAME"
+    role = msg.get("_role", "user")
+    return await _profile(mc, msg, lambda uid: profiles.whois(db, a[0], uid, role))
+
+
+async def cmd_forget(mc: MeshCore, msg: dict) -> str:
+    words = (msg.get("text") or "").lower().split()[1:]
+    if not words or words[0] != "me":
+        return "forget me: delete your profile, alias and memberships"
+    who = msg.get("_sender_name", "")
+    return await _profile(mc, msg, lambda uid: profiles.forget(
+        db, uid, words[1:2] == ["yes"], who))
+
+
+async def cmd_user(mc: MeshCore, msg: dict) -> list[str] | str:
+    a = _args(msg, 1)
+    if not a:
+        return "user NAME: everything about someone"
+    return pack_bar(profiles.user_full(db, a[0])) if db.state else "No database."
+
+
+async def cmd_setinfo(mc: MeshCore, msg: dict) -> str:
+    """setinfo NAME FIELD VALUE|-  (owner)"""
+    words = (msg.get("text") or "").split()[1:]
+    known = profiles.fields(db)
+    i = next((i for i, w in enumerate(words) if i and w.lower() in known), None)
+    if i is None or i + 1 >= len(words):
+        return "setinfo NAME FIELD VALUE (or - to clear). fields lists them."
+    p, err = profiles.pick(db, " ".join(words[:i]))
+    if err:
+        return err
+    who = msg.get("_sender_name", "owner")
+    value = " ".join(words[i + 1:])
+    try:
+        if value == "-":
+            return f"{p[1]}: " + profiles.clear(db, p[0], words[i], who)
+        return f"{p[1]}: " + profiles.set_field(db, p[0], words[i], value, who)
+    except Exception as exc:
+        log(f"profile error: {exc}")
+        return "Couldn't do that (database problem, see listener.log)"
+
+
 async def _playback(mc: MeshCore, msg: dict, mode: str) -> str:
     """last / days: replay a channel to the sender by DM (spec section 13)."""
     prefix = msg.get("pubkey_prefix", "")
@@ -944,6 +1083,16 @@ COMMANDS = {
     "block": cmd_block,
     "perms": cmd_perms,
     "users": cmd_users,
+    "me": cmd_me,
+    "fields": cmd_fields,
+    "set": cmd_set,
+    "clear": cmd_clear,
+    "vis": cmd_vis,
+    "share": cmd_share,
+    "whois": cmd_whois,
+    "forget": cmd_forget,
+    "user": cmd_user,
+    "setinfo": cmd_setinfo,
     "queue": cmd_queue,
     "last": cmd_last,
     "days": cmd_days,
