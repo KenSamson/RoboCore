@@ -1,7 +1,11 @@
 # RoboCore — notes for an AI assistant
 
-Read this first, then [SESSION_NOTES.md](SESSION_NOTES.md) (history, status,
-learnings, open items) and [README.md](README.md) (usage).
+Read this first, then [HANDOFF.md](HANDOFF.md) (current state, code map,
+settings, what's verified, what's next). [SESSION_NOTES.md](SESSION_NOTES.md)
+is the full history (timeline, learnings, commits) — search it as needed.
+[README.md](README.md) is usage; [docs/user-guide.md](docs/user-guide.md)
+is for the people using the bot; [docs/robocore-spec.md](docs/robocore-spec.md)
+is the design for what's not built yet.
 
 ## What this is
 
@@ -9,7 +13,9 @@ A Raspberry Pi Zero 2 W (`RoboCore-One`, Raspberry Pi OS 64-bit / Debian 13,
 Python 3.13) with a MeshCore **companion** LoRa radio on USB `/dev/ttyACM0`
 (node name **RoboCore-One**). `listener.py` runs on the Pi as the systemd
 service `robocore-listener` and answers commands sent as MeshCore direct
-messages from the owner's other node, **RadioManAlpha**.
+messages (owner **RadioManAlpha**, plus people the owner `allow`s), logs
+everything to SQLite (`~/RoboCore/data/`), and takes its settings from the
+database's `config` table.
 
 ## Where things are
 
@@ -18,7 +24,9 @@ messages from the owner's other node, **RadioManAlpha**.
 | Dev machine | Windows 11 PC, repo at `C:\Users\ka0pi\Documents\Dev\RoboCore-1` |
 | GitHub | https://github.com/KenSamson/RoboCore — **public**, branch `main` |
 | Pi checkout | `~/RoboCore` on the Pi (user `radiomanalpha`), venv `~/RoboCore/.venv` |
-| Logs on Pi | `~/RoboCore/logs/listener.log`, `~/RoboCore/logs/messages.log` (TSV, one line per message) |
+| Databases on Pi | `~/RoboCore/data/robocore.db` (settings, channels, users/roles), `robocore-log.db` (every event, kept forever) — view with `./show_config.py`, `./show_history.py`, `./watch_channel.py`; change settings with `./set_config.py` |
+| Logs on Pi | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (old TSV log, still written) |
+| Secrets on Pi | `~/RoboCore/secrets/` — private channel keys + QR codes (Geeks). Never print them |
 
 ## How to access the Pi
 
@@ -55,13 +63,16 @@ ssh radiomanalpha@RoboCore-One.local
 
 ## Normal workflow for a code change
 
-1. Edit in the Windows repo; `python -m py_compile <file>`.
+1. Edit in the Windows repo; `python -m py_compile <file>`. For listener
+   changes, test against a fake radio on the PC first (see HANDOFF.md §3;
+   set `ROBOCORE_DATA` to a scratch folder so no real DB is touched).
 2. Commit and push to `main` (the Pi pulls from GitHub). End commit messages
    with the Co-Authored-By line used in the history.
 3. On the Pi: `cd ~/RoboCore && git pull -q && sudo -n systemctl restart robocore-listener`
 4. Check: `systemctl is-active robocore-listener; tail ~/RoboCore/logs/listener.log`
 5. Ask the owner to test over the mesh; confirm in the logs.
-6. Update SESSION_NOTES.md (status, learnings, commit list).
+6. Update SESSION_NOTES.md (timeline, commit list) and HANDOFF.md (state,
+   verified/untested, next) — and the user guide if users see the change.
 
 ## Rules / gotchas (each of these bit us once)
 
@@ -80,6 +91,16 @@ ssh radiomanalpha@RoboCore-One.local
   reference: read its source under `~/RoboCore/.venv/lib/python3.13/site-packages/meshcore/`
   rather than guessing. Firmware behaviour (telemetry permissions etc.) is in
   the MeshCore repo, `examples/companion_radio/MyMesh.cpp`.
-- Message length limit is ~160 bytes; replies are cut at 150 (`MAX_REPLY`).
-- Only `ALLOWED_SENDERS` (RadioManAlpha, key prefix `0ef56ae89e98`) may send
-  commands. Keep it that way unless the owner asks.
+- Message length limit is ~160 **bytes**; DM replies are cut at 150
+  (`[messages] max_reply`), channel posts at 130 (the radio prepends the
+  node name). Use ASCII `...`, not `…` (3 bytes).
+- **Owners** are `[bot] allowed_senders` in the config table (RadioManAlpha,
+  `0ef56ae89e98`). Don't add owners or widen `public_commands` /
+  `user_commands` unless the owner asks; other people get access with
+  `allow` / `perms` over the mesh.
+- **`add_channel.py create/add` prints a QR code of the secret**: filter its
+  output (keep only status lines) so the key never lands in a transcript.
+- **Settings**: change with `./set_config.py` or `robodb.RoboDB().set()`
+  (logged), not raw SQL; the bot re-reads them every minute.
+- Tools that open the DB must honour `ROBOCORE_DATA` when testing — a test
+  run once created a stray `data/` in the PC repo (gitignored).

@@ -7,9 +7,10 @@ people can see later what was said. This guide covers:
 1. [Adding the private channel **Geeks** to your MeshCore app](#1-adding-the-geeks-channel-owner) (owner)
 2. [Sharing a private channel with someone else](#2-sharing-a-private-channel)
 3. [A brand-new person, from nothing to using the bot and the channels](#3-a-brand-new-person-from-scratch)
-4. [Commands](#4-commands)
-5. [What gets logged](#5-what-gets-logged)
-6. [Troubleshooting](#6-troubleshooting)
+4. [Permissions: who may use what, with examples](#4-permissions-owner) (owner)
+5. [Commands](#5-commands)
+6. [What gets logged](#6-what-gets-logged)
+7. [Troubleshooting](#7-troubleshooting)
 
 "Boards" today means **channels**: Public, hashtag channels like `#test`,
 and private ones like `Geeks`. Bot-hosted rooms with catch-up and playback
@@ -93,6 +94,21 @@ To let someone into Geeks:
 Once they have it, they read and post in Geeks like anyone else, and their
 posts are logged by RoboCore-One.
 
+**How many people can be in it?** No limit. A MeshCore private channel
+isn't a member list on any device — it's a shared key, and every radio
+that has the key can read and post. The limits are elsewhere:
+
+- **Each radio** has a fixed number of channel slots (RoboCore-One: 8; 3
+  in use). That limits how many channels a radio can join, not how many
+  people a channel has.
+- **Airtime** is the practical limit: every post is one broadcast that all
+  repeaters relay. A few dozen chatty people on one channel start to
+  crowd a LoRa mesh.
+- **The bot** can hold about **100 contacts** (companion firmware
+  limit). That only matters for things the bot does *by DM* — `allow`,
+  replies, later playback — not for reading or logging the channel: the
+  bot logs posts from anyone with the key, contact or not.
+
 **Removing someone** from a private channel isn't possible: whoever has the
 secret keeps it. The way out is a new channel with a new secret
 (`add_channel.py create Geeks2` on the Pi), shared with everyone except
@@ -163,43 +179,182 @@ message. Anyone may send `info` (one answer per 30 s each).
 
 ### Step 5 — the owner lets them in
 
-Everyone starts as a **guest**: only `info` and `help` (one answer per 30 s).
-To let someone use the bot, the owner DMs RoboCore-One:
+Everyone starts as a **guest** (only `info` and `help`). The owner decides
+what each person may do — see [section 4](#4-permissions-owner). The
+short version: once they've adverted, the owner DMs RoboCore-One
+`allow <their name>` and they get a welcome message from the bot.
 
-| Owner sends | Result |
+---
+
+## 4. Permissions (owner)
+
+### How it works
+
+Every person the bot hears is in one of four roles. The bot knows people
+by their **radio's key**, not their name, so renaming a radio changes
+nothing and a stranger can't take over someone's access by copying their
+name.
+
+| Role | Who | Can use by DM |
+|---|---|---|
+| **owner** | keys in the setting `[bot] allowed_senders` (RadioManAlpha) | every command |
+| **user** | people you `allow` | the standard user list `[bot] user_commands` — today `ping, temp, status, where, channels, info, help` — **or** their own list set with `perms` |
+| **guest** | everyone else (the default) | `[bot] public_commands` — `info, help` — at most one answer per 30 s |
+| **blocked** | people you `block` | nothing; the bot ignores them completely |
+
+- `info` and `help` work for every role except blocked; `help` lists only
+  the commands *that* person can use.
+- A user who tries something they're not allowed gets
+  `'reboot' is for the owner. Try: help`. Guests trying anything else get
+  no answer at all (saves airtime).
+- `!info` / `!help` posted in a channel work for anyone in that channel,
+  whatever their role.
+- Changes take effect on the very next message — no restart.
+
+### The commands (DM to RoboCore-One, owner only)
+
+| Send | Does |
 |---|---|
-| `allow Bob` | Bob becomes a **user**: `ping`, `temp`, `status`, `where`, `channels`, `info`, `help`. The bot DMs Bob a welcome. |
-| `perms Bob ping,where` | Bob gets **exactly** those (plus `info`, `help`); also allows him if he wasn't. Owner commands can be given one at a time this way, e.g. `perms Bob ping,advert`. |
-| `perms Bob` | shows what Bob can use |
-| `perms Bob default` | back to the normal user list |
-| `deny Bob` | back to guest (and drops his own list) |
-| `block Bob` | the bot ignores Bob completely (`deny Bob` undoes it) |
-| `users` | who is allowed (`*` = own list) and who is blocked |
+| `allow NAME` | make NAME a user with the standard list; the bot DMs them a welcome |
+| `perms NAME cmd,cmd,…` | give NAME exactly these commands (+ `info`, `help`); also allows them |
+| `perms NAME` | show what NAME can use right now |
+| `perms NAME default` | drop NAME's own list; back to the standard user list |
+| `deny NAME` | back to guest (also drops their own list, and undoes a block) |
+| `block NAME` | the bot ignores NAME |
+| `users` | who is allowed (`*` = has their own list) and who is blocked |
 
-Notes:
-- The person must be in RoboCore-One's contacts, so **they advert first**
-  (step 1). Names are matched exactly (any case), then by the start of
-  the name; if two match, the bot lists them with key prefixes — use
-  `allow b0b0b0b0`.
-- Identity is the radio's key, not the name: renaming a radio doesn't
-  change what it may do; a different radio with the same name gets
-  nothing.
-- Admin commands (`reboot`, `join`, `leave`, `describe`, `allow`, …) stay
-  with the owner unless given explicitly with `perms`.
-- The normal user list is the setting `[bot] user_commands`; the guest
-  list is `[bot] public_commands` (see `./show_config.py bot`).
+NAME is the name their radio adverts (any capitals), the start of it, or
+their key prefix (at least 6 hex characters). Names with spaces work:
+`perms Bob Smith ping,where`.
 
-What the owner can see about a newcomer (on the Pi):
+### Examples
+
+**1. A friend should be able to use the bot normally.**
+
+```
+You:  allow Bob
+Bot:  Bob (b0b0b0b0) allowed: ping, temp, status, where, channels, info, help
+Bot → Bob (5 s later):  Hi Bob, you can now use RoboCore-One. Send help for commands, info for channels.
+```
+
+**2. Someone should only check the bot is alive and see how far away it is.**
+
+```
+You:  perms Alice ping,where
+Bot:  Alice can use: ping, where, info, help
+```
+Spaces after commas are fine (`perms Alice ping, where`). `perms`
+*replaces* the standard list for that person — it doesn't add to it.
+
+**3. A trusted helper may also send adverts (one owner command, nothing else).**
+
+```
+You:  perms Carol ping,temp,status,where,channels,advert
+Bot:  Carol can use: ping, temp, status, where, advert, channels, info, help
+```
+To give someone the standard list *plus* one command, write the whole
+list out like this.
+
+**4. Check what someone has.**
+
+```
+You:  perms Carol
+Bot:  Carol (own list): ping, temp, status, where, advert, channels, info, help
+You:  perms Dave
+Bot:  Dave (guest): info, help
+You:  users
+Bot:  Allowed: Alice*, Bob, Carol* (*own command list)
+```
+
+**5. Put someone back on the standard list.**
+
+```
+You:  perms Alice default
+Bot:  Alice can use: ping, temp, status, where, channels, info, help
+```
+
+**6. Take access away.**
+
+```
+You:  deny Bob
+Bot:  Bob (b0b0b0b0) is back to guest: info, help only
+```
+
+**7. Someone is spamming the bot.**
+
+```
+You:  block Mallory
+Bot:  Mallory (3a7f09c2) blocked: the bot ignores them. deny Mallory to undo
+```
+Blocking only affects the bot. It can't stop Mallory reading or posting in
+channels they have the key for (for a private channel, the only fix is a
+new channel with a new key — see section 2).
+
+**8. Two people have similar names.**
+
+```
+You:  allow Bo
+Bot:  More than one: Bob b0b0b0b0, Bob Smith b5b5b5b5. Use: allow <key prefix>
+You:  allow b5b5b5b5
+Bot:  Bob Smith (b5b5b5b5) allowed: ping, temp, status, where, channels, info, help
+```
+An exact name always wins: `allow Bob` picks Bob, not Bob Smith.
+
+**9. The bot says "No contact 'Erin'".**
+
+RoboCore-One hasn't heard Erin's radio yet. Ask Erin to send a **flood
+advert** from her app, wait a minute, and try again. If she's out of range
+of RoboCore-One (no repeater path), the bot can't reach her anyway.
+
+### Changing the lists for everyone (on the Pi)
+
+The standard lists are settings. Change them with `set_config.py` (takes
+effect within a minute; people with their own `perms` list aren't
+affected by the user list):
 
 ```bash
 cd ~/RoboCore
-./show_history.py -p NAME -i      # everything to/from that name, with key prefix
-./show_history.py -k role         # who was allowed/denied/blocked, and by whom
+./show_config.py bot                                                # see them
+./set_config.py bot user_commands "ping, where, status, info, help"  # what every allowed user gets
+./set_config.py bot public_commands "info, help"                    # what guests get
+./set_config.py bot public_cooldown_s 60                            # guests: one answer per 60 s
+./set_config.py bot welcome_on_allow no                             # no welcome DM on allow
+./show_config.py user                                               # everyone's own lists
+```
+
+**Adding a second owner** (full control, including `reboot` and `allow`):
+add their 12-character key prefix to `allowed_senders`, comma-separated.
+Get the prefix from `perms NAME` / `users` replies or
+`./show_history.py -p NAME -i`:
+
+```bash
+./set_config.py bot allowed_senders "0ef56ae89e98, b0b0b0b0b0b0"
+```
+Owners can't be changed with `allow`/`deny`/`perms` — only here.
+
+### Which commands are safe to hand out
+
+| Command | What it lets someone do | Give it to |
+|---|---|---|
+| `ping`, `temp`, `status`, `where`, `channels`, `info`, `help` | read-only: health, distance, channel list | anyone you allow (the standard list) |
+| `advert` | make the bot flood an advert (uses airtime; at most one per 5 min) | trusted helpers |
+| `describe` | change channel descriptions everyone sees | trusted helpers |
+| `join`, `leave` | add/remove the bot's hashtag channels (changes what's logged) | owners |
+| `allow`, `deny`, `block`, `perms`, `users` | change who can use the bot — including making themselves more powerful | owners only |
+| `reboot` | restart the Pi (the bot is offline ~1 min) | owners only |
+
+### Seeing who did what
+
+```bash
+cd ~/RoboCore
+./show_history.py -k role        # every allow/deny/block: who, old -> new role, by whom
+./show_history.py -k config      # every settings change, incl. perms lists (with old values)
+./show_history.py -k ignored -d 1   # who tried commands they're not allowed, today
 ```
 
 ---
 
-## 4. Commands
+## 5. Commands
 
 **Anyone, in a channel the bot is in**
 
@@ -239,7 +394,7 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 
 ---
 
-## 5. What gets logged
+## 6. What gets logged
 
 - **Logged channels** (all of them today, including Geeks): every message's
   text, who sent it and when, **kept forever** in the bot's log database
@@ -250,11 +405,12 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 - **DMs to and from the bot** are logged.
 - The logs are on the Pi only, readable by the owner only, never in git.
 - Owner views (on the Pi, `cd ~/RoboCore` first): `./show_history.py`,
-  `./watch_channel.py <channel>`, `./show_config.py`.
+  `./watch_channel.py <channel>`, `./show_config.py`; change a setting
+  with `./set_config.py`.
 
 ---
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Problem | Likely cause |
 |---|---|

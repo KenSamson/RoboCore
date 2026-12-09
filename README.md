@@ -1,198 +1,145 @@
 # RoboCore
 
-**Using the bot or adding someone new:** see [docs/user-guide.md](docs/user-guide.md).
+A Raspberry Pi bot on a **MeshCore** LoRa mesh. The Pi (`RoboCore-One`)
+drives a MeshCore companion radio over USB, answers commands sent as
+direct messages, logs its channels to SQLite, and is growing into a
+store-and-forward relay with rooms and Reticulum links between bots.
 
-Raspberry Pi robotics project driven over a MeshCore LoRa mesh.
+| Read | For |
+|---|---|
+| [docs/user-guide.md](docs/user-guide.md) | **using the bot**: private channels (Geeks), adding a new person, **permissions with examples**, commands, what's logged |
+| [HANDOFF.md](HANDOFF.md) | **picking the project up**: current state, code map, settings, verified/untested, what's next |
+| [docs/robocore-spec.md](docs/robocore-spec.md) | the design: config, channels, playback, users, rooms, relay, federation, databases |
+| [SESSION_NOTES.md](SESSION_NOTES.md) | full history, learnings, commit list |
+| [CLAUDE.md](CLAUDE.md) | notes for AI assistants: access, workflow, rules |
 
 ## Hardware
 
-- Raspberry Pi Zero 2 W, Raspberry Pi OS 64-bit
-- LoRa radio running MeshCore **companion** firmware (US band), node name `RoboCore-1`
-- Radio connected by USB, shows up as `/dev/ttyACM0`
+- Raspberry Pi Zero 2 W, Raspberry Pi OS 64-bit (Debian 13), Python 3.13
+- LoRa radio with MeshCore **companion** firmware (US band), node name
+  **RoboCore-One**, on USB as `/dev/ttyACM0`
 
 ## Setup on the Pi
 
 ```bash
-git clone https://github.com/KenSamson/RoboCore.git
-cd RoboCore
+git clone https://github.com/KenSamson/RoboCore.git ~/RoboCore
+cd ~/RoboCore
 python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt
+sudo bash systemd/install_service.sh     # robocore-listener service, sudo rules, logrotate
+sudo bash systemd/install_rnsd.sh        # optional: Reticulum (rnsd) service
 ```
 
-## Scripts
-
-- `radio_info.py` — connect to the radio and print its settings, battery and contacts.
-
-```bash
-source .venv/bin/activate
-python radio_info.py
-```
-
-- `sync_radio_time.py` — wait for the Pi's clock to sync (NTP), then set the
-  radio's clock from it. The radio loses its time when it loses power.
-- `grant_telemetry.py NAME [--revoke]` — let a contact request telemetry
-  (battery, location, environment) from RoboCore-One: sets the radio's
-  telemetry modes to per-contact and the contact's permission flags. Stop the
-  listener first.
-- `db_init.py [--check]` — create or check the SQLite databases in
-  `data/` (`robocore.db` state + settings, `robocore-log.db` log kept
-  forever). Safe to re-run; owner-only files, gitignored. Design in
-  [docs/robocore-spec.md](docs/robocore-spec.md). The listener reads its
-  settings from the `config` table (re-read every minute; defaults in
-  `db/seed_config.sql`) and logs every event to `robocore-log.db`.
-  Channel messages follow `[channel:<name>] logged` (default `yes`);
-  unlogged channels keep text only in RAM.
-- **Viewers (no SQL needed, read-only, safe while the listener runs):**
-  - `./show_config.py [TOPIC…] [--changed] [--no-notes]` — all settings,
-    INI style with what each means and who changed it, then the radio's
-    channels with their effective settings (logged, keep, playback…).
-  - `./show_history.py [N] [-d DAYS] [-c CHANNEL] [-p NAME] [-k KINDS] [-m] [-s WORDS] [-i]`
-    — the last N events (default 50), oldest first; filter by channel,
-    person, kind (`-m` = messages only), full-text search, `-i` for
-    route/ACK/SNR notes. Pipe to `less -R` for long output.
-  - `./watch_channel.py [CHANNEL] [-n 10] [--every 10] [--everything]` —
-    the last few messages, then new ones as they arrive (checked every
-    10 s). Ctrl-C to stop.
-- `import_msglog.py [--write]` — one-time import of the old
-  `logs/messages.log*` into the log DB (dry run without `--write`).
-- `add_channel.py list | create NAME | add NAME | remove NAME` — manage the
-  radio's channels, mainly **private** ones. `create` makes a new private
-  channel with a random secret; `add` joins an existing one (asks for the
-  32-hex secret or share link with hidden input; never pass it on the
-  command line or commit it). Both show a QR code to scan in the MeshCore
-  app and save `secrets/NAME.txt` + `secrets/NAME.png` (owner-only,
-  gitignored). Copy them to the PC with
-  `scp -r radiomanalpha@RoboCore-One.local:RoboCore/secrets $HOME\RoboCore-secrets`.
-  Stops and restarts the listener itself. Full instructions are at the top
-  of the script.
-- `listener.py` — stays connected to the radio and answers direct messages
-  from allowed senders (`ALLOWED_SENDERS`, by public-key prefix):
-
-  | Send     | Reply                                                     |
-  |----------|-----------------------------------------------------------|
-  | `ping`   | `pong` (with SNR / hops when known)                       |
-  | `temp`   | Pi CPU temperature                                        |
-  | `status` | uptime, load, free memory, disk, CPU temp, throttling, radio battery, `msgs N new/M boot` (handled since the last 12-hour report / since boot) |
-  | `where`  | at once: your location from your last advert + distance; then a second message with your live telemetry: GPS, altitude, distance, battery, temperature and any other sensors (your node must allow telemetry/location for RoboCore-One) |
-  | `advert` | sends a flood advert now (next scheduled one is 12 h later); refused with a wait time if any advert went out in the last 5 min |
-  | `reboot` | `Rebooting in 10s`, then reboots the Pi (needs the sudo rule below) |
-  | `channels` | the radio's channel slots and names |
-  | `join #name` | adds a hashtag channel (key comes from the name) so its messages get logged |
-  | `leave #name` | removes a hashtag channel |
-  | `allow`/`deny`/`block NAME`, `perms NAME cmd,cmd`, `users` | who may use the bot (owner). Guests: `info`, `help`; allowed users: `[bot] user_commands`; `perms` gives one person their own list; blocked people are ignored. See [docs/user-guide.md](docs/user-guide.md) §3 |
-  | `info`   | every channel and whether it's logged; `info #test` for one (description, logging). **Anyone** may send this (`[bot] public_commands`, one answer per sender per 30 s) |
-  | `help`   | list of commands                                          |
-
-  In a channel, anyone can post **`!info`** (this channel's description and
-  whether it's logged) or **`!help`**; the bot answers in the channel, at
-  most once per channel per 5 minutes (`[channel:*] info_cooldown_s`).
-  Set a channel's description over the mesh with
-  **`describe #name <text>`** (owner only); `describe #name` shows it,
-  `describe #name -` clears it so the default applies. Each change is
-  logged (kind `config`, with the old value).
-
-  On startup it also sets the radio's clock from the Pi, so it replaces the
-  separate `sync_radio_time.py` boot job. It sends a flood advert at startup
-  and every 12 hours after that (`ADVERT_EVERY_S`). With each advert it DMs a
-  report to `REPORT_TO` (RadioManAlpha): the `status` line plus messages
-  handled since the last report and since boot (i.e. since the listener started).
-  After each Pi reboot it also DMs `REPORT_TO` a "rebooted" notice with the
-  boot time. It remembers the boot in `logs/last_boot_id`, so restarting just
-  the listener doesn't send one.
-
-### Allowing the `reboot` command
-
-The listener runs as your normal user, so it needs permission to run
-`reboot` (and only `reboot`) through sudo without a password. One-time setup
-on the Pi:
+The listener creates its databases in `data/` on first start
+(`db_init.py`). For `reboot` over the mesh, allow just that command
+without a password:
 
 ```bash
 echo 'radiomanalpha ALL=(root) NOPASSWD: /usr/sbin/reboot' | sudo tee /etc/sudoers.d/robocore-reboot
-sudo chmod 440 /etc/sudoers.d/robocore-reboot
-sudo visudo -cf /etc/sudoers.d/robocore-reboot
+sudo chmod 440 /etc/sudoers.d/robocore-reboot && sudo visudo -cf /etc/sudoers.d/robocore-reboot
 ```
 
-### Running the listener at boot
+## The bot (`listener.py`)
 
-The listener runs as the systemd service `robocore-listener`
-([systemd/robocore-listener.service](systemd/robocore-listener.service)):
-it starts at boot and is restarted 10 s after any crash, forever.
-One-time install (replaces the old cron `@reboot` entry):
+Runs as the systemd service `robocore-listener` (starts at boot,
+restarted 10 s after any crash). On start it waits for NTP, sets the
+radio's clock, reads the radio's channels, sends a flood advert and DMs
+a status report to the owner; it adverts again every 12 hours and sends
+a "rebooted" notice after each Pi boot.
 
-```bash
-sudo bash ~/RoboCore/systemd/install_service.sh
-```
+**Commands** (DM to RoboCore-One; who may use which is set per person —
+see [user guide §4](docs/user-guide.md#4-permissions-owner)):
 
-The install also adds `/etc/sudoers.d/robocore-listener`, so start / stop /
-restart of this one service works without a password:
-
-```bash
-sudo systemctl restart robocore-listener    # after git pull
-sudo systemctl stop robocore-listener       # before radio_info.py etc.
-sudo systemctl start robocore-listener
-systemctl status robocore-listener          # no sudo needed
-```
-
-Only one program can use the radio's serial port at a time, so stop the
-service before running `radio_info.py` or `sync_radio_time.py` by hand.
-
-Watch it live with `tail -f ~/RoboCore/logs/listener.log`.
-
-### Log rotation
-
-[logrotate/robocore](logrotate/robocore) is installed to
-`/etc/logrotate.d/robocore` (by `install_service.sh`, or by hand with
-`sudo install -m 644 ~/RoboCore/logrotate/robocore /etc/logrotate.d/robocore`).
-Debian's daily `logrotate.timer` applies it:
-
-| Log | Rotated | Kept |
+| Send | Reply | Who |
 |---|---|---|
-| `listener.log`, `sync_radio_time.log` | weekly, or sooner at 5 MB | 8 (≈2 months) |
-| `messages.log` | monthly, or sooner at 5 MB | 24 (≈2 years) |
+| `info` / `info <channel>` | channels and whether they're logged / one channel's description | everyone |
+| `help` | the commands *you* can use | everyone |
+| `ping` | `pong` | users |
+| `temp` | Pi CPU temperature | users |
+| `status` | uptime, load, memory, disk, temp, throttling, radio battery, message counts | users |
+| `where` | your distance from the bot (advert position, then live telemetry if you allow it) | users |
+| `channels` | the radio's channel slots | users |
+| `advert` | flood advert now (not within 5 min of the last) | owner |
+| `join #name` / `leave #name` | add/remove a hashtag channel | owner |
+| `describe <channel> <text>` | set a channel's description (`-` clears it) | owner |
+| `allow` / `deny` / `block <name>`, `perms <name> [cmd,cmd \| default]`, `users` | who may use what | owner |
+| `reboot` | reboot the Pi after 10 s | owner |
 
-Old logs are gzipped and dated, e.g. `messages.log-20270101.gz`
-(read with `zcat`). `copytruncate` is used because systemd keeps
-`listener.log` open, so the listener never needs restarting for rotation.
+In a channel, anyone can post **`!info`** (the channel's description and
+whether it's logged) or **`!help`**; the bot answers in the channel, at
+most once per channel per 5 minutes.
 
-### Message log
+**Delivery tracking:** every DM the bot sends is watched for its ACK. No
+ACK in 30 s → resend on the same route; 30 s more → reset the path and
+resend flood-routed; 30 s more → give up (`noack` in the log). Resent
+DMs from others (same sender, timestamp, text within 15 min) are answered
+only once.
 
-Every message in and out (commands, replies, reports, reboot notices,
-ignored senders, flood adverts) is appended to `~/RoboCore/logs/messages.log`,
-one tab-separated line each:
+**Settings** live in the database's `config` table, INI-style
+(`[topic] field = value`), and are re-read every minute — no restart
+needed. Defaults: [db/seed_config.sql](db/seed_config.sql).
 
+## Logs and databases
+
+| Where | What |
+|---|---|
+| `data/robocore-log.db` | **every event**: DMs in/out, ACKs, retries, adverts, channel messages (text kept forever for channels with `logged = yes`, the default), role and settings changes. Full-text searchable |
+| `data/robocore.db` | settings, radios, channels, users and roles, contacts heard; tables for queues/rooms/bans (spec) |
+| `logs/listener.log` | the runtime log (startup, every message, errors) |
+| `logs/messages.log` | the older tab-separated message log, still written while `[logging] tsv = yes` |
+
+Logs are rotated by [logrotate/robocore](logrotate/robocore)
+(`listener.log` weekly ×8, `messages.log` monthly ×24, gzipped).
+The databases aren't rotated (kept forever by design).
+
+## Scripts (on the Pi, in `~/RoboCore`)
+
+Viewers — read-only, no SQL, safe while the bot runs:
+
+| Script | Does |
+|---|---|
+| `./show_config.py [TOPIC…] [--changed] [--no-notes]` | all settings with explanations and who changed them, then the channel table |
+| `./set_config.py TOPIC FIELD VALUE` (`--unset`, `--new`) | change one setting (logged; the bot picks it up within a minute) |
+| `./show_history.py [N] [-d DAYS] [-c CH] [-p NAME] [-k KINDS] [-m] [-s WORDS] [-i]` | message history: last N, last days, one channel or person, kinds, messages only, full-text search, technical notes |
+| `./watch_channel.py [CH] [-n 10] [--every 10] [--everything]` | follow a channel live (new messages every 10 s); Ctrl-C to stop |
+
+Tools (stop the listener first for anything that opens the radio, except
+`add_channel.py`, which does it itself):
+
+| Script | Does |
+|---|---|
+| `add_channel.py list \| create NAME \| add NAME \| remove NAME` | manage the radio's channels; `create` makes a private channel with a random key and saves `secrets/NAME.txt` + a QR `secrets/NAME.png` (owner-only, gitignored) |
+| `db_init.py [--check]` | create/upgrade/check the databases (runs automatically at listener start) |
+| `radio_info.py` | print the radio's settings, battery and contacts |
+| `sync_radio_time.py` | set the radio's clock from the Pi once NTP has synced (the listener does this too) |
+| `grant_telemetry.py NAME [--revoke]` | let a contact request telemetry from RoboCore-One |
+| `import_msglog.py [--write]` | one-time import of the old `messages.log` into the log DB (done) |
+
+Copy the private-channel secrets to the PC (PowerShell):
+
+```powershell
+scp -r radiomanalpha@RoboCore-One.local:RoboCore/secrets $HOME\RoboCore-secrets
 ```
-time  IN/OUT  kind  peer  key-prefix  text  info
+
+## Service control
+
+```bash
+systemctl status robocore-listener
+sudo systemctl restart robocore-listener   # after git pull — sends a flood advert + report
+sudo systemctl stop robocore-listener      # before radio_info.py etc.
+sudo systemctl start robocore-listener
+tail -f ~/RoboCore/logs/listener.log
 ```
 
-`kind` is `cmd`, `reply`, `report`, `reboot-notice`, `advert`, `ignored`,
-`chan` (a message heard on one of the radio's channels; `peer` is the channel
-name and the text starts with the sender's name; channel messages never run
-commands) or
-`dup` (a resend of a message already answered: same sender, sender timestamp
-and text; the sender's app resends when it misses the ACK, and the listener
-doesn't run it again).
-`IN advert` lines are adverts the radio heard, with the location if any.
-For incoming messages `info` has SNR, path length and the sender's own
-timestamp; for outgoing DMs it says `sent direct|flood ack=<code>` or
-`FAILED …`. "sent" only means the radio accepted it; a second line follows
-for every DM:
+Only one program can use the radio's serial port at a time.
 
-- `IN ack` — the recipient's radio acknowledged it; `info` has the
-  round-trip time, e.g. `delivered report rtt=2182ms (direct)`.
-- `OUT retry` — resent because no ACK came back (same timestamp, higher
-  attempt number, as the MeshCore app does):
-  - at 30 s: attempt 2 on the same (usually direct) route;
-  - at 60 s: attempt 3 **flood-routed** — the stored path to the contact is
-    reset first (`path reset; sent flood …`), so the radio floods it and
-    learns a fresh path from the ACK.
+## Reticulum
 
-  An ACK to any attempt gives `IN ack … after retry N`.
-- `OUT noack` — still no ACK at 90 s. No further resends.
-
-Channel messages and adverts are never acknowledged (they have no single
-recipient), so they get no ack line. View it with
-`column -t -s $'\t' ~/RoboCore/logs/messages.log | less -S`.
+`rnsd` runs as a service (shared instance, transport **off**) with a
+config based on the PC's plus tested public nodes in and outside the US;
+`~/RoboCore/.venv/bin/rnstatus` shows them. The MeshCore⇄Reticulum relay
+is designed ([docs/reticulum-relay.md](docs/reticulum-relay.md),
+[docs/robocore-spec.md](docs/robocore-spec.md)) but not built.
 
 ## Handy Pi commands
 

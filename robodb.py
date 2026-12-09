@@ -43,7 +43,7 @@ def split_sender(text: str) -> tuple[str | None, str]:
 
 class RoboDB:
     def __init__(self, data_dir: Path | None = None, log=print):
-        self.data = Path(data_dir or HERE / "data")
+        self.data = Path(data_dir or os.environ.get("ROBOCORE_DATA") or HERE / "data")
         self._log = log
         self.state: sqlite3.Connection | None = None
         self.logdb: sqlite3.Connection | None = None
@@ -138,6 +138,8 @@ class RoboDB:
             return False
         try:
             old = self.get(topic, field)
+            if old is None:
+                return True  # nothing to remove
             self.state.execute("DELETE FROM config WHERE topic = ? AND field = ?",
                                (topic, field))
         except Exception as exc:

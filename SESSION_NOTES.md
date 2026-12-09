@@ -1,7 +1,9 @@
 # RoboCore — Session Notes (evening of 2026-12-08 → afternoon of 2026-12-09)
 
 What was built, what works, what's in place on the Pi, and what we learned
-along the way. See [README.md](README.md) for day-to-day usage.
+along the way — the full history. **For the current state in one page, see
+[HANDOFF.md](HANDOFF.md).** [README.md](README.md) is day-to-day usage;
+[docs/user-guide.md](docs/user-guide.md) is for people using the bot.
 
 ## Tonight in one paragraph
 
@@ -49,6 +51,13 @@ its settings from the `config` table (re-read every minute) and logs every
 event to the log DB, channels following their `logged` setting (new
 channels logged by default); the old `messages.log` history (141 lines)
 was imported.
+In the last stretch the bot gained `info` / `info #ch` (for anyone) and
+`!info` / `!help` in channels, `describe` for channel descriptions,
+roles (`allow`, `deny`, `block`, `perms` per-person command lists,
+`users`), viewers so the owner never needs SQL (`show_config.py`,
+`set_config.py`, `show_history.py`, `watch_channel.py`), and a private,
+logged channel **Geeks**. The user guide and [HANDOFF.md](HANDOFF.md)
+were written for the next session.
 
 ## Current status at a glance
 
@@ -61,7 +70,9 @@ was imported.
 | Mesh link | Two-way DMs with **RadioManAlpha** confirmed; direct, zero-hop route. Replies are acked in ~0.8 s, reports ~2.1 s |
 | Listener | `listener.py` running as systemd service `robocore-listener` (starts at boot, auto-restarts 10 s after a crash) |
 | Crash restart | Tested ✅: `kill -9` at 23:52:02 → systemd restarted it, back listening 23:52:13 (`NRestarts=1`) |
-| Commands over mesh | `ping`, `temp`, `status`, `where`, `advert`, `reboot`, `help` — all tested from RadioManAlpha ✅; `channels`, `join #name`, `leave #name` added 2026-12-09; `join #test` tested, #test messages logged ✅ |
+| Commands over mesh | `ping`, `temp`, `status`, `where`, `advert`, `reboot`, `help` — all tested from RadioManAlpha ✅; `channels`, `join #name`, `leave #name` added 2026-12-09; `join #test` tested ✅; `info`, `info #ch`, `!info` ✅ and `describe` ✅ on air; `!help`, roles (`allow`/`deny`/`block`/`perms`/`users`) fake-radio tested only |
+| Roles | owner = `[bot] allowed_senders`; users (`allow`) get `[bot] user_commands` or their own `perms` list; guests `info, help`; blocked ignored. Nobody but the owner allowed yet |
+| Private channel Geeks | Created 13:50 (slot 2), logged, "Conversations for geeks"; key + QR in `secrets/`; not yet added to the owner's phone |
 | RadioManAlpha location | Known from its advert ✅ and from live telemetry ✅ (≈0.5 km from RoboCore-One, altitude ≈260 m; telemetry permission for RoboCore-One granted in the app on RadioManAlpha) |
 | RoboCore-One telemetry | Radio telemetry modes base/loc/env = 1 (per-contact); RadioManAlpha flags `0x0e` (base + location + environment) — set by `grant_telemetry.py`, read back ✅. Tested from the app ✅: battery and temperature, **no location** (the radio has no GPS; telemetry location comes only from a GPS sensor, not the advert position). Answered by the radio firmware, so it doesn't appear in the Pi's logs |
 | Remote reboot | `reboot` over the mesh tested ✅ (23:36:56 request → back up and reporting 23:38:08) |
@@ -71,7 +82,7 @@ was imported.
 | DM delivery | Every outgoing DM tracked: `IN ack` with round-trip time ✅ (report 11:08 acked in 2.2 s; replies ~0.8 s). No ACK → `OUT retry` at 30 s (direct), at 60 s path reset + **flood** resend, `OUT noack` at 90 s; an ACK to any attempt = `IN ack … after retry N`. All paths tested with a fake radio ✅. On air: the 11:15 report needed the 30 s direct retry and was acked 0.8 s later ✅; flood step and `noack` not needed yet |
 | Duplicate DMs | Resent copies (same sender timestamp + text) ignored and logged as `IN dup` ✅; `advert` confirmed fixed by the owner at 10:14 |
 | Channels | Channel messages logged as `IN chan` ✅ (Public test 10:20). Radio has 8 slots: `0=Public`, `1=#test` (joined over the mesh, message logged 10:26 ✅) |
-| Private channels | `add_channel.py create/add/remove/list` on the Pi; QR + files tested with a dummy secret ✅; no real private channel created yet |
+| Private channels | `add_channel.py create/add/remove/list` on the Pi; first real one, **Geeks**, created 13:50 ✅ (QR scan in the app not yet tested) |
 | Reticulum | `rnsd` 1.6.2 running as enabled systemd service ✅; transport **off**; 9 TCP interfaces up (see Reticulum section); survives reboot not yet tested |
 | MeshCore⇄Reticulum relay | Designed only — [docs/reticulum-relay.md](docs/reticulum-relay.md); waiting on the owner's answers |
 | Group messaging / rooms | Room server firmware researched ([docs/room-server-research.md](docs/room-server-research.md)): per-member ACKed, in-order push, 32 members / 32 posts in RAM, no delivery report to the author. Direction chosen for the spec: build room features into the bot |
@@ -123,6 +134,7 @@ was imported.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| ~14:05 | Documentation pass: [HANDOFF.md](HANDOFF.md) (one-page state for a new session), README rewritten, CLAUDE.md/AGENTS.md updated, user guide §4 **Permissions** with examples and a "safe to hand out" table, Geeks capacity note (no member limit: a private channel is a shared key). `set_config.py` added so settings change without SQL; fixed: tools now honour `ROBOCORE_DATA`, and `deny` no longer logs removing a list that didn't exist |
 | 13:56 | Roles: `allow`/`deny`/`block`/`perms`/`users`. Owner = allowed_senders; users get `[bot] user_commands` or their own list (`[user:<key>] commands`); guests `info, help`; blocked ignored. Fixed: people who DM'd were stored as `user`, now `guest`. Fake-radio tested (22 cases), deployed; `public_commands` set to `info, help` on the Pi |
 | 13:51 | Private channel **Geeks** created (`add_channel.py create`, slot 2; secret + QR in `secrets/`, never shown); description "Conversations for geeks", `logged = yes` set explicitly. [docs/user-guide.md](docs/user-guide.md) written: adding Geeks to the app, sharing private channels, a new person from scratch |
 | 13:49 | `describe #test …` tested on air ✅ |
@@ -180,6 +192,8 @@ telemetry/location permission for the RoboCore-One contact.
 | `db_init.py` | Create/upgrade the state and log databases in `data/` (schema files in `db/`), seed config; `--check` reports versions, tables, rows, integrity. Safe to re-run; doesn't touch the radio |
 | `robodb.py` | Database access for the listener: settings (`get`, channel lookups with `channel:*` fallback), log events, radios/channels/users/contacts, RAM ring for unlogged channels. Never lets a DB problem stop the listener |
 | `show_config.py`, `show_history.py`, `watch_channel.py`, `dbview.py` | Read-only viewers: settings + channel table; history with filters and search; live channel watch (every 10 s). `dbview.py` holds the shared formatting |
+| `set_config.py` | Change one setting without SQL (`TOPIC FIELD VALUE`, `--unset`, `--new` for new per-channel/user settings); logged |
+| `HANDOFF.md` | One-page current state for starting a new session |
 | `import_msglog.py` | One-time import of `logs/messages.log*` into the log DB (dry run without `--write`; never doubles rows) |
 | `db/state_schema.sql`, `db/log_schema.sql`, `db/seed_config.sql` | Schema v1 of both databases and the default settings |
 | `docs/user-guide.md` | For people: adding a private channel (Geeks) to the app, sharing it, a new user from scratch, commands, what's logged, troubleshooting |
@@ -425,8 +439,8 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 - **No extra advert on a plain restart:** remember the last advert time on
   disk so restarting the service for a code update doesn't flood the mesh.
 - **GPS for RoboCore-One** (hardware) if its telemetry should include location.
-- **Other contacts:** only RadioManAlpha can send commands
-  (`ALLOWED_SENDERS`) or get telemetry (`grant_telemetry.py`).
+- **Other contacts:** only RadioManAlpha has telemetry permission
+  (`grant_telemetry.py`); command access for others is now `allow`/`perms`.
 - **This PC's clock** isn't syncing (Windows Time "free-running").
 - **Reticulum after a reboot:** `rnsd` is enabled but hasn't been through a
   real reboot yet (owner chose not to reboot on 12-09).
@@ -532,12 +546,13 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `141dd37` | Notes: schema v2 |
 | `6313433` | `info` by DM (also for anyone), `!info` / `!help` in channels |
 | `5e5fd71` | Docs: info commands |
-| (earlier) | Notes: info tested on air |
+| `a19e625` | Notes: info tested on air |
 | `dd2a990` | Viewers: `show_config.py`, `show_history.py`, `watch_channel.py` |
-| (next) | History ordered by time |
+| `7a5252e` | History ordered by time |
 | `53d6c76` | Docs: viewers |
 | `7535a95` | `describe #channel <text>` |
 | `84cc7ec` | Docs: describe command |
 | `4c3bb02` | User guide; Geeks channel |
 | `279f466` | Roles: allow / deny / block / perms / users |
-| (this commit) | Docs: roles |
+| `51227c7` | Docs: roles |
+| (this commit) | HANDOFF.md, README rewrite, permissions guide, `set_config.py` |

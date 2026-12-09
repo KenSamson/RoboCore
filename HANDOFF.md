@@ -1,0 +1,181 @@
+# RoboCore — handoff (state as of 2026-12-09, ~14:05 CST)
+
+Start here when picking the project up in a new session. It says what
+exists, where it runs, how to work on it safely, what's verified, and
+what's next. Details live in the linked docs; this page is the map.
+
+**New AI session?** Read this, then [CLAUDE.md](CLAUDE.md) (access and rules).
+[SESSION_NOTES.md](SESSION_NOTES.md) is the full history (timeline,
+learnings, commit list) — look things up there, no need to read it all.
+
+---
+
+## 1. What RoboCore is
+
+A **Raspberry Pi Zero 2 W** (`RoboCore-One`) with a **MeshCore companion
+LoRa radio** on USB. A Python service, `listener.py`, owns the radio and
+acts as a bot on the mesh:
+
+- answers **DM commands** (with roles: owner / allowed users / guests / blocked),
+- **logs** every DM, ACK, retry, advert and channel message to **SQLite**,
+  kept forever (per-channel `logged` switch),
+- answers **`!info` / `!help`** posted in its channels,
+- keeps the radio's clock right, adverts every 12 h with a status report
+  to the owner, tracks delivery of every DM it sends (retry at 30 s,
+  flood at 60 s, give up at 90 s).
+
+The owner's own node is **RadioManAlpha** (key prefix `0ef56ae89e98`).
+
+The long-term plan ([docs/robocore-spec.md](docs/robocore-spec.md)):
+store-and-forward DM relay, bot-hosted rooms with per-member ACKed
+delivery and playback, and bot-to-bot federation over **Reticulum** —
+extending MeshCore *through the bot*, never by bridging packets.
+
+## 2. Where things are
+
+| | |
+|---|---|
+| GitHub | https://github.com/KenSamson/RoboCore — **public**, branch `main` |
+| Dev PC | Windows 11, repo at `C:\Users\ka0pi\Documents\Dev\RoboCore-1` |
+| Pi | `ssh radiomanalpha@RoboCore-One.local` (key auth from the PC); checkout `~/RoboCore`, venv `~/RoboCore/.venv` |
+| Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
+| Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off) — both enabled at boot |
+| Databases | `~/RoboCore/data/robocore.db` (state + settings, schema v2), `~/RoboCore/data/robocore-log.db` (event log, schema v1, FTS5) — mode 600, gitignored |
+| Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`) |
+| Secrets | `~/RoboCore/secrets/` (700/600, gitignored): `Geeks.txt` + `Geeks.png` (private channel key + QR). Never print, commit or send them |
+
+Channels on the radio (8 slots): `0 Public`, `1 #test` ("A really cool
+test channel"), `2 Geeks` (private, "Conversations for geeks"). All logged.
+
+## 3. How to work on it
+
+**Change → deploy loop** (from the PC):
+
+```powershell
+python -m py_compile listener.py           # 1. edit + compile on the PC
+git add … ; git commit ; git push          # 2. Pi pulls from GitHub (end commits with the Co-Authored-By line)
+ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'cd ~/RoboCore && git pull -q && sudo -n systemctl restart robocore-listener'
+ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active robocore-listener; tail ~/RoboCore/logs/listener.log'
+```
+
+Then ask the owner to send the test message from RadioManAlpha, and read
+the result with `./show_history.py` on the Pi.
+
+**Test without airtime first.** Every feature so far was tested against a
+fake radio on the PC: monkeypatch `listener.MeshCore.create_serial` to
+return a fake object (subscribe / commands / contacts), point
+`ROBOCORE_DATA` at a scratch folder, drive `run_once()` by calling the
+subscribed handlers. Examples are in the session transcript; the pattern
+is small enough to rewrite.
+
+**Rules that bit us** (full list in CLAUDE.md):
+- Each listener **restart sends a flood advert + report** — batch changes.
+- **One program per serial port**: stop the listener before any other radio
+  script (`add_channel.py` does it itself).
+- Don't `pkill -f listener.py` over SSH (kills the SSH command). Use systemctl.
+- **Public repo**: no secrets, Wi-Fi, coordinates. Channel secrets never on
+  a command line, in output you'll paste, or in git — filter
+  `add_channel.py` output (it prints a QR of the secret).
+- sudo with a password needs the owner. Passwordless only: start/stop/restart
+  of `robocore-listener` and `rnsd`, and `/usr/sbin/reboot`.
+- Anything on RadioManAlpha (sending messages, app settings) — ask the owner.
+- Use meshcore_py **2.3.24** on the Pi as the API reference (read its source
+  in the venv), and MeshCore's `examples/companion_radio/MyMesh.cpp` for
+  firmware behaviour.
+- Message limits are bytes: DM replies ≤150, channel posts ≤130 (the
+  radio prepends "RoboCore-One: "). Use ASCII `...`, not `…`.
+
+## 4. Code map
+
+| File | Role |
+|---|---|
+| `listener.py` | the bot: connect/reconnect, commands, roles, ACK tracking + retries, channel logging, `!info`, adverts/reports, settings reload every minute |
+| `robodb.py` | all database access for the bot: `get/set/unset` settings, `chan()` lookup with `channel:*` fallback, `event()` log writes, radios/channels/users/contacts, roles, RAM ring for unlogged channels. Never raises — DB trouble is logged and the bot keeps going |
+| `db_init.py` + `db/*.sql` | create/upgrade both DBs (`PRAGMA user_version` migrations: state v1 `state_schema.sql`, v2 `state_v2.sql`; log v1 `log_schema.sql`), seed settings (`seed_config.sql`, INSERT OR IGNORE). Runs automatically when the listener starts |
+| `show_config.py`, `set_config.py` | view / change settings without SQL |
+| `show_history.py`, `watch_channel.py` | view the log / follow a channel live (read-only); `dbview.py` = shared formatting |
+| `add_channel.py` | list/create/add/remove radio channels; private-channel secrets + QR into `secrets/` |
+| `import_msglog.py` | one-time TSV → log DB import (done: 141 rows) |
+| `radio_info.py`, `sync_radio_time.py`, `grant_telemetry.py` | radio utilities (stop the listener first) |
+| `systemd/`, `logrotate/` | service units, installers, log rotation |
+| `docs/user-guide.md` | for people: private channels, new users, **permissions with examples**, commands, logging |
+| `docs/robocore-spec.md` | the design (config, channels, playback, users, rooms, relay, federation, DBs, phases, open questions) |
+| `docs/room-server-research.md`, `docs/reticulum-relay.md` | research behind the spec |
+
+## 5. Settings (config table)
+
+INI-style: `[topic] field = value`. See all with `./show_config.py`,
+change with `./set_config.py TOPIC FIELD VALUE` (or over the mesh for
+descriptions/roles). The bot re-reads within a minute.
+
+| Topic | Holds |
+|---|---|
+| `bot` | `allowed_senders` (owners), `report_to`, `public_commands` (`info, help`), `user_commands` (`ping, temp, status, where, channels, info, help`), `public_cooldown_s`, `welcome_on_allow`, `tag` |
+| `radio`, `adverts`, `messages`, `reboot`, `delivery` | port/baud, advert interval/gaps, reply sizes + duplicate window, reboot delay, ACK retry timings |
+| `logging` | `tsv`, `dms`, `unlogged` (meta/skip) |
+| `channel:*` / `channel:<name>` | `description`, `logged` (default yes), `keep` (500), `playback`, `join`, `commands`, `info_cooldown_s` |
+| `user:<key prefix>` | `commands` — that person's own list (set by `perms`) |
+| `playback`, `users`, `user-fields`, `room:*` | for features designed but not built yet |
+
+## 6. Commands (DM to RoboCore-One)
+
+| Who | Commands |
+|---|---|
+| guests (anyone) | `info`, `info <channel>`, `help` |
+| allowed users | + `ping`, `temp`, `status`, `where`, `channels` (or their own `perms` list) |
+| owner | + `advert`, `reboot`, `join #x`, `leave #x`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users` |
+| anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
+
+How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-permissions-owner).
+
+## 7. Verified vs not
+
+**Verified on air (from RadioManAlpha):** all original commands incl.
+remote reboot; crash restart; boot sequence; DM ACKs (replies ~0.7 s,
+reports ~2 s) and a real direct retry; channel logging (Public, #test);
+`join #test`; `info`, `info #test`, `!info` in #test; `describe #test`;
+DB logging + settings from config since 13:28; rnsd with 10 interfaces up.
+
+**Tested only with the fake radio:** roles (`allow`/`deny`/`block`/`perms`/
+`users`, 22 cases), unlogged channels (RAM ring, text kept off disk),
+`!help`, guest cooldown, reply splitting, `set_config.py`.
+
+**Never tested:** flood retry + `noack` on air (switch RadioManAlpha off to
+see it); `leave #name` over the mesh; Geeks in the phone app (QR scan) and
+the bot's `!info` answer there; roles with a real second person; rnsd
+across a reboot; radio clock after full power loss.
+
+## 8. What's next
+
+1. **Owner tasks:** add Geeks to the phone (user guide §1) and post `!info`
+   there; get a second person on (§3) and try `allow` / `perms`.
+2. **Round-robin delivery engine** (spec §6, phase 0b remainder): move ACK/
+   retry state into the `deliveries` table, one in-flight message per
+   recipient, rotate recipients every tick, survive restarts.
+3. **Playback**: `last <ch> N`, `days <ch> N`, `stop` (spec §13) on top of
+   the engine — logged channels from the log DB, unlogged from the RAM ring.
+4. **Profile commands** (`me`, `set`, `clear`, `whois`; spec §14) and
+   **channel membership** (`join Geeks <password>`, `verify`, bans; schema v2
+   is ready).
+5. **Rooms** (spec §7, §15), then **DM relay** `@name` (§8), then
+   **Reticulum/LXMF** people and bot-to-bot federation (§10).
+
+Open decisions for the owner: the 9 questions at the end of the spec
+(sign-up policy, receipts, TTLs, metadata for unlogged channels,
+`forget me` vs the log, bot tag, message syntax, long Reticulum messages,
+keeping the TSV log).
+
+## 9. Daily commands (on the Pi, `cd ~/RoboCore`)
+
+```bash
+systemctl status robocore-listener            # running?
+tail -f logs/listener.log                     # live runtime log
+./show_history.py 50 -m                       # recent messages
+./show_history.py -k noack,retry,ignored -d 1 # delivery problems / refused senders today
+./watch_channel.py geeks                      # follow a channel live
+./show_config.py                              # all settings + channel table
+./set_config.py channel:#test logged no --new # change a setting
+.venv/bin/python db_init.py --check           # DB health
+.venv/bin/rnstatus                            # Reticulum interfaces
+sudo systemctl restart robocore-listener      # after git pull (sends an advert!)
+```

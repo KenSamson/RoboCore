@@ -115,9 +115,8 @@ def main() -> int:
         print("No matching settings.")
     else:
         show_settings(rows, notes=not args.no_notes)
-        print(C.dim(f"{len(rows)} settings. Change one with SQL for now, e.g. "
-                    f"UPDATE config SET value='no', updated_by='owner', updated_at=unixepoch() "
-                    f"WHERE topic='channel:#test' AND field='logged';"))
+        print(C.dim(f"{len(rows)} settings. Change one with: "
+                    f"./set_config.py TOPIC FIELD VALUE   (e.g. ./set_config.py channel:#test logged no)"))
         print()
     if not args.topics or any("chan" in t.lower() for t in args.topics):
         show_channels(con)
