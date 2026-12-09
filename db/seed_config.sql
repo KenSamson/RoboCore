@@ -69,6 +69,7 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('channel:*', 'keep',            '500',  'messages held for playback (unlogged: RAM ring of this size)', 'seed'),
 ('channel:*', 'logged',          'yes',  'yes = text kept forever in the log DB; no = see [logging] unlogged', 'seed'),
 ('channel:*', 'playback',        'auto', 'auto = anyone for public/hashtag, members for private; anyone; members; no', 'seed'),
+('channel:*', 'join',            'auto', 'who may become a member: auto = open for public/hashtag, password if one is set, else owner adds; open; password; owner', 'seed'),
 ('channel:*', 'commands',        'yes',  'answer !info and !help posted in the channel (yes/no)', 'seed'),
 ('channel:*', 'info_cooldown_s', '300',  'at most one in-channel reply per this many seconds', 'seed'),
 

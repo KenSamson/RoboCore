@@ -321,14 +321,35 @@ Settings per channel (topic `channel:<name>`, defaults in `channel:*`):
   only the sender's *name*, not their key, so anything that sends to a
   person (playback) must come by DM, where the sender is known by key.
 
-**Private-channel membership** (needed before replaying a private channel
-to someone by DM — a DM proves who you are, not that you know the
-channel's secret):
+**Membership** is the bot's own idea, separate from the channel key.
+The key already decides who can read and post on air; nothing the bot
+does changes that. Membership decides what the **bot** will do for
+someone: replaying a private channel, relays, later linked channels. A
+DM proves who someone is, not that they have the channel's key, so the
+bot needs one of these (config `[channel:*] join`, default `auto`):
+- **Password** (optional, schema v2): the owner sets a simple password
+  on a channel (`chanpw #fam <pw>`; stored salted+hashed in
+  `channels.pw_hash`). Anyone who DMs `join #fam <pw>` becomes a member
+  (`via = password`). Not strong security, but better than wide open. No
+  password set → this way is closed.
 - Owner adds them (`member add #fam bob`), or
 - **Verify**: DM `verify #fam` → the bot DMs a one-time code → post
   `!verify 4821` in `#fam` within 10 min → the bot sees it on the channel
   (proof of the secret) and records the member (`channel_members`,
   `via = verified`).
+- `join` policy: `auto` = open for public/hashtag channels (their key is
+  derived from the name anyway), password if one is set, otherwise owner
+  or verify; or force `open` / `password` / `owner`.
+
+**Bans** (table `bans`, schema v2): the owner can bar someone from one
+channel, one room, or everything on the bot (`ban bob #fam spam`,
+`ban bob lobby 7d`, `ban bob all`, `unban bob #fam`, `bans`). A ban
+removes the membership and refuses `join`, playback and relays; it has
+a reason, who banned, an optional expiry, and is kept after it's lifted
+(`lifted_at`), so there's a history. A ban **can't** stop someone who
+has a channel's key from reading it on air; only a new key does that
+(`add_channel.py create` + share with everyone else). `role = blocked`
+on the user is stronger: the bot ignores them completely.
 
 ## 13. Playback: `last` and `days`
 
@@ -408,7 +429,7 @@ Commands (DM):
 | `share on` / `share off` | list me to peer bots |
 | `whois bob` | Bob's visible info |
 | `forget me` | delete my info, memberships and directory entry |
-| owner: `user bob`, `role bob admin`, `setinfo bob call …`, `block bob` | admin |
+| owner: `user bob`, `role bob admin`, `setinfo bob call …`, `block bob`, `ban`/`unban`/`bans`, `chanpw #ch <pw>` | admin |
 
 `forget me` can't reach into the log DB (kept forever); the reply says so.
 Whether to also blank the name in old log rows is an open question.
@@ -466,8 +487,9 @@ seconds; keys are hex.
 | `users` | everyone (§14): kind, key/hash, name, alias, role, share, receipts, parked, first/last heard |
 | `user_info` | optional profile fields with visibility |
 | `contacts_seen` | what each radio heard: key, name, type, last advert, path len, on-radio |
-| `channels` | channels per radio: name, kind, slot, secret fingerprint (not the secret) |
-| `channel_members` | verified/owner-added members (for private-channel playback) |
+| `channels` | channels per radio: name, kind, slot, secret fingerprint (not the secret); v2: optional join password (salted hash) |
+| `channel_members` | members, `via` owner / password / verified / seen (for playback, relays) |
+| `bans` (v2) | who is barred from a channel, a room or everything: reason, by whom, expiry, lifted |
 | `verify_codes` | one-time membership codes |
 | `rooms` | bot-hosted rooms: home bot, password hash, flags, `next_seq` |
 | `room_members` | role and per-member cursor `last_delivered_seq` |
@@ -477,7 +499,11 @@ seconds; keys are hex.
 | `chan_links` | private channel links to peer bots |
 | `seen_ids` | de-duplication ids |
 
-Views: `v_config_ini`, `v_channel_info`, `v_room_info`, `v_queue`.
+Views: `v_config_ini`, `v_channel_info` (v2: join policy, has password,
+members, bans), `v_room_info`, `v_queue`, `v_bans` (active bans).
+
+**Schema v2** (`db/state_v2.sql`, 2026-12-09): channel password columns,
+`bans`, `via = password` for members. `db_init.py` upgrades in place.
 
 **Indexes on nearly every column used to find, filter or sort** (66 in
 total): every foreign key, every state/role/kind flag, every timestamp,
