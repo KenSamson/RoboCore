@@ -87,7 +87,8 @@ def msglog(direction: str, kind: str, peer: str, key: str,
 
     Columns: time, IN/OUT, kind, peer name, peer key prefix, text, info
     kind: cmd | reply | report | reboot-notice | advert | ignored | dup |
-          chan | ack (IN: a DM was delivered) | noack (OUT: no ACK in time)
+          chan | ack (IN: a DM was delivered) | retry (OUT: resent once,
+          no ACK after 30 s) | noack (OUT: still no ACK after the retry)
     """
     clean = lambda s: str(s).replace("\t", " ").replace("\n", " ")
     line = "\t".join(clean(x) for x in (
@@ -329,57 +330,124 @@ def telemetry_text(lpp) -> str:
     return " | ".join([f"Telemetry: {head}"] + parts)
 
 
-# --- ACK tracking --------------------------------------------------------
+# --- ACK tracking + one retry ---------------------------------------------
 # A DM is acknowledged by the recipient's radio. send_msg returns MSG_SENT
-# with the 4-byte code the ACK will carry and a suggested timeout; the ACK
-# event carries the code and the round-trip time. Each DM gets a second
-# line in messages.log: `IN ack` (delivered) or `OUT noack` (timed out).
-ACK_MIN_WAIT_S = 20      # never give up sooner than this
-ACK_WAIT_FACTOR = 2.0    # x the radio's suggested timeout
-_pending_acks: dict[str, dict] = {}   # ack code -> what was sent
+# with the 4-byte code the ACK will carry; the ACK event carries the code and
+# the round-trip time. If no ACK arrives within ACK_RETRY_AFTER_S (time for
+# repeaters), the DM is sent once more with the same timestamp and
+# attempt=1 (as the MeshCore app does, so the receiver can tell it's a
+# retry). An ACK for either attempt counts. messages.log gets:
+#   OUT <kind> ... sent direct ack=XXXX
+#   OUT retry  ... sent direct ack=YYYY        (only if no ACK after 30 s)
+#   IN  ack    ... delivered ... | OUT noack ... (after the retry's wait)
+ACK_RETRY_AFTER_S = 30   # wait this long after sending before the one retry
+ACK_FINAL_WAIT_S = 30    # then wait this long for an ACK to the retry
+_pending_acks: dict[str, dict] = {}   # ack code -> tracked message (shared)
 _early_acks: dict[str, tuple[float, object]] = {}  # code -> (time, trip ms)
 
 
-def sent_info(r, name: str, prefix: str, text: str, kind: str) -> str:
+async def send_text(mc: MeshCore, dst, text: str):
+    """send_msg with an explicit timestamp (kept for a retry)."""
+    ts = int(time.time())
+    return await mc.commands.send_msg(dst, text, timestamp=ts), ts
+
+
+def _ack_code(r) -> tuple[str | None, str]:
+    p = r.payload or {}
+    raw = p.get("expected_ack")
+    return (raw.hex() if raw else None,
+            "flood" if p.get("type") == 1 else "direct")
+
+
+def sent_info(mc: MeshCore, dst, ts: int, r, name: str, prefix: str,
+              text: str, kind: str) -> str:
     """messages.log `info` for a send result; starts ACK tracking."""
     if r.type == EventType.ERROR:
         return f"FAILED {r.payload}"
-    p = r.payload or {}
-    raw = p.get("expected_ack")
-    route = "flood" if p.get("type") == 1 else "direct"
-    if not raw:
+    code, route = _ack_code(r)
+    if not code:
         return f"sent {route}"
-    code = raw.hex()
-    wait = max(ACK_MIN_WAIT_S,
-               (p.get("suggested_timeout") or 0) / 1000 * ACK_WAIT_FACTOR)
-    item = {"name": name, "prefix": prefix, "text": text, "kind": kind,
-            "route": route, "sent": time.monotonic(), "wait": wait}
-    if code in _early_acks:  # the ACK beat MSG_SENT here
-        _, trip = _early_acks.pop(code)
-        ack_delivered(item, trip)
-    else:
-        _pending_acks[code] = item
-        asyncio.get_running_loop().call_later(wait, ack_timeout, code)
+    item = {"mc": mc, "dst": dst, "ts": ts, "name": name, "prefix": prefix,
+            "text": text, "kind": kind, "route": route, "codes": [code],
+            "sent": time.monotonic(), "attempt": 0, "done": False}
+    _watch(item, code, ACK_RETRY_AFTER_S)
     return f"sent {route} ack={code}"
 
 
+def _watch(item: dict, code: str, wait: float) -> None:
+    if code in _early_acks:  # the ACK beat MSG_SENT here
+        _, trip = _early_acks.pop(code)
+        ack_delivered(item, trip)
+        return
+    _pending_acks[code] = item
+    asyncio.get_running_loop().call_later(wait, ack_timeout, item, code)
+
+
+def _finish(item: dict) -> None:
+    item["done"] = True
+    for c in item["codes"]:
+        _pending_acks.pop(c, None)
+
+
 def ack_delivered(item: dict, trip) -> None:
+    if item["done"]:
+        return
+    _finish(item)
     rtt = f"{trip}ms" if trip is not None else \
         f"~{(time.monotonic() - item['sent']) * 1000:.0f}ms"
-    log(f"   ack from {item['name']} for {item['kind']} ({rtt})")
+    after = " after retry" if item["attempt"] else ""
+    log(f"   ack from {item['name']} for {item['kind']}{after} ({rtt})")
     msglog("IN", "ack", item["name"], item["prefix"], item["text"][:60],
-           f"delivered {item['kind']} rtt={rtt} ({item['route']})")
+           f"delivered {item['kind']}{after} rtt={rtt} ({item['route']})")
 
 
-def ack_timeout(code: str) -> None:
-    item = _pending_acks.pop(code, None)
-    if item is None:
-        return  # already acked
+def ack_timeout(item: dict, code: str) -> None:
+    if item["done"] or code != item["codes"][-1]:
+        return  # acked, or an older attempt's timer
+    waited = time.monotonic() - item["sent"]
+    if item["attempt"] == 0:
+        asyncio.create_task(_retry(item))
+        return
+    _finish(item)
     log(f"   NO ack from {item['name']} for {item['kind']} "
-        f"after {item['wait']:.0f}s ({item['route']})")
+        f"after retry ({waited:.0f}s since first send)")
     msglog("OUT", "noack", item["name"], item["prefix"], item["text"][:60],
-           f"no ack for {item['kind']} after {item['wait']:.0f}s "
-           f"({item['route']}) ack={code}")
+           f"no ack for {item['kind']} after 1 retry, {waited:.0f}s "
+           f"({item['route']}) ack={','.join(item['codes'])}")
+
+
+async def _retry(item: dict) -> None:
+    if item["done"]:
+        return
+    item["attempt"] = 1
+    try:
+        r = await item["mc"].commands.send_msg(
+            item["dst"], item["text"], timestamp=item["ts"], attempt=1)
+    except Exception as exc:
+        r = None
+        err = str(exc)
+    if r is None or r.type == EventType.ERROR:
+        err = r.payload if r is not None else err
+        log(f"   retry to {item['name']} failed: {err}")
+        msglog("OUT", "retry", item["name"], item["prefix"],
+               item["text"][:60], f"FAILED {err}")
+        # still wait for a late ACK to the first attempt
+        asyncio.get_running_loop().call_later(
+            ACK_FINAL_WAIT_S, ack_timeout, item, item["codes"][-1])
+        return
+    code, route = _ack_code(r)
+    log(f"   no ack from {item['name']} after {ACK_RETRY_AFTER_S}s: "
+        f"resent {item['kind']} ({route})")
+    if not code:
+        msglog("OUT", "retry", item["name"], item["prefix"],
+               item["text"][:60], f"sent {route} (no ack code)")
+        return
+    item["codes"].append(code)
+    item["route"] = route
+    msglog("OUT", "retry", item["name"], item["prefix"], item["text"][:60],
+           f"sent {route} ack={code} (attempt 2, no ack after "
+           f"{ACK_RETRY_AFTER_S}s)")
+    _watch(item, code, ACK_FINAL_WAIT_S)
 
 
 def on_ack_event(event) -> None:
@@ -387,7 +455,7 @@ def on_ack_event(event) -> None:
     code = p.get("code") or (event.attributes or {}).get("code")
     if not code:
         return
-    item = _pending_acks.pop(code, None)
+    item = _pending_acks.get(code)
     if item is not None:
         ack_delivered(item, p.get("trip_time"))
         return
@@ -402,10 +470,10 @@ async def send_dm(mc: MeshCore, prefix: str, text: str, kind: str) -> bool:
     text = text[:MAX_REPLY]
     contact = mc.get_contact_by_key_prefix(prefix)
     name = contact["adv_name"] if contact else prefix
-    r = await mc.commands.send_msg(contact or prefix, text)
+    r, ts = await send_text(mc, contact or prefix, text)
     failed = r.type == EventType.ERROR
     log(f"-> {name}: {text!r}" + (f"  (send failed: {r.payload})" if failed else ""))
-    msglog("OUT", kind, name, prefix, text, sent_info(r, name, prefix, text, kind))
+    msglog("OUT", kind, name, prefix, text, sent_info(mc, contact or prefix, ts, r, name, prefix, text, kind))
     return not failed
 
 
@@ -573,13 +641,14 @@ async def send_reboot_notice(mc: MeshCore) -> None:
             f"CPU {cpu_temp_c():.1f}C")
     contact = mc.get_contact_by_key_prefix(REPORT_TO)
     name = contact["adv_name"] if contact else REPORT_TO
-    r = await mc.commands.send_msg(contact or REPORT_TO, text)
+    r, ts = await send_text(mc, contact or REPORT_TO, text)
     if r.type == EventType.ERROR:
         log(f"reboot notice to {name} failed: {r.payload}")
         msglog("OUT", "reboot-notice", name, REPORT_TO, text, f"FAILED {r.payload}")
         return  # try again on the next connect
     msglog("OUT", "reboot-notice", name, REPORT_TO, text,
-           sent_info(r, name, REPORT_TO, text, "reboot-notice"))
+           sent_info(mc, contact or REPORT_TO, ts, r, name, REPORT_TO, text,
+                     "reboot-notice"))
     os.makedirs(os.path.dirname(BOOT_ID_FILE), exist_ok=True)
     with open(BOOT_ID_FILE, "w") as f:
         f.write(current)
@@ -592,13 +661,14 @@ async def send_report(mc: MeshCore) -> None:
     text = f"Report: {await status_text(mc)}"[:MAX_REPLY]
     contact = mc.get_contact_by_key_prefix(REPORT_TO)
     name = contact["adv_name"] if contact else REPORT_TO
-    r = await mc.commands.send_msg(contact or REPORT_TO, text)
+    r, ts = await send_text(mc, contact or REPORT_TO, text)
     if r.type == EventType.ERROR:
         log(f"report to {name} failed: {r.payload}")
         msglog("OUT", "report", name, REPORT_TO, text, f"FAILED {r.payload}")
         return
     msglog("OUT", "report", name, REPORT_TO, text,
-           sent_info(r, name, REPORT_TO, text, "report"))
+           sent_info(mc, contact or REPORT_TO, ts, r, name, REPORT_TO, text,
+                     "report"))
     _msgs_since_report = 0
     log(f"-> {name}: {text!r}")
 
@@ -643,12 +713,13 @@ async def handle_message(mc: MeshCore, event) -> None:
         reply = f"error: {exc}"
     reply = reply[:MAX_REPLY]
 
-    r = await mc.commands.send_msg(contact or prefix, reply)
+    r, ts = await send_text(mc, contact or prefix, reply)
     failed = r.type == EventType.ERROR
     log(f"-> {name}: {reply!r}" +
         (f"  (send failed: {r.payload})" if failed else ""))
     msglog("OUT", "reply", name, prefix, reply,
-           sent_info(r, name, prefix, reply, "reply"))
+           sent_info(mc, contact or prefix, ts, r, name, prefix, reply,
+                     "reply"))
 
 
 async def load_channels(mc: MeshCore) -> None:
