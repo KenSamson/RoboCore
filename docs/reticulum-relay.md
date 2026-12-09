@@ -17,7 +17,7 @@ contact as a DM.
   are learned through it. The two public testnet hosts (Amsterdam,
   BetweenTheBorders) fail from the PC too: timeout / connection refused.
 - `systemd/rnsd.service` + `systemd/install_rnsd.sh` make rnsd a boot
-  service (needs the owner's sudo once).
+  service (installed 2026-12-09; enabled at boot).
 - Memory: rnsd ≈ 43 MB RSS, listener ≈ 27 MB, ~210 MB still available.
 
 ## The Reticulum side: LXMF

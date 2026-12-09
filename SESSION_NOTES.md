@@ -254,7 +254,8 @@ of 415 MB, 4% of 117 GB SD used.
 - Of the 3 TCP hosts only the PC config's "TCP Client Interface" connects
   (traffic both ways, paths learned). Amsterdam and BetweenTheBorders testnet
   hosts are down from the PC too.
-- Boot service: `sudo bash ~/RoboCore/systemd/install_rnsd.sh` (owner, once).
+- Boot service `rnsd` installed 2026-12-09 (`systemd/install_rnsd.sh`): enabled,
+  `Restart=always`; `sudo -n systemctl start|stop|restart rnsd` works without a password.
 - The MeshCore⇄LXMF relay is designed, not built: [docs/reticulum-relay.md](docs/reticulum-relay.md).
 
 ## Open items / ideas
@@ -325,4 +326,5 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `eaeb768` | Notes: `join #test` tested |
 | `6b0afd6`, `308e683` | `add_channel.py create` with QR code and `secrets/` folder |
 | `f57551c` | Docs for `create` |
-| (this commit) | Reticulum: rnsd service files, relay design doc |
+| `e8e1713` | Reticulum: rnsd service files, relay design doc |
+| (this commit) | rnsd service installed; notes |

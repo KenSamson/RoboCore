@@ -44,6 +44,7 @@ ssh radiomanalpha@RoboCore-One.local
 
 - **sudo with a password:** you can't type it. Only these are passwordless:
   - `sudo systemctl start|stop|restart robocore-listener`
+  - `sudo systemctl start|stop|restart rnsd` (Reticulum)
   - `sudo /usr/sbin/reboot` (used by the mesh `reboot` command)
 
   Anything else (installing packages, editing `/etc`, `sudo reboot` by
