@@ -90,6 +90,7 @@ def file_stem(name: str) -> str:
 def save_secret(name: str, secret: bytes, slot: int) -> None:
     """Write secrets/<name>.txt and .png (owner-only) and show the QR code."""
     import qrcode  # only needed here
+    from qrcode.image.pure import PyPNGImage  # pypng; no Pillow needed
 
     os.umask(0o077)
     SECRETS_DIR.mkdir(mode=0o700, exist_ok=True)
@@ -106,7 +107,7 @@ def save_secret(name: str, secret: bytes, slot: int) -> None:
     qr = qrcode.QRCode(border=2)
     qr.add_data(link)
     qr.make(fit=True)
-    qr.make_image().save(str(png))
+    qr.make_image(image_factory=PyPNGImage).save(str(png))
     for f in (txt, png):
         f.chmod(0o600)
     print("\nScan this in the MeshCore app (add channel -> scan QR):\n")
