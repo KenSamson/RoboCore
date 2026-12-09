@@ -1,0 +1,156 @@
+# RoboCore — Session Notes (2026-12-08)
+
+What was built, what works, what's in place on the Pi, and what we learned
+along the way. See [README.md](README.md) for day-to-day usage.
+
+## Current status at a glance
+
+| Area | State |
+|---|---|
+| GitHub repo | **Public**: https://github.com/KenSamson/RoboCore (branch `main`) |
+| Pi | Raspberry Pi Zero 2 W, Debian 13 "trixie" (Raspberry Pi OS 64-bit), Python 3.13.5, hostname `RoboCore-One` |
+| Radio | MeshCore companion on USB `/dev/ttyACM0` (CH340, `usb-1a86_USB_Single_Serial…`), node name **RoboCore-One** |
+| Radio settings | 910.525 MHz, BW 62.5 kHz, SF7, CR 4/5, 20 dBm; location set and advertised |
+| Mesh link | Two-way DMs with **RadioManAlpha** confirmed (ack received, replies read) |
+| Listener | `listener.py` running on the Pi, started at every boot by cron |
+| Commands over mesh | `ping`, `temp`, `status`, `reboot`, `help` — all tested from RadioManAlpha ✅ |
+| Remote reboot | `reboot` over the mesh tested ✅ (23:36:56 request → back up and reporting 23:38:08) |
+| Boot behaviour | Tested by 3 reboots ✅: listener starts, waits for NTP, sets radio clock, sends reboot notice + flood advert + report |
+| Message log | `logs/messages.log` live; OUT entries verified, IN entries not yet seen (no command sent since it started) |
+
+## What's in the repo
+
+| File | Purpose |
+|---|---|
+| `listener.py` | The long-running service: answers commands, periodic adverts/reports, reboot notice, radio clock, logging |
+| `radio_info.py` | One-shot: print radio settings, battery, contacts (stop the listener first) |
+| `sync_radio_time.py` | One-shot: wait for NTP, set radio clock (stop the listener first). Its `wait_for_ntp`/`ntp_synced` are reused by the listener |
+| `requirements.txt` | `meshcore` (2.3.24 installed on the Pi) |
+| `README.md` | Setup, commands, boot entry, sudo rule, message log format |
+| `pi.txt` | Original notes (`vcgencmd` commands) |
+
+## What the listener does
+
+1. **At start:** waits for the Pi's clock to be NTP-synced (≈40 s after boot),
+   connects to the radio, sets the radio's clock from the Pi.
+2. **Reboot notice:** if this is a new boot (boot ID differs from
+   `logs/last_boot_id`), DMs RadioManAlpha
+   `RoboCore-One rebooted: up since <time>, CPU <temp>`. Restarting only the
+   listener does *not* send one.
+3. **Flood advert + report:** sends a flood advert at start and every 12 h
+   (`ADVERT_EVERY_S`), each followed by a DM to RadioManAlpha:
+   `Report: <status line>`. The "new" message counter resets after each report.
+4. **Commands** (DMs from `ALLOWED_SENDERS` only — currently RadioManAlpha,
+   key prefix `0ef56ae89e98`; others are logged and ignored):
+
+   | Send | Reply |
+   |---|---|
+   | `ping` | `pong` (+ SNR / hops when the radio reports them) |
+   | `temp` | `CPU 38.1C` |
+   | `status` | `up 0h1m \| load 0.91 \| mem 232M \| disk 4% \| CPU 39.2C \| thr 0x0 \| radio 4.34V \| msgs 4 new/4 boot` |
+   | `reboot` | `Rebooting in 10s`, then reboots the Pi |
+   | `help` | `Commands: ping, temp, status, reboot, help` |
+   | anything else | `Unknown '<word>'. Try: help` |
+
+   `msgs N new/M boot` = messages handled since the last 12-hour report /
+   since the listener started.
+5. **Reconnects** every 10 s if the radio disconnects.
+
+## What's set up on the Pi
+
+| Item | Where / what |
+|---|---|
+| Project checkout | `~/RoboCore` (git clone of the GitHub repo), venv in `~/RoboCore/.venv` |
+| Boot start | User crontab: `@reboot cd ~/RoboCore && .venv/bin/python listener.py >> ~/RoboCore/logs/listener.log 2>&1` |
+| Reboot permission | `/etc/sudoers.d/robocore-reboot`: `radiomanalpha ALL=(root) NOPASSWD: /usr/sbin/reboot` (only reboot, nothing else) |
+| SSH | Enabled at boot; this Windows PC's ed25519 key is in `~/.ssh/authorized_keys` (passwordless from the PC) |
+| Logs | `~/RoboCore/logs/listener.log` (everything), `~/RoboCore/logs/messages.log` (messages only, TSV), `~/RoboCore/logs/last_boot_id` |
+| User groups | `radiomanalpha` already in `dialout` (serial access) |
+
+Pi health at last check: never throttled (`0x0`), ~36–42 °C, ~230 MB RAM free
+of 415 MB, 4% of 117 GB SD used.
+
+## Learnings / gotchas
+
+- **Python was already there.** Raspberry Pi OS ships Python 3.13; packages must
+  go in a venv (system pip is "externally managed").
+- **The radio forgets its clock** (companion firmware has no RTC). It showed
+  2026-02-28 before we set it. The listener now sets it at every start, but
+  only after the Pi is NTP-synced (the Pi Zero has no RTC either, so its time
+  is wrong for ~40 s after boot).
+- **Trust the Pi's clock, not the PC's.** The Pi syncs via NTP; Windows
+  reported its clock as "Free-running System Clock".
+- **Only one program can own `/dev/ttyACM0`.** Stop the listener before
+  running `radio_info.py` or `sync_radio_time.py`, or close the phone app if it
+  is connected by Bluetooth.
+- **The radio's name is `RoboCore-One`**, not `RoboCore-1`.
+- **`path_len = 255`** on a received DM means direct / no flood path.
+- **Restarting the listener** resets the message counters and sends an
+  extra advert + report (the 12-hour timer restarts).
+- **`pkill -f listener.py` inside an SSH command kills the SSH command
+  itself** (its own command line matches). Use `pkill -f "[l]istener[.]py"`
+  and start the new listener in a *separate* SSH call. This caused two short
+  outages during the session.
+- **Background processes started over SSH** need `setsid … < /dev/null &`
+  inside `( … )` or SSH hangs / the process dies with the session.
+- **Rebooting needs sudo** (password) unless a sudoers rule allows it — hence
+  the narrow `robocore-reboot` rule.
+- **After a reboot, SSH/mDNS takes 1–2 min** before `RoboCore-One.local`
+  resolves and port 22 answers.
+- **Raspberry Pi Connect's shell** is browser-based; for Claude to work on the
+  Pi we use SSH with a key from this PC instead.
+- **`gh` (GitHub CLI)** was installed during the session; it is on the
+  PowerShell PATH but not Git Bash's.
+- **The repo is public** — don't commit secrets, Wi-Fi details, or exact
+  home coordinates.
+
+## Open items / ideas
+
+- **Power-loss test of the radio clock:** the reboots kept the radio powered,
+  so we haven't seen the listener fix a fully reset radio clock.
+- **Verify IN lines in `messages.log`:** send any command and check
+  `tail ~/RoboCore/logs/messages.log`.
+- **Crash restart:** cron starts the listener once at boot; if it crashes it
+  stays down until the next reboot. A systemd service with `Restart=always`
+  (needs sudo once) would fix that.
+- **Log growth:** logs grow forever; add logrotate (or size-based rotation)
+  at some point.
+- **Acks:** "sent" in the message log means the radio accepted it, not that
+  RadioManAlpha acknowledged it.
+- **Counters across restarts:** could persist the counters to disk.
+- **RadioManAlpha has no location** in its adverts (shows 0, 0).
+- **This PC's clock** isn't syncing (Windows Time "free-running").
+
+## Quick reference
+
+From this PC (PowerShell):
+
+```powershell
+ssh radiomanalpha@RoboCore-One.local
+```
+
+On the Pi:
+
+```bash
+tail -f ~/RoboCore/logs/listener.log                                # live log
+column -t -s $'\t' ~/RoboCore/logs/messages.log | less -S           # message log
+pgrep -af "[p]ython listener"                                       # is it running?
+pkill -f "[l]istener[.]py"                                          # stop it
+cd ~/RoboCore && (setsid .venv/bin/python listener.py >> logs/listener.log 2>&1 < /dev/null &)   # start it
+cd ~/RoboCore && git pull                                           # update code (then restart)
+vcgencmd get_throttled; vcgencmd measure_temp                       # health
+```
+
+## Commit history (this session)
+
+| Commit | Change |
+|---|---|
+| `c7660a1` | Initial commit (README, pi.txt) |
+| `0f92b12` | `radio_info.py`, requirements, .gitignore |
+| `5ac6d64` | `sync_radio_time.py`, boot-time clock sync |
+| `4dcceb0` | `listener.py`: ping / temp / status / help |
+| `d7fa405` | Flood advert at start + every 12 h |
+| `a6004b0` | Status report DM with each advert |
+| `49e9807` | Reboot notice DM |
+| `905f84c` | `reboot` command; message counters in `status` |
+| `3ae2d0e` | `logs/messages.log` for every message in/out |
