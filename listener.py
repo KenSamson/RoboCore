@@ -15,6 +15,8 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     reboot  -> reboot the Pi after 10 s (needs passwordless sudo, see README)
     describe #ch text -> set a channel's description (shown by info/!info);
                `describe #ch` shows it, `describe #ch -` clears it
+    queue   -> what's waiting to be sent, per person (owner)
+    unpark NAME -> resume a parked person's messages now (owner)
     allow/deny/block NAME, users -> who may use the bot (owner):
                allowed users get [bot] user_commands, guests only
                [bot] public_commands, blocked people are ignored;
@@ -28,7 +30,13 @@ In a channel, anyone can post `!info` (what this channel is, whether it's
 logged) or `!help`; the bot answers in the channel, at most once per
 [channel:*] info_cooldown_s per channel.
 
-Only senders in ALLOWED_SENDERS get answers (others are logged and ignored).
+Who may use what: owners ([bot] allowed_senders) everything, allowed users
+their command list, guests [bot] public_commands, blocked people nothing.
+
+Every DM the bot sends goes through the round-robin delivery engine
+(delivery.py): queued in the state DB, one in flight per person, ACK-tracked
+with resends at 30 s (same route) and 60 s (flood), then parked until the
+person is heard again.
 
 Settings come from the `config` table in data/robocore.db (see
 db/seed_config.sql; the values below are only fallbacks) and are re-read
@@ -62,6 +70,7 @@ from datetime import datetime
 
 from meshcore import EventType, MeshCore
 
+from delivery import DeliveryEngine
 from robodb import YES, RoboDB, channel_kind, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
 
@@ -148,13 +157,15 @@ def msglog(direction: str, kind: str, peer: str, key: str,
     db.event(kind, direction, **fields)
 
 
+engine = DeliveryEngine(db, log, msglog)  # every DM goes through its queue
+
+
 def load_settings() -> None:
     """(Re)read settings from the config table; missing ones keep defaults."""
     global PORT, BAUD, RECONNECT_DELAY_S, ALLOWED_SENDERS, REPORT_TO, MAX_REPLY
     global ADVERT_EVERY_S, ADVERT_MIN_GAP_S, ADVERT_ACK_DELAY_S, DUP_WINDOW_S
     global MAX_CHANNELS, REBOOT_DELAY_S, CHAN_MAX, PUBLIC_COMMANDS, PUBLIC_COOLDOWN_S
     global USER_COMMANDS
-    global ACK_RETRY_AFTER_S, ACK_FLOOD_AFTER_S, ACK_FINAL_WAIT_S
     PORT = PORT_ARG or db.get("radio", "port", PORT) or PORT
     BAUD = db.get_int("radio", "baud", BAUD)
     RECONNECT_DELAY_S = db.get_int("radio", "reconnect_delay_s", RECONNECT_DELAY_S)
@@ -174,15 +185,13 @@ def load_settings() -> None:
     ADVERT_MIN_GAP_S = db.get_int("adverts", "min_gap_s", ADVERT_MIN_GAP_S)
     ADVERT_ACK_DELAY_S = db.get_int("adverts", "ack_delay_s", ADVERT_ACK_DELAY_S)
     REBOOT_DELAY_S = db.get_int("reboot", "delay_s", REBOOT_DELAY_S)
-    ACK_RETRY_AFTER_S = db.get_int("delivery", "retry_after_s", ACK_RETRY_AFTER_S)
-    ACK_FLOOD_AFTER_S = db.get_int("delivery", "flood_after_s", ACK_FLOOD_AFTER_S)
-    ACK_FINAL_WAIT_S = db.get_int("delivery", "park_after_s", ACK_FINAL_WAIT_S)
+    engine.load_settings()
 
 
 def settings_text() -> str:
     return (f"port={PORT} senders={','.join(sorted(ALLOWED_SENDERS))} "
             f"report_to={REPORT_TO} advert_every={ADVERT_EVERY_S // 3600}h "
-            f"acks={ACK_RETRY_AFTER_S}/{ACK_FLOOD_AFTER_S}/{ACK_FINAL_WAIT_S}s "
+            f"{engine.settings_text()} "
             f"max_reply={MAX_REPLY} dup_window={DUP_WINDOW_S}s")
 
 
@@ -414,168 +423,36 @@ def telemetry_text(lpp) -> str:
     return " | ".join([f"Telemetry: {head}"] + parts)
 
 
-# --- ACK tracking + retries -----------------------------------------------
-# A DM is acknowledged by the recipient's radio. send_msg returns MSG_SENT
-# with the 4-byte code the ACK will carry; the ACK event carries the code and
-# the round-trip time. Without an ACK the DM is resent, same timestamp and
-# a higher attempt number (as the MeshCore app does, so the receiver can
-# tell it's a retry); an ACK to any attempt counts:
-#   t=0    OUT <kind> ... sent direct ack=A
-#   t=30s  OUT retry  ... sent direct ack=B   (attempt 2, same route)
-#   t=60s  OUT retry  ... sent flood ack=C    (attempt 3: path reset, flood)
-#   t=90s  OUT noack  ...                     (gives up)
-#   any time: IN ack ... delivered [after retry N]
-ACK_RETRY_AFTER_S = 30   # [delivery] retry_after_s: first wait, then resend direct
-ACK_FLOOD_AFTER_S = 30   # [delivery] flood_after_s: second wait, then path reset + flood
-ACK_FINAL_WAIT_S = 30    # [delivery] park_after_s: wait after the flood, then give up
-MAX_ATTEMPT = 2          # attempt numbers 0 (first), 1 (direct), 2 (flood)
-_pending_acks: dict[str, dict] = {}   # ack code -> tracked message (shared)
-_early_acks: dict[str, tuple[float, object]] = {}  # code -> (time, trip ms)
-
+# --- Sending DMs -----------------------------------------------------------
+# Every DM goes through the delivery engine (delivery.py): queued in the
+# state DB, sent round-robin (one in flight per person), ACK-tracked with
+# the 30/60/90 s retry ladder, parked after a noack until the person is
+# heard again. Log lines: OUT <kind> ... sent direct ack=..; OUT retry;
+# IN ack ... delivered; OUT noack.
 
 async def send_text(mc: MeshCore, dst, text: str):
-    """send_msg with an explicit timestamp (kept for a retry)."""
+    """send_msg with an explicit timestamp (untracked fallback only)."""
     ts = int(time.time())
     return await mc.commands.send_msg(dst, text, timestamp=ts), ts
 
 
-def _ack_code(r) -> tuple[str | None, str]:
-    p = r.payload or {}
-    raw = p.get("expected_ack")
-    return (raw.hex() if raw else None,
-            "flood" if p.get("type") == 1 else "direct")
-
-
-def sent_info(mc: MeshCore, dst, ts: int, r, name: str, prefix: str,
-              text: str, kind: str) -> str:
-    """messages.log `info` for a send result; starts ACK tracking."""
-    if r.type == EventType.ERROR:
-        return f"FAILED {r.payload}"
-    code, route = _ack_code(r)
-    if not code:
-        return f"sent {route}"
-    item = {"mc": mc, "dst": dst, "ts": ts, "name": name, "prefix": prefix,
-            "text": text, "kind": kind, "route": route, "codes": [code],
-            "sent": time.monotonic(), "attempt": 0, "done": False}
-    _watch(item, code, ACK_RETRY_AFTER_S)
-    return f"sent {route} ack={code}"
-
-
-def _watch(item: dict, code: str, wait: float) -> None:
-    if code in _early_acks:  # the ACK beat MSG_SENT here
-        _, trip = _early_acks.pop(code)
-        ack_delivered(item, trip)
-        return
-    _pending_acks[code] = item
-    asyncio.get_running_loop().call_later(wait, ack_timeout, item, code)
-
-
-def _finish(item: dict) -> None:
-    item["done"] = True
-    for c in item["codes"]:
-        _pending_acks.pop(c, None)
-
-
-def ack_delivered(item: dict, trip) -> None:
-    if item["done"]:
-        return
-    _finish(item)
-    rtt = f"{trip}ms" if trip is not None else \
-        f"~{(time.monotonic() - item['sent']) * 1000:.0f}ms"
-    after = (f" after retry {item['attempt']}"
-             f"{' (flood)' if item['attempt'] == MAX_ATTEMPT else ''}"
-             if item["attempt"] else "")
-    log(f"   ack from {item['name']} for {item['kind']}{after} ({rtt})")
-    msglog("IN", "ack", item["name"], item["prefix"], item["text"][:60],
-           f"delivered {item['kind']}{after} rtt={rtt} ({item['route']})")
-
-
-def ack_timeout(item: dict, code: str) -> None:
-    if item["done"] or code != item["codes"][-1]:
-        return  # acked, or an older attempt's timer
-    waited = time.monotonic() - item["sent"]
-    if item["attempt"] < MAX_ATTEMPT:
-        asyncio.create_task(_retry(item))
-        return
-    _finish(item)
-    log(f"   NO ack from {item['name']} for {item['kind']} "
-        f"after {item['attempt']} retries ({waited:.0f}s since first send)")
-    msglog("OUT", "noack", item["name"], item["prefix"], item["text"][:60],
-           f"no ack for {item['kind']} after {item['attempt']} retries, "
-           f"{waited:.0f}s ({item['route']}) ack={','.join(item['codes'])}")
-
-
-async def _retry(item: dict) -> None:
-    if item["done"]:
-        return
-    item["attempt"] += 1
-    n = item["attempt"]
-    mc = item["mc"]
-    note = ""
-    if n == MAX_ATTEMPT:
-        # Last try: forget the stored route so the radio floods the DM.
-        # reset_path needs the full public key (a contact dict has it).
-        try:
-            rr = await mc.commands.reset_path(item["dst"])
-            note = "path reset; " if rr.type != EventType.ERROR else                 f"path reset FAILED {rr.payload}; "
-        except Exception as exc:
-            note = f"path reset not possible ({exc}); "
-    err = None
-    try:
-        r = await mc.commands.send_msg(
-            item["dst"], item["text"], timestamp=item["ts"], attempt=n)
-    except Exception as exc:
-        r, err = None, str(exc)
-    waited = time.monotonic() - item["sent"]
-    wait = ACK_FINAL_WAIT_S if n == MAX_ATTEMPT else ACK_FLOOD_AFTER_S
-    if r is None or r.type == EventType.ERROR:
-        err = err if r is None else r.payload
-        log(f"   retry {n} to {item['name']} failed: {note}{err}")
-        msglog("OUT", "retry", item["name"], item["prefix"],
-               item["text"][:60], f"{note}FAILED {err} (attempt {n + 1})")
-        # keep waiting for a late ACK to an earlier attempt
-        asyncio.get_running_loop().call_later(
-            wait, ack_timeout, item, item["codes"][-1])
-        return
-    code, route = _ack_code(r)
-    log(f"   no ack from {item['name']} after {waited:.0f}s: "
-        f"resent {item['kind']} ({note}{route})")
-    if not code:
-        msglog("OUT", "retry", item["name"], item["prefix"],
-               item["text"][:60], f"{note}sent {route} (no ack code)")
-        return
-    item["codes"].append(code)
-    item["route"] = route
-    msglog("OUT", "retry", item["name"], item["prefix"], item["text"][:60],
-           f"{note}sent {route} ack={code} (attempt {n + 1}, no ack after "
-           f"{waited:.0f}s)")
-    _watch(item, code, wait)
-
-
-def on_ack_event(event) -> None:
-    p = event.payload or {}
-    code = p.get("code") or (event.attributes or {}).get("code")
-    if not code:
-        return
-    item = _pending_acks.get(code)
-    if item is not None:
-        ack_delivered(item, p.get("trip_time"))
-        return
-    now = time.monotonic()
-    for k in [k for k, (t, _) in _early_acks.items() if now - t > 60]:
-        del _early_acks[k]
-    _early_acks[code] = (now, p.get("trip_time"))
-
-
-async def send_dm(mc: MeshCore, prefix: str, text: str, kind: str) -> bool:
-    """Send a DM to a contact (by key prefix) and log it both ways."""
+async def send_dm(mc: MeshCore, prefix: str, text: str, kind: str,
+                  contact: dict | None = None) -> bool:
+    """Queue a DM to a contact (by key prefix). Without a queue (no
+    database, or a contact we have no full key for) it is sent once,
+    untracked."""
     text = text[:MAX_REPLY]
-    contact = mc.get_contact_by_key_prefix(prefix)
+    contact = contact or mc.get_contact_by_key_prefix(prefix)
     name = contact["adv_name"] if contact else prefix
-    r, ts = await send_text(mc, contact or prefix, text)
+    if engine.enqueue((contact or {}).get("public_key", ""), name, text, kind):
+        return True
+    r, _ = await send_text(mc, contact or prefix, text)
     failed = r.type == EventType.ERROR
-    log(f"-> {name}: {text!r}" + (f"  (send failed: {r.payload})" if failed else ""))
-    msglog("OUT", kind, name, prefix, text, sent_info(mc, contact or prefix, ts, r, name, prefix, text, kind))
+    route = "flood" if (r.payload or {}).get("type") == 1 else "direct"
+    log(f"-> {name}: {text!r} (not queued)" +
+        (f"  (send failed: {r.payload})" if failed else ""))
+    msglog("OUT", kind, name, prefix, text,
+           f"FAILED {r.payload}" if failed else f"sent {route} (untracked: not queued)")
     return not failed
 
 
@@ -978,6 +855,39 @@ async def cmd_describe(mc: MeshCore, msg: dict) -> str:
     return f"Saved. {channel_info(name, MAX_REPLY)}"
 
 
+async def cmd_queue(mc: MeshCore, msg: dict) -> str | list[str]:
+    """queue: what's waiting to be sent, per person; who is parked."""
+    rows = engine.summary()
+    if not rows:
+        return "Queue empty: nothing waiting."
+    items = []
+    for name, queued, inflight, parked_msgs, person_parked in rows:
+        n = queued + inflight + parked_msgs
+        flag = " (parked)" if person_parked else (" (sending)" if inflight else "")
+        items.append(f"{name} {n}{flag}")
+    tail = " - unpark NAME to retry now" if any(r[4] for r in rows) else ""
+    return pack(items, "Waiting: ", tail)
+
+
+async def cmd_unpark(mc: MeshCore, msg: dict) -> str:
+    """unpark NAME: resume a parked person's messages now."""
+    parts = (msg.get("text") or "").split(maxsplit=1)
+    parked = engine.parked_people()
+    if len(parts) < 2:
+        if not parked:
+            return "Nobody is parked."
+        return "Parked: " + ", ".join(n for _, n, _ in parked) + ". unpark NAME"
+    arg = parts[1].strip().lower()
+    hits = [p for p in parked if p[1].lower() == arg or p[2].startswith(arg)] or         [p for p in parked if p[1].lower().startswith(arg)]
+    if not hits:
+        return f"'{parts[1][:20]}' isn't parked. Try: queue"
+    if len(hits) > 1:
+        return "More than one: " + ", ".join(f"{n} {k[:8]}" for _, n, k in hits)
+    uid, name, _ = hits[0]
+    n = engine.resume(uid, name, by=f"unparked by {msg.get('_sender_name', 'owner')}")
+    return f"{name} resumed: {n} message(s) to send"
+
+
 COMMANDS = {
     "ping": cmd_ping,
     "temp": cmd_temp,
@@ -995,6 +905,8 @@ COMMANDS = {
     "block": cmd_block,
     "perms": cmd_perms,
     "users": cmd_users,
+    "queue": cmd_queue,
+    "unpark": cmd_unpark,
     "help": cmd_help,
 }
 
@@ -1064,38 +976,19 @@ async def send_reboot_notice(mc: MeshCore) -> None:
 
     text = (f"RoboCore-One rebooted: up since {boot_time():%Y-%m-%d %H:%M}, "
             f"CPU {cpu_temp_c():.1f}C")
-    contact = mc.get_contact_by_key_prefix(REPORT_TO)
-    name = contact["adv_name"] if contact else REPORT_TO
-    r, ts = await send_text(mc, contact or REPORT_TO, text)
-    if r.type == EventType.ERROR:
-        log(f"reboot notice to {name} failed: {r.payload}")
-        msglog("OUT", "reboot-notice", name, REPORT_TO, text, f"FAILED {r.payload}")
+    if not await send_dm(mc, REPORT_TO, text, "reboot-notice"):
         return  # try again on the next connect
-    msglog("OUT", "reboot-notice", name, REPORT_TO, text,
-           sent_info(mc, contact or REPORT_TO, ts, r, name, REPORT_TO, text,
-                     "reboot-notice"))
     os.makedirs(os.path.dirname(BOOT_ID_FILE), exist_ok=True)
     with open(BOOT_ID_FILE, "w") as f:
         f.write(current)
-    log(f"-> {name}: {text!r}")
 
 
 async def send_report(mc: MeshCore) -> None:
     """DM the status report (with message counts) to REPORT_TO."""
     global _msgs_since_report
     text = f"Report: {await status_text(mc)}"[:MAX_REPLY]
-    contact = mc.get_contact_by_key_prefix(REPORT_TO)
-    name = contact["adv_name"] if contact else REPORT_TO
-    r, ts = await send_text(mc, contact or REPORT_TO, text)
-    if r.type == EventType.ERROR:
-        log(f"report to {name} failed: {r.payload}")
-        msglog("OUT", "report", name, REPORT_TO, text, f"FAILED {r.payload}")
-        return
-    msglog("OUT", "report", name, REPORT_TO, text,
-           sent_info(mc, contact or REPORT_TO, ts, r, name, REPORT_TO, text,
-                     "report"))
-    _msgs_since_report = 0
-    log(f"-> {name}: {text!r}")
+    if await send_dm(mc, REPORT_TO, text, "report"):
+        _msgs_since_report = 0
 
 
 async def handle_message(mc: MeshCore, event) -> None:
@@ -1113,6 +1006,7 @@ async def handle_message(mc: MeshCore, event) -> None:
     if contact:
         db.user_heard(contact.get("public_key", ""), name,
                       owner=prefix in ALLOWED_SENDERS)
+    engine.heard(prefix)  # resumes their parked messages, if any
     word = text.split()[0].lower() if text else ""
     role = sender_role(prefix)
     can = commands_for(role, prefix)
@@ -1160,18 +1054,9 @@ async def handle_message(mc: MeshCore, event) -> None:
             reply = f"Unknown '{word[:20]}'. Try: help"
     except Exception as exc:
         reply = f"error: {exc}"
-    replies = reply if isinstance(reply, list) else [reply]
-    for i, reply in enumerate(replies):
-        reply = reply[:MAX_REPLY]
-        if i:
-            await asyncio.sleep(2)  # give the previous one a moment on air
-        r, ts = await send_text(mc, contact or prefix, reply)
-        failed = r.type == EventType.ERROR
-        log(f"-> {name}: {reply!r}" +
-            (f"  (send failed: {r.payload})" if failed else ""))
-        msglog("OUT", "reply", name, prefix, reply,
-               sent_info(mc, contact or prefix, ts, r, name, prefix, reply,
-                         "reply"))
+    # queued: sent in order, each after the previous one is ACKed
+    for reply in (reply if isinstance(reply, list) else [reply]):
+        await send_dm(mc, prefix, reply, "reply", contact)
 
 
 async def load_channels(mc: MeshCore) -> None:
@@ -1226,6 +1111,8 @@ async def run_once() -> None:
                 loc = f"loc={c['adv_lat']:.5f},{c['adv_lon']:.5f}"
             if c:
                 db.contact_heard(c)
+            if key:
+                engine.heard(key)
             log(f"advert heard from {name} {loc or 'no loc'}")
             msglog("IN", "advert", name, key[:12], "", loc or "no loc")
         except Exception as exc:
@@ -1262,7 +1149,10 @@ async def run_once() -> None:
 
     async def on_ack(event):
         try:
-            on_ack_event(event)
+            p = event.payload or {}
+            code = p.get("code") or (event.attributes or {}).get("code")
+            if code:
+                engine.on_ack(code, p.get("trip_time"))
         except Exception as exc:
             log(f"ack handler error: {exc}")
 
@@ -1276,20 +1166,22 @@ async def run_once() -> None:
     _self_info = mc.self_info or {}
     db.sync_radio(_self_info.get("name") or "radio", PORT, _self_info)
 
-    adverts = None
+    adverts = sender = None
     try:
         await mc.ensure_contacts()
         await set_radio_clock(mc)
         await load_channels(mc)
         await mc.start_auto_message_fetching()
         log(f"listening on {PORT} as {mc.self_info.get('name', '?')}")
+        sender = asyncio.create_task(engine.run(mc))
         await send_reboot_notice(mc)
         adverts = asyncio.create_task(advert_loop(mc))
         await disconnected.wait()
         log("radio disconnected")
     finally:
-        if adverts is not None:
-            adverts.cancel()
+        for task in (adverts, sender):
+            if task is not None:
+                task.cancel()
         await mc.disconnect()
 
 

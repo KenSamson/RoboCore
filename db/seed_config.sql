@@ -47,7 +47,10 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('delivery', 'max_inflight',     '3',    'recipients with an unacknowledged message at once (one each)', 'seed'),
 ('delivery', 'retry_after_s',    '30',   'no ACK: resend on the same route after this', 'seed'),
 ('delivery', 'flood_after_s',    '30',   'still no ACK: reset path and flood after this much more', 'seed'),
-('delivery', 'park_after_s',     '30',   'still no ACK after the flood resend: give up (noack; later: park the recipient)', 'seed'),
+('delivery', 'park_after_s',     '30',   'still no ACK after the flood resend: give up (noack) and park the recipient', 'seed'),
+('delivery', 'park',             'yes',  'after noack, hold that person''s messages until they are heard again (no = drop the message, carry on)', 'seed'),
+('delivery', 'stale_reply_s',    '900',  'parked command replies older than this are dropped instead of sent late', 'seed'),
+('delivery', 'keep_done_h',      '48',   'finished deliveries stay in the queue tables this long (the log DB keeps everything)', 'seed'),
 ('delivery', 'ttl_days',         '7',    'undelivered messages expire after this', 'seed'),
 ('delivery', 'airtime_s_per_10min', '60', 'TX budget per radio; lower priorities wait when over', 'seed'),
 

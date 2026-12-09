@@ -1,0 +1,470 @@
+"""Round-robin delivery engine for MeshCore DMs (spec section 6).
+
+Every DM the bot sends goes through here:
+
+    engine.enqueue(pubkey, name, text, "reply")   -> queued in robocore.db
+
+and `engine.run(mc)` sends them:
+
+- **One in flight per person, in order.** The next message to Bob goes only
+  after the current one is ACKed (or given up). Order within a person's
+  queue: priority, then queue order.
+- **Round-robin across people.** Each tick (`[delivery] tick_ms`) at most one
+  packet goes on air: a due retry first, else the head of the queue of the
+  *next* person in the ring (among those whose waiting message has the best
+  priority) who has nothing in flight. At most `max_inflight` people wait on
+  an ACK at once. A 100-message backlog to one person never holds up a reply
+  to someone else.
+- **Retry ladder** (as before): send -> `retry_after_s` -> resend on the same
+  route -> `flood_after_s` -> path reset + flood -> `park_after_s` -> noack.
+  The same timestamp is used on every attempt, so the receiver can drop
+  copies; an ACK to any attempt counts.
+- **Parking.** After a noack the person is parked (`users.parked`): their
+  messages wait until they are heard again (a DM, an advert, a late ACK),
+  then resume where they left off. Old command replies are dropped instead
+  of sent late (`stale_reply_s`). `[delivery] park = no` drops just the
+  failed message instead.
+- **Survives restarts.** Queue, attempts, timestamps and ACK codes are in the
+  database; a restart carries on with the same ladder.
+- **Expiry.** Undelivered messages expire after `ttl_days`.
+
+Log lines keep their old shape (`OUT reply ... sent direct ack=..`,
+`OUT retry`, `IN ack`, `OUT noack`), plus `queue` events for parked /
+resumed / expired.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import math
+import time
+import uuid
+
+from meshcore import EventType
+
+# what the log calls it -> (messages.kind, priority; 0 goes first)
+KINDS = {
+    "reply": ("reply", 0),
+    "receipt": ("receipt", 0),
+    "welcome": ("system", 1),
+    "dm": ("dm", 1),
+    "room": ("room", 2),
+    "playback": ("playback", 2),
+    "report": ("system", 3),
+    "reboot-notice": ("system", 3),
+}
+MAX_ATTEMPT = 2   # attempt numbers 0 (first), 1 (same route), 2 (flood)
+ACTIVE = ("queued", "inflight", "parked")
+
+
+class DeliveryEngine:
+    def __init__(self, db, log, msglog):
+        self.db = db
+        self.log = log
+        self.msglog = msglog          # msglog(direction, kind, peer, key, text, info)
+        self.mc = None
+        self.codes: dict[str, int] = {}                      # ack code -> delivery id
+        self.early: dict[str, tuple[float, object]] = {}     # ACK seen before MSG_SENT
+        self.last_rid = 0              # ring position (last recipient served)
+        self.last_send = 0.0           # monotonic time of the last packet
+        self.last_house = 0.0          # last expiry/cleanup run
+        self.wake: asyncio.Event | None = None
+        self.load_settings()
+
+    # ---------- settings ----------
+
+    def load_settings(self) -> None:
+        g = self.db.get_int
+        self.tick = max(200, g("delivery", "tick_ms", 1500)) / 1000
+        self.max_inflight = max(1, g("delivery", "max_inflight", 3))
+        self.waits = [g("delivery", "retry_after_s", 30),
+                      g("delivery", "flood_after_s", 30),
+                      g("delivery", "park_after_s", 30)]
+        self.ttl_s = g("delivery", "ttl_days", 7) * 86400
+        self.park = self.db.get_bool("delivery", "park", True)
+        self.stale_reply_s = g("delivery", "stale_reply_s", 900)
+        self.keep_done_s = g("delivery", "keep_done_h", 48) * 3600
+
+    def settings_text(self) -> str:
+        return (f"tick={self.tick:g}s inflight={self.max_inflight} "
+                f"acks={'/'.join(str(w) for w in self.waits)}s "
+                f"park={'yes' if self.park else 'no'}")
+
+    @property
+    def sql(self):
+        return self.db.state
+
+    @contextlib.contextmanager
+    def tx(self):
+        """A transaction (the connection is in autocommit mode)."""
+        self.sql.execute("BEGIN")
+        try:
+            yield
+        except BaseException:
+            self.sql.execute("ROLLBACK")
+            raise
+        self.sql.execute("COMMIT")
+
+    # ---------- queueing ----------
+
+    def enqueue(self, pubkey: str, name: str, text: str, kind: str,
+                priority: int | None = None) -> bool:
+        """Queue one DM. False if it can't be queued (no DB, no full key):
+        the caller then sends it directly."""
+        if self.sql is None or not pubkey or len(pubkey) != 64:
+            return False
+        mkind, prio = KINDS.get(kind, ("dm", 1))
+        if priority is not None:
+            prio = priority
+        now = int(time.time())
+        try:
+            with self.tx():
+                self.sql.execute(
+                    "INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, 'guest')"
+                    " ON CONFLICT(pubkey) DO NOTHING", (pubkey, name or pubkey[:12]))
+                uid = self.sql.execute("SELECT id FROM users WHERE pubkey = ?",
+                                       (pubkey,)).fetchone()[0]
+                mid = uuid.uuid4().hex
+                self.sql.execute(
+                    "INSERT INTO messages (id, kind, log_kind, author_label, text, priority,"
+                    " created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (mid, mkind, kind, "bot", text, prio, now, now + self.ttl_s))
+                self.sql.execute(
+                    "INSERT INTO deliveries (message_id, recipient_id, transport, radio_id,"
+                    " priority, created_at) VALUES (?, ?, 'meshcore', ?, ?, ?)",
+                    (mid, uid, self.db.radio_id, prio, now))
+        except Exception as exc:
+            self.db._fail("queue", exc)
+            return False
+        if self.wake is not None:
+            self.wake.set()
+        return True
+
+    # ---------- the loop ----------
+
+    async def run(self, mc) -> None:
+        """Send until cancelled (one call per radio connection)."""
+        self.mc = mc
+        self.wake = asyncio.Event()
+        self.restore()
+        while True:
+            try:
+                await asyncio.wait_for(self.wake.wait(), timeout=self.tick)
+            except asyncio.TimeoutError:
+                pass
+            self.wake.clear()
+            try:
+                await self.step()
+            except Exception as exc:
+                self.log(f"delivery error: {exc}")
+
+    def restore(self) -> None:
+        """After a (re)start: re-arm ACK codes of messages still in flight."""
+        self.codes.clear()
+        if self.sql is None:
+            return
+        try:
+            rows = self.sql.execute(
+                "SELECT id, ack_codes FROM deliveries WHERE state = 'inflight'").fetchall()
+            for did, codes in rows:
+                for c in (codes or "").split():
+                    self.codes[c] = did
+            n = self.sql.execute("SELECT count(*) FROM deliveries WHERE state IN "
+                                 "('queued', 'inflight', 'parked')").fetchone()[0]
+            if n:
+                self.log(f"delivery: {n} message(s) waiting from before, {len(rows)} in flight")
+        except Exception as exc:
+            self.db._fail("queue restore", exc)
+
+    async def step(self) -> None:
+        if self.sql is None or self.mc is None:
+            return
+        now = time.time()
+        if now - self.last_house >= 60:
+            self.last_house = now
+            self.housekeeping()
+        wait = self.tick - (time.monotonic() - self.last_send)
+        if wait > 0:  # one packet per tick
+            asyncio.get_running_loop().call_later(wait, self.wake.set)
+            return
+        due = self.sql.execute(
+            "SELECT id FROM deliveries WHERE state = 'inflight' AND next_try_at <= ?"
+            " ORDER BY next_try_at LIMIT 1", (now,)).fetchone()
+        if due:
+            await self.timed_out(due[0])
+            return
+        did = self.pick()
+        if did is not None:
+            await self.send(did)
+
+    def pick(self) -> int | None:
+        """Head of the queue of the next person in the ring."""
+        inflight = self.sql.execute(
+            "SELECT count(*) FROM deliveries WHERE state = 'inflight'").fetchone()[0]
+        if inflight >= self.max_inflight:
+            return None
+        ready = self.sql.execute(
+            "SELECT d.recipient_id, MIN(d.priority) FROM deliveries d"
+            " JOIN users u ON u.id = d.recipient_id"
+            " WHERE d.state = 'queued' AND d.transport = 'meshcore' AND u.parked = 0"
+            "  AND NOT EXISTS (SELECT 1 FROM deliveries x WHERE x.recipient_id = d.recipient_id"
+            "                  AND x.state = 'inflight')"
+            " GROUP BY d.recipient_id ORDER BY d.recipient_id").fetchall()
+        if not ready:
+            return None
+        best = min(p for _, p in ready)
+        ring = [rid for rid, p in ready if p == best]
+        rid = next((r for r in ring if r > self.last_rid), ring[0])
+        self.last_rid = rid
+        row = self.sql.execute(
+            "SELECT id FROM deliveries WHERE recipient_id = ? AND state = 'queued'"
+            " ORDER BY priority, id LIMIT 1", (rid,)).fetchone()
+        return row[0] if row else None
+
+    def _row(self, did: int) -> dict | None:
+        cur = self.sql.execute(
+            "SELECT d.id, d.state, d.attempts, d.route, d.sent_ts, d.sent_at, d.ack_codes,"
+            " d.recipient_id, d.created_at, m.text, COALESCE(m.log_kind, m.kind) AS kind,"
+            " u.pubkey, u.name"
+            " FROM deliveries d JOIN messages m ON m.id = d.message_id"
+            " JOIN users u ON u.id = d.recipient_id WHERE d.id = ?", (did,))
+        r = cur.fetchone()
+        return dict(zip([c[0] for c in cur.description], r)) if r else None
+
+    # ---------- sending ----------
+
+    async def send(self, did: int) -> None:
+        """Send attempt number `attempts` of a delivery (0 = first)."""
+        d = self._row(did)
+        if d is None:
+            return
+        mc = self.mc
+        n = d["attempts"]
+        prefix = d["pubkey"][:12]
+        contact = mc.get_contact_by_key_prefix(prefix)
+        name = contact["adv_name"] if contact else d["name"]
+        ts = d["sent_ts"] or int(time.time())
+        now = time.time()
+        waited = now - d["sent_at"] if d["sent_at"] else 0
+        note, err, r = "", None, None
+        if n == MAX_ATTEMPT:
+            # Last try: forget the stored route so the radio floods it.
+            try:
+                rr = await mc.commands.reset_path(d["pubkey"])
+                note = "path reset; " if rr.type != EventType.ERROR else \
+                    f"path reset FAILED {rr.payload}; "
+            except Exception as exc:
+                note = f"path reset not possible ({exc}); "
+        try:
+            r = await mc.commands.send_msg(d["pubkey"], d["text"], timestamp=ts, attempt=n)
+        except Exception as exc:
+            err = str(exc)
+        self.last_send = time.monotonic()
+        if r is not None and r.type == EventType.ERROR:
+            err = str(r.payload)
+        wait = self.waits[min(n, MAX_ATTEMPT)]
+        if err is not None:
+            # counts as an attempt; the ladder carries on (a late ACK to an
+            # earlier attempt still counts)
+            self._update(did, state="inflight", attempts=n + 1, sent_ts=ts,
+                         sent_at=d["sent_at"] or int(now), next_try_at=math.ceil(now + wait),
+                         last_error=err[:200])
+            self.log(f"-> {name}: send {n + 1} failed: {note}{err}")
+            if n == 0:
+                self.msglog("OUT", d["kind"], name, prefix, d["text"], f"FAILED {err}")
+            else:
+                self.msglog("OUT", "retry", name, prefix, d["text"][:60],
+                            f"{note}FAILED {err} (attempt {n + 1})")
+            return
+        p = r.payload or {}
+        raw = p.get("expected_ack")
+        code = raw.hex() if raw else None
+        route = "flood" if p.get("type") == 1 else "direct"
+        if not code:  # nothing to wait for
+            self._update(did, state="acked", attempts=n + 1, route=route, sent_ts=ts,
+                         sent_at=d["sent_at"] or int(now), last_error="no ack code")
+            self.log(f"-> {name}: {d['text']!r} ({route}, no ack code)")
+            self.msglog("OUT", d["kind"] if n == 0 else "retry", name, prefix,
+                        d["text"], f"{note}sent {route}")
+            return
+        codes = ((d["ack_codes"] or "") + " " + code).strip()
+        self._update(did, state="inflight", attempts=n + 1, route=route, sent_ts=ts,
+                     sent_at=d["sent_at"] or int(now), next_try_at=math.ceil(now + wait),
+                     ack_code=code, ack_codes=codes, last_error=None)
+        self.codes[code] = did
+        if n == 0:
+            self.log(f"-> {name}: {d['text']!r}")
+            self.msglog("OUT", d["kind"], name, prefix, d["text"], f"sent {route} ack={code}")
+        else:
+            self.log(f"   no ack from {name} after {waited:.0f}s: resent {d['kind']} "
+                     f"({note}{route})")
+            self.msglog("OUT", "retry", name, prefix, d["text"][:60],
+                        f"{note}sent {route} ack={code} (attempt {n + 1}, no ack after "
+                        f"{waited:.0f}s)")
+        if code in self.early:  # the ACK beat MSG_SENT here
+            _, trip = self.early.pop(code)
+            self.delivered(did, trip)
+
+    async def timed_out(self, did: int) -> None:
+        d = self._row(did)
+        if d is None or d["state"] != "inflight":
+            return
+        if d["attempts"] <= MAX_ATTEMPT:
+            await self.send(did)  # attempts = the next attempt number
+            return
+        # gave up
+        waited = time.time() - (d["sent_at"] or time.time())
+        prefix = d["pubkey"][:12]
+        retries = d["attempts"] - 1
+        self.log(f"   NO ack from {d['name']} for {d['kind']} after {retries} retries "
+                 f"({waited:.0f}s since first send)")
+        self.msglog("OUT", "noack", d["name"], prefix, d["text"][:60],
+                    f"no ack for {d['kind']} after {retries} retries, {waited:.0f}s "
+                    f"({d['route']}) ack={(d['ack_codes'] or '').replace(' ', ',')}")
+        for c in (d["ack_codes"] or "").split():
+            self.codes.pop(c, None)
+        if self.park:
+            # keep the timestamp and codes: a late ACK still counts
+            self._update(did, state="parked", attempts=0, next_try_at=None,
+                         last_error="no ack")
+            self.sql.execute("UPDATE users SET parked = 1 WHERE id = ?", (d["recipient_id"],))
+            waiting = self.sql.execute(
+                "SELECT count(*) FROM deliveries WHERE recipient_id = ? AND state IN "
+                "('queued', 'parked')", (d["recipient_id"],)).fetchone()[0]
+            self.log(f"   {d['name']} parked: {waiting} message(s) wait until heard again")
+            self.db.event("queue", "sys", peer_name=d["name"], peer_key=prefix,
+                          text=f"parked {d['name']}: {waiting} waiting",
+                          info={"delivery": did})
+        else:
+            self._update(did, state="failed", last_error="no ack")
+        self.wake.set()
+
+    def _update(self, did: int, **cols) -> None:
+        sets = ", ".join(f"{k} = ?" for k in cols)
+        with self.tx():
+            self.sql.execute(f"UPDATE deliveries SET {sets} WHERE id = ?",
+                             (*cols.values(), did))
+
+    # ---------- ACKs and hearing people ----------
+
+    def on_ack(self, code: str, trip) -> None:
+        did = self.codes.get(code)
+        if did is None:
+            if self.sql is not None:  # late ACK for a parked message?
+                row = self.sql.execute(
+                    "SELECT id FROM deliveries WHERE state = 'parked' AND ack_codes LIKE ?",
+                    (f"%{code}%",)).fetchone()
+                if row:
+                    self.delivered(row[0], trip, late=True)
+                    return
+            now = time.monotonic()
+            for k in [k for k, (t, _) in self.early.items() if now - t > 60]:
+                del self.early[k]
+            self.early[code] = (now, trip)
+            return
+        self.delivered(did, trip)
+
+    def delivered(self, did: int, trip, late: bool = False) -> None:
+        d = self._row(did)
+        if d is None or d["state"] not in ("inflight", "parked"):
+            return
+        for c in (d["ack_codes"] or "").split():
+            self.codes.pop(c, None)
+        now = time.time()
+        rtt_ms = int(trip) if trip is not None else \
+            int((now - (d["sent_at"] or now)) * 1000)
+        rtt = f"{trip}ms" if trip is not None else f"~{rtt_ms}ms"
+        self._update(did, state="acked", delivered_at=int(now), rtt_ms=rtt_ms,
+                     last_error=None)
+        retries = max(0, d["attempts"] - 1)
+        after = (f" after retry {retries}{' (flood)' if retries == MAX_ATTEMPT else ''}"
+                 if retries and not late else "")
+        if late:
+            after = " (late, after giving up)"
+        self.log(f"   ack from {d['name']} for {d['kind']}{after} ({rtt})")
+        self.msglog("IN", "ack", d["name"], d["pubkey"][:12], d["text"][:60],
+                    f"delivered {d['kind']}{after} rtt={rtt} ({d['route']})")
+        if late:
+            self.heard(d["pubkey"])
+        if self.wake is not None:
+            self.wake.set()  # the next message to this person can go
+
+    def heard(self, pubkey: str) -> None:
+        """Someone was heard (DM, advert, late ACK): resume their messages."""
+        if self.sql is None or not pubkey:
+            return
+        try:
+            row = self.sql.execute(
+                "SELECT id, name FROM users WHERE pubkey LIKE ? AND parked = 1",
+                (pubkey.lower() + "%",)).fetchone()
+            if not row:
+                return
+            uid, name = row
+            self.resume(uid, name)
+        except Exception as exc:
+            self.db._fail("queue resume", exc)
+
+    def resume(self, uid: int, name: str, by: str = "heard") -> int:
+        cutoff = int(time.time()) - self.stale_reply_s
+        with self.tx():
+            stale = self.sql.execute(
+                "UPDATE deliveries SET state = 'expired', last_error = 'stale reply'"
+                " WHERE recipient_id = ? AND state = 'parked' AND created_at < ?"
+                "  AND message_id IN (SELECT id FROM messages WHERE kind = 'reply')",
+                (uid, cutoff)).rowcount
+            back = self.sql.execute(
+                "UPDATE deliveries SET state = 'queued', next_try_at = NULL"
+                " WHERE recipient_id = ? AND state = 'parked'", (uid,)).rowcount
+            self.sql.execute("UPDATE users SET parked = 0 WHERE id = ?", (uid,))
+        waiting = self.sql.execute(
+            "SELECT count(*) FROM deliveries WHERE recipient_id = ? AND state = 'queued'",
+            (uid,)).fetchone()[0]
+        self.log(f"   {name} {by}: resumed, {waiting} message(s) to send"
+                 + (f", {stale} old repl{'y' if stale == 1 else 'ies'} dropped" if stale else ""))
+        self.db.event("queue", "sys", peer_name=name,
+                      text=f"resumed {name} ({by}): {waiting} to send, {stale} stale dropped",
+                      info={"back": back, "stale": stale})
+        if self.wake is not None:
+            self.wake.set()
+        return waiting
+
+    # ---------- housekeeping and status ----------
+
+    def housekeeping(self) -> None:
+        now = int(time.time())
+        try:
+            with self.tx():
+                gone = self.sql.execute(
+                    "UPDATE deliveries SET state = 'expired', last_error = 'ttl'"
+                    " WHERE state IN ('queued', 'inflight', 'parked') AND message_id IN"
+                    " (SELECT id FROM messages WHERE expires_at IS NOT NULL AND expires_at < ?)",
+                    (now,)).rowcount
+                self.sql.execute(
+                    "DELETE FROM deliveries WHERE state IN ('acked', 'failed', 'expired',"
+                    " 'cancelled') AND created_at < ?", (now - self.keep_done_s,))
+                self.sql.execute(
+                    "DELETE FROM messages WHERE created_at < ? AND NOT EXISTS"
+                    " (SELECT 1 FROM deliveries d WHERE d.message_id = messages.id)",
+                    (now - self.keep_done_s,))
+            if gone:
+                self.log(f"delivery: {gone} message(s) expired undelivered")
+                self.db.event("queue", "sys", text=f"{gone} expired undelivered (ttl)")
+        except Exception as exc:
+            self.db._fail("queue housekeeping", exc)
+
+    def summary(self) -> list[tuple[str, int, int, int, int]]:
+        """(name, queued, inflight, parked-messages, person parked) per person."""
+        if self.sql is None:
+            return []
+        return self.sql.execute(
+            "SELECT u.name, SUM(d.state = 'queued'), SUM(d.state = 'inflight'),"
+            " SUM(d.state = 'parked'), MAX(u.parked)"
+            " FROM deliveries d JOIN users u ON u.id = d.recipient_id"
+            " WHERE d.state IN ('queued', 'inflight', 'parked')"
+            " GROUP BY u.id ORDER BY u.name COLLATE NOCASE").fetchall()
+
+    def parked_people(self) -> list[tuple[int, str, str]]:
+        if self.sql is None:
+            return []
+        return self.sql.execute(
+            "SELECT id, name, pubkey FROM users WHERE parked = 1 ORDER BY name").fetchall()
