@@ -555,4 +555,5 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `4c3bb02` | User guide; Geeks channel |
 | `279f466` | Roles: allow / deny / block / perms / users |
 | `51227c7` | Docs: roles |
-| (this commit) | HANDOFF.md, README rewrite, permissions guide, `set_config.py` |
+| `9f59f92` | HANDOFF.md, README rewrite, permissions guide, `set_config.py` |
+| (this commit) | show_config footer example fixed |

@@ -116,7 +116,7 @@ def main() -> int:
     else:
         show_settings(rows, notes=not args.no_notes)
         print(C.dim(f"{len(rows)} settings. Change one with: "
-                    f"./set_config.py TOPIC FIELD VALUE   (e.g. ./set_config.py channel:#test logged no)"))
+                    f"./set_config.py TOPIC FIELD VALUE   (e.g. ./set_config.py bot public_cooldown_s 60)"))
         print()
     if not args.topics or any("chan" in t.lower() for t in args.topics):
         show_channels(con)
