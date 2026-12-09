@@ -33,6 +33,11 @@ python radio_info.py
   (battery, location, environment) from RoboCore-One: sets the radio's
   telemetry modes to per-contact and the contact's permission flags. Stop the
   listener first.
+- `db_init.py [--check]` — create or check the SQLite databases in
+  `data/` (`robocore.db` state + settings, `robocore-log.db` log kept
+  forever). Safe to re-run; owner-only files, gitignored. Design in
+  [docs/robocore-spec.md](docs/robocore-spec.md); not used by the
+  listener yet.
 - `add_channel.py list | create NAME | add NAME | remove NAME` — manage the
   radio's channels, mainly **private** ones. `create` makes a new private
   channel with a random secret; `add` joins an existing one (asks for the

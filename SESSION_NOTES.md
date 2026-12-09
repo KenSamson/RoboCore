@@ -34,10 +34,17 @@ In the afternoon the plan for what comes next took shape: MeshCore's room
 server firmware was researched from source
 ([docs/room-server-research.md](docs/room-server-research.md)), and a full
 spec was written for growing the bot into a store-and-forward relay with
-bot-hosted rooms, a SQLite state database, a monthly compressed log
-database, and bot-to-bot federation over Reticulum that never bridges
-MeshCore packets ([docs/robocore-spec.md](docs/robocore-spec.md)). No code
-for it yet.
+bot-hosted rooms, a SQLite state database, a log database, and
+bot-to-bot federation over Reticulum that never bridges MeshCore packets
+([docs/robocore-spec.md](docs/robocore-spec.md)). Later the owner shaped
+it further: an INI-style `config` table, per-channel `description`,
+`logged` (kept forever, for weekly recaps) and `keep` (500; unlogged
+channels held in RAM like the room server), `info`/`!info` so everyone can
+see what's logged, playback with `last`/`days` (100 normally, up to 500
+when asked explicitly, even messages already seen), round-robin delivery,
+a users table with opt-in profile info, and room-server-style commands.
+Both databases were then **built on the Pi** (`db_init.py`, schema v1,
+66 + 16 indexes, config seeded); nothing writes to them yet.
 
 ## Current status at a glance
 
@@ -64,7 +71,8 @@ for it yet.
 | Reticulum | `rnsd` 1.6.2 running as enabled systemd service ✅; transport **off**; 9 TCP interfaces up (see Reticulum section); survives reboot not yet tested |
 | MeshCore⇄Reticulum relay | Designed only — [docs/reticulum-relay.md](docs/reticulum-relay.md); waiting on the owner's answers |
 | Group messaging / rooms | Room server firmware researched ([docs/room-server-research.md](docs/room-server-research.md)): per-member ACKed, in-order push, 32 members / 32 posts in RAM, no delivery report to the author. Direction chosen for the spec: build room features into the bot |
-| Next big step | Spec only — [docs/robocore-spec.md](docs/robocore-spec.md): SQLite state DB + monthly zstd log DB, delivery engine, DM relay, rooms, federation, channel links, second radio; 8 open questions; no code |
+| Next big step | [docs/robocore-spec.md](docs/robocore-spec.md): config table, channel info/logging/keep, playback, users, round-robin delivery engine, DM relay, rooms, federation, channel links, second radio; 9 open questions |
+| Databases | **Built, empty** — `~/RoboCore/data/robocore.db` (state, 16 tables, config seeded with 40 settings) and `robocore-log.db` (events + FTS5 + recaps, kept forever). Schema v1 in `db/`; listener doesn't use them yet (phase 0b) |
 
 ## Timeline (times CST)
 
@@ -107,6 +115,9 @@ for it yet.
 | afternoon | Discussion: only DMs get ACKs (channels never do, private or not); idea of a bot-managed group using per-member DMs |
 | afternoon | MeshCore room server source read (`examples/simple_room_server`, `ClientACL.h`, `BaseChatMesh.cpp`); findings + options A/B/C written up |
 | afternoon | Spec for SQLite store-and-forward, bot-hosted rooms and Reticulum federation between RoboCore bots; owner added: log everything into a separate, compressed log DB |
+| afternoon | Explained how MeshCore rooms work (catch-up of the last 32 posts, per-member ACKed push, lost on power cycle) |
+| ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
+| ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 
 ## One-time setup that was done (in case it ever has to be redone)
 
@@ -153,6 +164,8 @@ telemetry/location permission for the RoboCore-One contact.
 | `add_channel.py` | `list` / `create NAME` / `add NAME` / `remove NAME`: radio channels, mainly private ones; hidden secret prompt, QR code, saves `secrets/NAME.txt/.png`; stops/starts the listener itself |
 | `systemd/rnsd.service`, `systemd/install_rnsd.sh` | Reticulum shared instance as a boot service + its passwordless start/stop/restart rule |
 | `docs/reticulum-relay.md` | Research and proposed design for the MeshCore⇄LXMF relay (not built) |
+| `db_init.py` | Create/upgrade the state and log databases in `data/` (schema files in `db/`), seed config; `--check` reports versions, tables, rows, integrity. Safe to re-run; doesn't touch the radio |
+| `db/state_schema.sql`, `db/log_schema.sql`, `db/seed_config.sql` | Schema v1 of both databases and the default settings |
 | `docs/room-server-research.md` | How MeshCore's room server firmware works (login, posts, ACKed per-member push, limits) and options for RoboCore |
 | `docs/robocore-spec.md` | Draft spec: databases, delivery engine, rooms, DM relay, federation, channel links, second radio, phases, open questions |
 | `CLAUDE.md`, `AGENTS.md` | Handoff for AI assistants: Pi access, workflow, what needs the owner, rules |
@@ -219,6 +232,7 @@ telemetry/location permission for the RoboCore-One contact.
 | User groups | `radiomanalpha` already in `dialout` (serial access) |
 | Reticulum | `~/.reticulum/config` (edited copy of the PC's; original kept as `config.from-pc-2026-12-09`), own identity in `~/.reticulum/storage`, log `~/.reticulum/logfile` |
 | rnsd service | `/etc/systemd/system/rnsd.service`, enabled; `/etc/sudoers.d/robocore-rnsd`: passwordless `systemctl start/stop/restart rnsd` |
+| Databases | `~/RoboCore/data/` (mode 700): `robocore.db`, `robocore-log.db` (600, WAL, gitignored). No `sqlite3` CLI installed yet — `sudo apt install sqlite3` for hand queries, or use Python |
 | Secrets | `~/RoboCore/secrets/` (mode 700, files 600, gitignored) for private channel secrets + QR codes; empty so far |
 
 Pi health at last check: never throttled (`0x0`), ~35–37 °C, ~210 MB RAM
@@ -408,10 +422,14 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 - **Group messaging with ACKs:** room server researched in
   [docs/room-server-research.md](docs/room-server-research.md); choose a real
   room server (2nd radio), the same features in the Pi bot, or both.
-- **Full spec (no code yet):** [docs/robocore-spec.md](docs/robocore-spec.md) —
-  SQLite state DB + monthly compressed log DB, DM relay, bot-hosted rooms,
-  store-and-forward, bot-to-bot federation over Reticulum (never bridging
-  MeshCore packets), channel links, second radio; 8 open questions at the end.
+- **Spec:** [docs/robocore-spec.md](docs/robocore-spec.md); 9 open
+  questions at the end (sign-up policy, receipts, TTL, default `logged`
+  for new channels, `forget me` vs the log, bot tag, syntax, long
+  Reticulum messages, keep the TSV?). Next build step is phase 0b: the
+  listener writes the log DB and fills users/channels, `!info`, RAM ring,
+  round-robin engine.
+- **Channel descriptions:** only `Public` and `#test` are seeded; set
+  real ones in `config` (`channel:<name>` / `description`).
 - **PC Reticulum config** still lists the two dead testnet hosts and none of
   the new nodes; copy changes back if wanted.
 
@@ -437,6 +455,7 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 ~/RoboCore/.venv/bin/rnstatus                                       # Reticulum interfaces
 sudo systemctl restart rnsd                                          # after editing ~/.reticulum/config
 cd ~/RoboCore && .venv/bin/python add_channel.py list               # radio channels
+cd ~/RoboCore && .venv/bin/python db_init.py --check                # databases
 ```
 
 ## Commit history
@@ -480,4 +499,6 @@ cd ~/RoboCore && .venv/bin/python add_channel.py list               # radio chan
 | `9f6f64f` | Notes: everything from 2026-12-09 |
 | `9893ecd` | Room server research |
 | `85d8b76` | Spec: store-and-forward, rooms, federation; `data/` gitignored |
-| (this commit) | Notes: everything from 2026-12-09 |
+| `0537ebc` | Notes: everything from 2026-12-09 |
+| `e585ea5` | Databases: state + log schema v1, config table, `db_init.py`; spec for info, playback, users, room-style commands |
+| (this commit) | Notes: databases built |
