@@ -1,0 +1,52 @@
+#!/bin/bash
+# Install the RoboCore listener as a systemd service.
+# Run once on the Pi:   sudo bash ~/RoboCore/systemd/install_service.sh
+#
+# - removes the old cron @reboot entry and stops a cron-started listener
+# - installs /etc/systemd/system/robocore-listener.service (Restart=always)
+# - adds a narrow sudo rule so radiomanalpha can start/stop/restart only
+#   this service without a password (used when updating code over SSH)
+# - enables the service at boot and starts it now
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "Run with sudo: sudo bash $0" >&2
+    exit 1
+fi
+
+USER_NAME=radiomanalpha
+DIR="$(cd "$(dirname "$0")" && pwd)"
+UNIT=robocore-listener
+SUDOERS=/etc/sudoers.d/robocore-listener
+
+echo "== removing cron @reboot entry"
+( crontab -u "$USER_NAME" -l 2>/dev/null | grep -v '[l]istener[.]py' || true ) \
+    | crontab -u "$USER_NAME" -
+crontab -u "$USER_NAME" -l 2>/dev/null || echo "(crontab now empty)"
+
+echo "== stopping any listener started outside systemd"
+pkill -u "$USER_NAME" -f '[l]istener[.]py' || true
+sleep 2
+
+echo "== installing unit"
+mkdir -p "/home/$USER_NAME/RoboCore/logs"
+chown "$USER_NAME:$USER_NAME" "/home/$USER_NAME/RoboCore/logs"
+install -m 644 "$DIR/$UNIT.service" "/etc/systemd/system/$UNIT.service"
+
+echo "== installing sudo rule"
+TMP="$(mktemp)"
+cat > "$TMP" <<EOF
+$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl start $UNIT, /usr/bin/systemctl stop $UNIT, /usr/bin/systemctl restart $UNIT
+EOF
+if visudo -cf "$TMP"; then
+    install -m 440 "$TMP" "$SUDOERS"
+else
+    echo "sudo rule failed validation; not installed" >&2
+fi
+rm -f "$TMP"
+
+echo "== enabling and starting"
+systemctl daemon-reload
+systemctl enable --now "$UNIT"
+sleep 3
+systemctl --no-pager status "$UNIT" | head -n 12

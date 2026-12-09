@@ -1,0 +1,20 @@
+[Unit]
+Description=RoboCore MeshCore command listener
+After=network-online.target time-sync.target
+Wants=network-online.target
+# Keep retrying forever instead of giving up after repeated failures
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=radiomanalpha
+WorkingDirectory=/home/radiomanalpha/RoboCore
+ExecStart=/home/radiomanalpha/RoboCore/.venv/bin/python listener.py
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=10
+StandardOutput=append:/home/radiomanalpha/RoboCore/logs/listener.log
+StandardError=append:/home/radiomanalpha/RoboCore/logs/listener.log
+
+[Install]
+WantedBy=multi-user.target

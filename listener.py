@@ -15,8 +15,10 @@ On startup it also sets the radio's clock from the Pi once NTP has synced,
 so it replaces the separate sync_radio_time.py boot job. It sends a flood
 advert at startup and every 12 hours after that.
 
-The radio's serial port can only be used by one program at a time: stop the
-listener before running radio_info.py or sync_radio_time.py by hand.
+Runs as the systemd service robocore-listener (see systemd/). The radio's
+serial port can only be used by one program at a time: stop the service
+(sudo systemctl stop robocore-listener) before running radio_info.py or
+sync_radio_time.py by hand.
 
 Usage:
     python listener.py                 # uses /dev/ttyACM0

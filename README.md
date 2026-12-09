@@ -63,20 +63,27 @@ sudo visudo -cf /etc/sudoers.d/robocore-reboot
 
 ### Running the listener at boot
 
-Installed in the Pi user's crontab (`crontab -l`):
-
-```
-@reboot cd ~/RoboCore && .venv/bin/python listener.py >> ~/RoboCore/logs/listener.log 2>&1
-```
-
-Only one program can use the radio's serial port at a time. To run
-`radio_info.py` or `sync_radio_time.py` by hand, stop the listener first and
-start it again afterwards:
+The listener runs as the systemd service `robocore-listener`
+([systemd/robocore-listener.service](systemd/robocore-listener.service)):
+it starts at boot and is restarted 10 s after any crash, forever.
+One-time install (replaces the old cron `@reboot` entry):
 
 ```bash
-pkill -f listener.py
-cd ~/RoboCore && nohup .venv/bin/python listener.py >> logs/listener.log 2>&1 &
+sudo bash ~/RoboCore/systemd/install_service.sh
 ```
+
+The install also adds `/etc/sudoers.d/robocore-listener`, so start / stop /
+restart of this one service works without a password:
+
+```bash
+sudo systemctl restart robocore-listener    # after git pull
+sudo systemctl stop robocore-listener       # before radio_info.py etc.
+sudo systemctl start robocore-listener
+systemctl status robocore-listener          # no sudo needed
+```
+
+Only one program can use the radio's serial port at a time, so stop the
+service before running `radio_info.py` or `sync_radio_time.py` by hand.
 
 Watch it live with `tail -f ~/RoboCore/logs/listener.log`.
 
