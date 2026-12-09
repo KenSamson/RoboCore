@@ -13,7 +13,14 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     advert  -> send a flood advert now (restarts the 12-hour timer); refused
                if any advert went out in the last 5 minutes
     reboot  -> reboot the Pi after 10 s (needs passwordless sudo, see README)
+    info    -> every channel and whether it's logged; `info #test` for one
+               (also answered for anyone, not just ALLOWED_SENDERS, see
+               [bot] public_commands)
     help    -> list of commands
+
+In a channel, anyone can post `!info` (what this channel is, whether it's
+logged) or `!help`; the bot answers in the channel, at most once per
+[channel:*] info_cooldown_s per channel.
 
 Only senders in ALLOWED_SENDERS get answers (others are logged and ignored).
 
@@ -49,7 +56,7 @@ from datetime import datetime
 
 from meshcore import EventType, MeshCore
 
-from robodb import RoboDB, split_sender
+from robodb import YES, RoboDB, channel_kind, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
 
 PORT_ARG = sys.argv[1] if len(sys.argv) > 1 else None
@@ -64,6 +71,11 @@ ALLOWED_SENDERS = {
 }
 
 MAX_REPLY = 150  # MeshCore direct messages are limited to ~160 bytes
+CHAN_MAX = 130   # channel posts: 160 bytes includes "RoboCore-One: "
+PUBLIC_COMMANDS = {"info"}  # DM commands anyone may use ([bot] public_commands)
+PUBLIC_COOLDOWN_S = 30      # per sender, for those
+_public_reply_at: dict[str, float] = {}
+_chan_reply_at: dict[str, float] = {}  # channel -> last in-channel reply
 
 ADVERT_EVERY_S = 12 * 3600  # flood advert interval; the first goes out at startup
 _last_advert: float | None = None  # monotonic time of last advert, survives reconnects
@@ -132,7 +144,7 @@ def load_settings() -> None:
     """(Re)read settings from the config table; missing ones keep defaults."""
     global PORT, BAUD, RECONNECT_DELAY_S, ALLOWED_SENDERS, REPORT_TO, MAX_REPLY
     global ADVERT_EVERY_S, ADVERT_MIN_GAP_S, ADVERT_ACK_DELAY_S, DUP_WINDOW_S
-    global MAX_CHANNELS, REBOOT_DELAY_S
+    global MAX_CHANNELS, REBOOT_DELAY_S, CHAN_MAX, PUBLIC_COMMANDS, PUBLIC_COOLDOWN_S
     global ACK_RETRY_AFTER_S, ACK_FLOOD_AFTER_S, ACK_FINAL_WAIT_S
     PORT = PORT_ARG or db.get("radio", "port", PORT) or PORT
     BAUD = db.get_int("radio", "baud", BAUD)
@@ -143,6 +155,10 @@ def load_settings() -> None:
     REPORT_TO = (db.get("bot", "report_to", REPORT_TO) or REPORT_TO).lower()
     MAX_REPLY = db.get_int("messages", "max_reply", MAX_REPLY)
     DUP_WINDOW_S = db.get_int("messages", "dup_window_s", DUP_WINDOW_S)
+    CHAN_MAX = db.get_int("messages", "max_chan_reply", CHAN_MAX)
+    PUBLIC_COMMANDS = {c.lower() for c in
+                       db.get_list("bot", "public_commands", sorted(PUBLIC_COMMANDS))}
+    PUBLIC_COOLDOWN_S = db.get_int("bot", "public_cooldown_s", PUBLIC_COOLDOWN_S)
     ADVERT_EVERY_S = db.get_int("adverts", "every_h", ADVERT_EVERY_S // 3600) * 3600
     ADVERT_MIN_GAP_S = db.get_int("adverts", "min_gap_s", ADVERT_MIN_GAP_S)
     ADVERT_ACK_DELAY_S = db.get_int("adverts", "ack_delay_s", ADVERT_ACK_DELAY_S)
@@ -637,7 +653,94 @@ async def cmd_leave(mc: MeshCore, msg: dict) -> str:
 
 
 async def cmd_help(mc: MeshCore, msg: dict) -> str:
-    return "Commands: " + ", ".join(COMMANDS) + " (join/leave #name)"
+    return "Commands: " + ", ".join(COMMANDS) + " (join/leave #name, info #name)"
+
+
+# ---------- info ----------
+
+def find_channel(arg: str) -> tuple[int, str] | None:
+    """A channel on the radio by name, ignoring case; '#' optional."""
+    arg = arg.strip().lower()
+    for idx, name in _channels.items():
+        if name.lower() in (arg, "#" + arg.lstrip("#")):
+            return idx, name
+    return None
+
+
+def logged_text(name: str, short: bool = False) -> str:
+    if db.chan_logged(name):
+        return "logged: yes" if short else "logged: yes, text kept"
+    keep = db.chan_int(name, "keep", 500)
+    return "logged: no" if short else f"logged: no (last {keep} in RAM only)"
+
+
+def channel_info(name: str, limit: int) -> str:
+    """One line about a channel, cut to limit (description is cut first)."""
+    tail = f" | {logged_text(name)}"
+    desc = str(db.chan(name, "description", "") or "")
+    room = limit - len(name) - 2 - len(tail)
+    if len(desc) > room:  # ASCII "...": limits are in bytes
+        desc = desc[:max(room - 3, 0)] + "..."
+    return f"{name}: {desc}{tail}"[:limit]
+
+
+async def cmd_info(mc: MeshCore, msg: dict) -> str | list[str]:
+    parts = (msg.get("text") or "").split(maxsplit=1)
+    await load_channels(mc)
+    if len(parts) > 1:
+        found = find_channel(parts[1])
+        if found is None:
+            return f"No channel '{parts[1][:20]}' here. Try: info"
+        idx, name = found
+        line = channel_info(name, MAX_REPLY - 20)
+        return f"{line} ({channel_kind(name)}, slot {idx})"[:MAX_REPLY]
+    if not _channels:
+        return "No channels"
+    items = [f"{n} {'logged' if db.chan_logged(n) else 'not logged'}"
+             for n in _channels.values()]
+    out, cur = [], "Channels: "
+    for it in items:  # pack into messages of at most MAX_REPLY
+        add = it if cur.endswith(": ") else ", " + it
+        if len(cur) + len(add) > MAX_REPLY:
+            out.append(cur)
+            cur, add = "", it
+        cur += add
+    out.append(cur + ". info #name for more")
+    if len(out[-1]) > MAX_REPLY:
+        out[-1:] = [cur, "info #name for more"]
+    return out if len(out) > 1 else out[0]
+
+
+async def chan_command(mc: MeshCore, idx: int, chan: str, sender, word: str) -> None:
+    """Answer !info / !help posted in a channel (on that channel)."""
+    if str(db.chan(chan, "commands", "yes")).strip().lower() not in YES:
+        return
+    cool = db.chan_int(chan, "info_cooldown_s", 300)
+    now = time.monotonic()
+    last = _chan_reply_at.get(chan)
+    if last is not None and now - last < cool:
+        log(f"   {word} in {chan} from {sender}: cooldown, "
+            f"{int(cool - (now - last))}s left")
+        return
+    _chan_reply_at[chan] = now
+    me = _self_info.get("name") or "the bot"
+    if word == "!info":
+        text = channel_info(chan, CHAN_MAX)
+    else:
+        text = f"!info = about this channel and if it's logged. DM {me}: info"
+    text = text[:CHAN_MAX]
+    # let repeaters finish carrying the post we're answering
+    await asyncio.sleep(ADVERT_ACK_DELAY_S)
+    r = await mc.commands.send_chan_msg(idx, text)
+    failed = r.type == EventType.ERROR
+    log(f"-> [{chan}] {text!r}" + (f"  (send failed: {r.payload})" if failed else ""))
+    logged = db.chan_logged(chan)
+    msglog("OUT", "chan", chan, "", text if logged else "",
+           f"FAILED {r.payload}" if failed else f"sent (answer to {word} from {sender})",
+           channel=chan, peer_name=me, db_text=text if logged else None)
+
+
+CHAN_COMMANDS = {"!info", "!help"}
 
 
 COMMANDS = {
@@ -650,6 +753,7 @@ COMMANDS = {
     "channels": cmd_channels,
     "join": cmd_join,
     "leave": cmd_leave,
+    "info": cmd_info,
     "help": cmd_help,
 }
 
@@ -768,7 +872,16 @@ async def handle_message(mc: MeshCore, event) -> None:
     if contact:
         db.user_heard(contact.get("public_key", ""), name,
                       owner=prefix in ALLOWED_SENDERS)
-    if "*" not in ALLOWED_SENDERS and prefix not in ALLOWED_SENDERS:
+    word = text.split()[0].lower() if text else ""
+    public = word in PUBLIC_COMMANDS and word in COMMANDS
+    if "*" not in ALLOWED_SENDERS and prefix not in ALLOWED_SENDERS and public:
+        now = time.monotonic()
+        if now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
+            log(f"   ignored: {word} from {prefix} again within {PUBLIC_COOLDOWN_S}s")
+            msglog("IN", "ignored", name, prefix, text, info + " (public cooldown)", **ev)
+            return
+        _public_reply_at[prefix] = now
+    elif "*" not in ALLOWED_SENDERS and prefix not in ALLOWED_SENDERS:
         log(f"   ignored: {prefix} not in ALLOWED_SENDERS")
         msglog("IN", "ignored", name, prefix, text, info, **ev)
         return
@@ -789,22 +902,24 @@ async def handle_message(mc: MeshCore, event) -> None:
     _msgs_since_boot += 1
     _msgs_since_report += 1
 
-    word = text.split()[0].lower() if text else ""
     handler = COMMANDS.get(word)
     try:
         reply = await handler(mc, msg) if handler else \
             f"Unknown '{word[:20]}'. Try: help"
     except Exception as exc:
         reply = f"error: {exc}"
-    reply = reply[:MAX_REPLY]
-
-    r, ts = await send_text(mc, contact or prefix, reply)
-    failed = r.type == EventType.ERROR
-    log(f"-> {name}: {reply!r}" +
-        (f"  (send failed: {r.payload})" if failed else ""))
-    msglog("OUT", "reply", name, prefix, reply,
-           sent_info(mc, contact or prefix, ts, r, name, prefix, reply,
-                     "reply"))
+    replies = reply if isinstance(reply, list) else [reply]
+    for i, reply in enumerate(replies):
+        reply = reply[:MAX_REPLY]
+        if i:
+            await asyncio.sleep(2)  # give the previous one a moment on air
+        r, ts = await send_text(mc, contact or prefix, reply)
+        failed = r.type == EventType.ERROR
+        log(f"-> {name}: {reply!r}" +
+            (f"  (send failed: {r.payload})" if failed else ""))
+        msglog("OUT", "reply", name, prefix, reply,
+               sent_info(mc, contact or prefix, ts, r, name, prefix, reply,
+                         "reply"))
 
 
 async def load_channels(mc: MeshCore) -> None:
@@ -887,6 +1002,9 @@ async def run_once() -> None:
                 if db.get("logging", "unlogged", "meta") != "skip":
                     msglog("IN", "chan", chan, "", "", f"{info} not-logged",
                            db_text=None, **ev)
+            word = body.split()[0].lower() if body.split() else ""
+            if word in CHAN_COMMANDS and idx in _channels:
+                asyncio.create_task(chan_command(mc, idx, chan, sender, word))
         except Exception as exc:
             log(f"channel handler error: {exc}")
 

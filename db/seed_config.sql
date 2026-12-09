@@ -12,6 +12,8 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('bot', 'tag',   '',             'short tag for federation (e.g. KC); empty until decided', 'seed'),
 ('bot', 'owner', 'RadioManAlpha','owner node name (identity is the key in users)', 'seed'),
 ('bot', 'allowed_senders', '0ef56ae89e98', 'key prefixes (12 hex, comma-separated) whose DMs run commands; * = anyone', 'seed'),
+('bot', 'public_commands',   'info', 'DM commands anyone may use, not only allowed_senders (comma-separated)', 'seed'),
+('bot', 'public_cooldown_s', '30',   'a non-allowed sender gets at most one answer per this many seconds', 'seed'),
 ('bot', 'report_to',       '0ef56ae89e98', 'key prefix that gets the status report and reboot notice', 'seed'),
 
 -- [radio]
@@ -27,6 +29,7 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 
 -- [messages]
 ('messages', 'max_reply',    '150', 'replies are cut to this many characters', 'seed'),
+('messages', 'max_chan_reply', '130', 'longest channel post by the bot (160 bytes includes the bot name)', 'seed'),
 ('messages', 'dup_window_s', '900', 'a resent DM (same sender, timestamp, text) within this is ignored', 'seed'),
 
 -- [reboot]
