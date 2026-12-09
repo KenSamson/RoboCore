@@ -142,6 +142,11 @@ DB logging + settings from config since 13:28; rnsd with 10 interfaces up;
 **delivery engine** live since 14:11 (state DB v3; startup report queued,
 sent and ACKed in 2.0 s). Index audit at scale (1M events) done 14:20:
 state v4 / log v2 indexes deployed; see §9.
+**Retry ladder + parking on air** (14:25–14:28, RadioManAlpha switched
+off): resent at 32 s, flooded at 63 s, noack + parked at 95 s, second
+message held; RadioManAlpha back on, DM `queue` → resumed, `queue` reply
+first (flood: path had been reset), then both held messages in order, all
+ACKed in ~0.6 s. `queue` over the mesh verified too.
 
 **Tested only with the fake radio:** roles (`allow`/`deny`/`block`/`perms`/
 `users`, 22 cases), unlogged channels (RAM ring, text kept off disk),
@@ -151,10 +156,8 @@ path reset, parking/resume, stale replies dropped, late/early ACKs, ACK
 after a restart, send errors, max_inflight, expiry) and replies through
 the listener.
 
-**Never tested:** flood retry, `noack` and parking on air (switch
-RadioManAlpha off, wait for something to be sent to it, switch on and DM
-the bot: the parked message should follow); `queue` / `unpark` over the
-mesh; a restart while a DM is in flight on air; `leave #name` over the mesh; Geeks in the phone app (QR scan) and
+**Never tested:** `unpark` over the mesh; resume triggered by an advert
+(only by a DM so far); a restart while a DM is in flight on air; `leave #name` over the mesh; Geeks in the phone app (QR scan) and
 the bot's `!info` answer there; roles with a real second person; rnsd
 across a reboot; radio clock after full power loss.
 
