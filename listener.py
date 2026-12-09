@@ -33,6 +33,7 @@ Usage:
 import asyncio
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -61,6 +62,7 @@ _seen_msgs: dict[tuple, float] = {}  # (key prefix, sender_timestamp, text) -> m
 DUP_WINDOW_S = 15 * 60  # how long a message id is remembered for duplicate checks
 _channels: dict[int, str] = {}  # channel index -> name, read from the radio
 MAX_CHANNELS = 40  # upper bound when listing channel slots
+_channel_slots = 0  # how many channel slots the radio has (found by load_channels)
 
 # Who gets the status report sent with each flood advert.
 REPORT_TO = "0ef56ae89e98"  # RadioManAlpha
@@ -366,8 +368,64 @@ async def cmd_advert(mc: MeshCore, msg: dict) -> str:
     return "Flood advert sent"
 
 
+HASHTAG_RE = re.compile(r"^#[a-z0-9][a-z0-9_-]{0,30}$")
+
+
+def hashtag_arg(msg: dict) -> str | None:
+    """The `#name` argument of a join/leave command, lower-cased, or None."""
+    parts = (msg.get("text") or "").split()
+    if len(parts) != 2:
+        return None
+    name = parts[1].lower()
+    if not name.startswith("#"):
+        name = "#" + name
+    return name if HASHTAG_RE.match(name) else None
+
+
+async def cmd_channels(mc: MeshCore, msg: dict) -> str:
+    await load_channels(mc)
+    used = ", ".join(f"{i}={n}" for i, n in _channels.items()) or "none"
+    return f"Channels ({len(_channels)}/{_channel_slots} slots): {used}"
+
+
+async def cmd_join(mc: MeshCore, msg: dict) -> str:
+    """Add a hashtag channel; its key is derived from the name."""
+    name = hashtag_arg(msg)
+    if name is None:
+        return "Usage: join #name (hashtag channels only; a-z 0-9 _ -)"
+    await load_channels(mc)
+    if name in _channels.values():
+        return f"Already in {name}"
+    free = next((i for i in range(_channel_slots) if i not in _channels), None)
+    if free is None:
+        return f"No free channel slot ({_channel_slots} used). leave one first"
+    r = await mc.commands.set_channel(free, name)  # key = sha256(name)[:16]
+    if r.type == EventType.ERROR:
+        return f"join {name} failed: {r.payload}"
+    await load_channels(mc)
+    log(f"joined {name} in slot {free}")
+    return f"Joined {name} (slot {free}); its messages are now logged"
+
+
+async def cmd_leave(mc: MeshCore, msg: dict) -> str:
+    """Remove a hashtag channel (private channels: add_channel.py on the Pi)."""
+    name = hashtag_arg(msg)
+    if name is None:
+        return "Usage: leave #name (hashtag channels only)"
+    await load_channels(mc)
+    idx = next((i for i, n in _channels.items() if n.lower() == name), None)
+    if idx is None:
+        return f"Not in {name}"
+    r = await mc.commands.set_channel(idx, "", bytes(16))  # empty slot
+    if r.type == EventType.ERROR:
+        return f"leave {name} failed: {r.payload}"
+    await load_channels(mc)
+    log(f"left {name} (slot {idx})")
+    return f"Left {name} (slot {idx} free)"
+
+
 async def cmd_help(mc: MeshCore, msg: dict) -> str:
-    return "Commands: " + ", ".join(COMMANDS)
+    return "Commands: " + ", ".join(COMMANDS) + " (join/leave #name)"
 
 
 COMMANDS = {
@@ -377,6 +435,9 @@ COMMANDS = {
     "where": cmd_where,
     "advert": cmd_advert,
     "reboot": cmd_reboot,
+    "channels": cmd_channels,
+    "join": cmd_join,
+    "leave": cmd_leave,
     "help": cmd_help,
 }
 
@@ -521,16 +582,24 @@ async def handle_message(mc: MeshCore, event) -> None:
 
 async def load_channels(mc: MeshCore) -> None:
     """Read the radio's channel names (never the secrets) into _channels."""
-    _channels.clear()
+    global _channel_slots
+    found: dict[int, str] = {}
+    slots = 0
     for idx in range(MAX_CHANNELS):
         r = await mc.commands.get_channel(idx)
         if r.type == EventType.ERROR:
             break  # past the radio's last channel slot
+        slots = idx + 1
         name = (r.payload.get("channel_name") or "").strip()
         if name:
-            _channels[idx] = name
-    log("channels: " + (", ".join(f"{i}={n}" for i, n in _channels.items())
-                        or "none"))
+            found[idx] = name
+    changed = found != _channels or slots != _channel_slots
+    _channels.clear()
+    _channels.update(found)
+    _channel_slots = slots
+    if changed:
+        log(f"channels ({slots} slots): " +
+            (", ".join(f"{i}={n}" for i, n in _channels.items()) or "none"))
 
 
 async def run_once() -> None:

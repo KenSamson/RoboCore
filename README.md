@@ -33,6 +33,11 @@ python radio_info.py
   (battery, location, environment) from RoboCore-One: sets the radio's
   telemetry modes to per-contact and the contact's permission flags. Stop the
   listener first.
+- `add_channel.py list | add NAME | remove NAME` — manage the radio's
+  channels, mainly for **private** channels (asks for the 32-hex secret or
+  share link with hidden input; never pass it on the command line or commit
+  it). Stops and restarts the listener itself. Full instructions are at the
+  top of the script.
 - `listener.py` — stays connected to the radio and answers direct messages
   from allowed senders (`ALLOWED_SENDERS`, by public-key prefix):
 
@@ -44,6 +49,9 @@ python radio_info.py
   | `where`  | at once: your location from your last advert + distance; then a second message with your live telemetry: GPS, altitude, distance, battery, temperature and any other sensors (your node must allow telemetry/location for RoboCore-One) |
   | `advert` | sends a flood advert now (next scheduled one is 12 h later); refused with a wait time if any advert went out in the last 5 min |
   | `reboot` | `Rebooting in 10s`, then reboots the Pi (needs the sudo rule below) |
+  | `channels` | the radio's channel slots and names |
+  | `join #name` | adds a hashtag channel (key comes from the name) so its messages get logged |
+  | `leave #name` | removes a hashtag channel |
   | `help`   | list of commands                                          |
 
   On startup it also sets the radio's clock from the Pi, so it replaces the

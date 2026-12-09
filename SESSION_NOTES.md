@@ -26,7 +26,7 @@ was tested over the mesh, including remote reboot and crash recovery.
 | Mesh link | Two-way DMs with **RadioManAlpha** confirmed (ack received, replies read); RoboCore-One now has a direct, zero-hop route to it |
 | Listener | `listener.py` running as systemd service `robocore-listener` (starts at boot, auto-restarts 10 s after a crash) |
 | Crash restart | Tested ✅: `kill -9` at 23:52:02 → systemd restarted it, back listening 23:52:13 (`NRestarts=1`) |
-| Commands over mesh | `ping`, `temp`, `status`, `where`, `advert`, `reboot`, `help` — all tested from RadioManAlpha ✅ |
+| Commands over mesh | `ping`, `temp`, `status`, `where`, `advert`, `reboot`, `help` — all tested from RadioManAlpha ✅; `channels`, `join #name`, `leave #name` added 2026-12-09 |
 | RadioManAlpha location | Known from its advert ✅ and from live telemetry ✅ (≈0.5 km from RoboCore-One, altitude ≈260 m; telemetry permission for RoboCore-One granted in the app on RadioManAlpha) |
 | RoboCore-One telemetry | Radio telemetry modes base/loc/env = 1 (per-contact); RadioManAlpha flags `0x0e` (base + location + environment) — set by `grant_telemetry.py`, read back ✅. Tested from the app ✅: battery and temperature, **no location** (the radio has no GPS; telemetry location comes only from a GPS sensor, not the advert position). Answered by the radio firmware, so it doesn't appear in the Pi's logs |
 | Remote reboot | `reboot` over the mesh tested ✅ (23:36:56 request → back up and reporting 23:38:08) |
@@ -125,7 +125,9 @@ telemetry/location permission for the RoboCore-One contact.
    | `where` | At once: `You (advert 12-09 00:07): 38.7xxxx,-94.5xxxx, 0.49km from me \| asking telemetry...`; ~3 s later: `Telemetry: 38.7xxxx,-94.5xxxx alt 258m, 0.50km from me \| batt 4.13V \| temp 26.2C` (or `no reply` after ~15 s without permission) |
    | `advert` | `Flood advert sent` (restarts the 12-hour timer), or `Advert skipped: last one 44s ago. Try again in 4m15s` within 5 min of any advert |
    | `reboot` | `Rebooting in 10s`, then reboots the Pi |
-   | `help` | `Commands: ping, temp, status, where, advert, reboot, help` |
+   | `channels` | channel slots and names on the radio |
+   | `join #name` / `leave #name` | add / remove a hashtag channel (its messages get logged) |
+   | `help` | `Commands: ping, temp, status, where, advert, reboot, channels, join, leave, help (join/leave #name)` |
    | anything else | `Unknown '<word>'. Try: help` |
 
    Commands are case-insensitive (`Ping` works). `msgs N new/M boot` = messages handled since the last 12-hour report /
@@ -204,9 +206,15 @@ of 415 MB, 4% of 117 GB SD used.
   pulls them off the radio, but the listener had no `CHANNEL_MSG_RECV`
   handler. Now logged as `IN chan`. The radio only hears channels it has the
   name + secret for; RoboCore-One has just `0=Public` (listed in
-  `listener.log` at each start). Others are added with
-  `mc.commands.set_channel(idx, name, secret)` (listener stopped) or by
-  hand in the app.
+  `listener.log` at each start).
+- **Channels can't be discovered from the air:** a channel packet carries
+  only a 1-byte channel hash plus ciphertext, no name. Hashtag channels'
+  keys are `sha256("#name")[:16]`, so they can be added by name alone:
+  mesh commands `join #name` / `leave #name` / `channels` (the listener does
+  it without a restart). Private channels need the 16-byte secret:
+  `add_channel.py add NAME` on the Pi (hidden prompt; restarts the
+  listener). Removing a channel = setting the slot to an empty name and
+  zero secret.
 - **Telemetry permissions (MeshCore firmware, `examples/companion_radio/MyMesh.cpp`):**
   the node has three modes — base (battery), location, environment — each
   0 = deny (default), 1 = per-contact flags, 2 = allow everyone. Contact flag
@@ -295,4 +303,5 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `874427b` | `CLAUDE.md` / `AGENTS.md` handoff for AI assistants |
 | `29ecfa0` | Ignore resent duplicate DMs; 3 s pause before a commanded advert |
 | `3784144` | Log channel messages; list the radio's channels at startup |
-| (this commit) | Notes: channels |
+| `2557b59` | Notes: channels |
+| (this commit) | `join` / `leave` / `channels` commands; `add_channel.py` for private channels |
