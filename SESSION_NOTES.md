@@ -16,8 +16,8 @@ along the way. See [README.md](README.md) for day-to-day usage.
 | Crash restart | Tested ✅: `kill -9` at 23:52:02 → systemd restarted it, back listening 23:52:13 (`NRestarts=1`) |
 | Commands over mesh | `ping`, `temp`, `status`, `reboot`, `help` — all tested from RadioManAlpha ✅ |
 | Remote reboot | `reboot` over the mesh tested ✅ (23:36:56 request → back up and reporting 23:38:08) |
-| Boot behaviour | Tested by 3 reboots under cron ✅: listener starts, waits for NTP, sets radio clock, sends reboot notice + flood advert + report. Not yet re-tested with a reboot since moving to systemd |
-| Message log | `logs/messages.log` live; OUT entries verified, IN entries not yet seen (no command sent since it started) |
+| Boot behaviour | Tested ✅ (3 reboots under cron, 1 under systemd at 23:53): listener starts, waits for NTP (~40 s), sets radio clock, sends reboot notice + flood advert + report |
+| Message log | `logs/messages.log` verified ✅ for IN (`cmd`) and OUT (`reply`, `reboot-notice`, `advert`, `report`) |
 
 ## What's in the repo
 
@@ -116,10 +116,9 @@ of 415 MB, 4% of 117 GB SD used.
 
 - **Power-loss test of the radio clock:** the reboots kept the radio powered,
   so we haven't seen the listener fix a fully reset radio clock.
-- **Verify IN lines in `messages.log`:** send any command and check
-  `tail ~/RoboCore/logs/messages.log`.
-- **Reboot under systemd:** send `reboot` over the mesh once to confirm the
-  service comes back at boot (expected: reboot notice + advert + report).
+- **No SNR on incoming DMs:** the radio reports `snr=None` for direct
+  messages, so `ping` only says `pong`. Signal info would need another source
+  (e.g. the radio's RX log / stats).
 - **Log growth:** logs grow forever; add logrotate (or size-based rotation)
   at some point.
 - **Acks:** "sent" in the message log means the radio accepted it, not that
