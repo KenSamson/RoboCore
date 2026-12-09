@@ -1,7 +1,8 @@
 # RoboCore — specification for store-and-forward, rooms and bot federation
 
-Status: **draft spec** (2026-12-09). Databases built (schema v1, empty,
-on the Pi); no code uses them yet. Builds on what runs today
+Status: **draft spec** (2026-12-09). Databases built (schema v1) and in
+use: the listener reads its settings from `config` and logs everything to
+the log DB (phase 0b, first part). The rest is not built yet. Builds on what runs today
 (`listener.py`: commands, ACK tracking with 30/60/90 s retries, duplicate
 filter, channel logging; `rnsd` + LXMF installed) and on
 [room-server-research.md](room-server-research.md) and
@@ -570,7 +571,7 @@ text) so a copy of it alone is enough for searches and recaps.
 | Phase | Delivers | Test |
 |---|---|---|
 | 0a | **Done:** both databases created on the Pi (`db_init.py`, schema v1, config seeded) | `db_init.py --check` |
-| 0b | Listener writes the log DB (events, channel `logged`/`keep`, RAM ring) and fills `users`, `channels`, `contacts_seen`; `info`/`!info`; ACK/retry state moved into `deliveries`; round-robin engine | restart mid-retry resumes; `!info` on #test |
+| 0b | **Done (2026-12-09):** listener settings from `config` (re-read every minute); every event to the log DB (channel `logged`, RAM ring for unlogged); fills `radios`, `channels`, `users`, `contacts_seen`; old `messages.log` imported. **Still to do:** `info`/`!info`; ACK/retry state moved into `deliveries`; round-robin engine | restart mid-retry resumes; `!info` on #test |
 | 1 | Playback `last`/`days`/`stop`; profile commands (`me`, `set`, …); `get`/`set` config; local DM relay `@name`, mailbox, parking, receipts | RadioManAlpha ↔ a second local node |
 | 2 | Local rooms (join/post/catch-up/reports), room-server-style CLI | 2–3 local members |
 | 3 | Reticulum people as addresses (LXMF in/out) | Sideband/MeshChat user ↔ RadioManAlpha |
@@ -588,15 +589,15 @@ Answered 2026-12-09: logging is kept forever with a per-channel/room
 `logged` setting and a `keep` count (500), unlogged channels in RAM like
 the room server, playback shows at most 100, round-robin delivery,
 settings in an INI-style config table, users table with opt-in info,
-room-server-style commands.
+room-server-style commands. New channels are logged by default.
 
 Still open:
 1. Who may use relays/rooms: only people the owner adds, anyone who
    joins, or anyone on the mesh with limits? (`[users] open_signup`)
 2. Receipts: on by default (more airtime) or off?
 3. Message TTL default (7 days?) and per-room overrides?
-4. Default `logged` for a *newly seen* channel: `yes` (seeded) or `no`?
-   And for unlogged channels, keep metadata rows (`meta`) or nothing?
+4. For unlogged channels, keep metadata rows (`meta`, current) or nothing?
+   (New channels are logged by default — decided 2026-12-09.)
 5. `forget me`: also blank the person's name/key in old log rows?
 6. Bot tag for RoboCore-One (e.g. `KC`)? Who runs the second bot, and
    where?
