@@ -8,14 +8,15 @@ contact as a DM.
 ## What is in place (2026-12-09)
 
 - `rns` 1.6.2 and `lxmf` 1.3.2 in `~/RoboCore/.venv` on the Pi.
-- `~/.reticulum/config` is a byte-identical copy of the Windows PC's config
-  (not in git): transport enabled, shared instance on 37428/37429,
-  AutoInterface off, RNode (COM11) off, three TCP client interfaces.
+- `~/.reticulum/config` started as a copy of the Windows PC's config (not
+  in git; shared instance on 37428/37429, AutoInterface off, RNode off).
+  On the Pi, **transport is off** (plain client, no routing for others),
+  the two dead testnet hosts are disabled, and 8 public nodes were added
+  (4 US, 4 abroad); with pi.kcmo.net, 9 TCP interfaces are up. Details
+  in SESSION_NOTES.md, "Reticulum".
 - `rnsd -s` runs as the shared instance (log: `~/.reticulum/logfile`).
-  Of the three TCP hosts only the third one (the PC config's
-  "TCP Client Interface") is up; it passes traffic both ways and paths
-  are learned through it. The two public testnet hosts (Amsterdam,
-  BetweenTheBorders) fail from the PC too: timeout / connection refused.
+- With transport off the bot can still send and receive its own LXMF
+  messages through any connected node; it just doesn't carry others'.
 - `systemd/rnsd.service` + `systemd/install_rnsd.sh` make rnsd a boot
   service (installed 2026-12-09; enabled at boot).
 - Memory: rnsd ≈ 43 MB RSS, listener ≈ 27 MB, ~210 MB still available.

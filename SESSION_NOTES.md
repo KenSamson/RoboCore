@@ -1,4 +1,4 @@
-# RoboCore — Session Notes (evening of 2026-12-08 → 00:20 on 2026-12-09)
+# RoboCore — Session Notes (evening of 2026-12-08 → 11:00 on 2026-12-09)
 
 What was built, what works, what's in place on the Pi, and what we learned
 along the way. See [README.md](README.md) for day-to-day usage.
@@ -14,6 +14,19 @@ commands over the mesh (`ping`, `temp`, `status`, `where`, `advert`,
 status report every 12 hours, announces reboots, logs every message, and
 rotates its logs. Both nodes now share telemetry with each other. Everything
 was tested over the mesh, including remote reboot and crash recovery.
+
+## 2026-12-09 morning in one paragraph
+
+Fixed the `advert` command answering "skipped" every time (it was a
+resent copy of the same DM, not the timer), made the listener log channel
+messages and added `channels` / `join #name` / `leave #name` so hashtag
+channels can be followed over the mesh (`#test` verified). Added
+`add_channel.py` for private channels, including `create` with a QR code
+and an owner-only `secrets/` folder. Installed Reticulum (`rns` + `lxmf`)
+on the Pi with the PC's config, made `rnsd` a boot service, turned off
+transport (routing for others), and added 8 tested public nodes (4 US,
+4 abroad). The MeshCore⇄Reticulum relay was researched and designed
+([docs/reticulum-relay.md](docs/reticulum-relay.md)) but not built.
 
 ## Current status at a glance
 
@@ -33,6 +46,11 @@ was tested over the mesh, including remote reboot and crash recovery.
 | Boot behaviour | Tested ✅ (3 reboots under cron, 1 under systemd at 23:53): listener starts, waits for NTP (~40 s), sets radio clock, sends reboot notice + flood advert + report |
 | Message log | `logs/messages.log` verified ✅ for IN (`cmd`) and OUT (`reply`, `reboot-notice`, `advert`, `report`) |
 | Log rotation | `/etc/logrotate.d/robocore` installed ✅; forced rotation at 23:58 produced dated copies, and new lines (ping at 23:59:38) landed cleanly in the emptied logs |
+| Duplicate DMs | Resent copies (same sender timestamp + text) ignored and logged as `IN dup` ✅; `advert` confirmed fixed by the owner at 10:14 |
+| Channels | Channel messages logged as `IN chan` ✅ (Public test 10:20). Radio has 8 slots: `0=Public`, `1=#test` (joined over the mesh, message logged 10:26 ✅) |
+| Private channels | `add_channel.py create/add/remove/list` on the Pi; QR + files tested with a dummy secret ✅; no real private channel created yet |
+| Reticulum | `rnsd` 1.6.2 running as enabled systemd service ✅; transport **off**; 9 TCP interfaces up (see Reticulum section); survives reboot not yet tested |
+| MeshCore⇄Reticulum relay | Designed only — [docs/reticulum-relay.md](docs/reticulum-relay.md); waiting on the owner's answers |
 
 ## Timeline (times CST)
 
@@ -56,6 +74,18 @@ was tested over the mesh, including remote reboot and crash recovery.
 | 00:09 | `advert` limited to one per 5 min; `where` answers at once, telemetry follows |
 | 00:13 | RoboCore-One telemetry granted to RadioManAlpha; `where` shows altitude, battery, temperature |
 | 00:15 | App telemetry from RoboCore-One: battery + temperature, no location (no GPS) |
+| ~00:30 | Session notes; `CLAUDE.md` / `AGENTS.md` handoff for future AI assistants |
+| 07:18 | Owner reports `advert` always says "skipped"; logs show each `Advert` arriving twice with the same `sent_at` |
+| 09:08 | Duplicate-DM filter + 3 s pause before a commanded advert deployed |
+| 10:14 | `advert` works first time (owner confirmed) |
+| 10:18 | Channel messages logged; channels listed at startup (only `Public`) |
+| 10:20 | Public channel test logged ✅ (an earlier `#test` message wasn't: channel not on the radio) |
+| 10:24 | `channels` / `join` / `leave` commands and `add_channel.py` deployed |
+| 10:26 | `join #test` → slot 1; #test message logged ✅ |
+| ~10:31 | `add_channel.py create`: random secret, QR code, `secrets/` folder (qrcode + pypng installed) |
+| 10:38 | `rns` + `lxmf` installed; PC's `~/.reticulum/config` copied; `rnsd` started by hand; only pi.kcmo.net reachable |
+| 10:53 | Owner ran `install_rnsd.sh`: `rnsd` is a boot service with a passwordless restart rule |
+| 10:59 | Pi config: transport off, dead testnet hosts disabled, 8 public nodes added; `rnsd` restarted, all 9 interfaces up |
 
 ## One-time setup that was done (in case it ever has to be redone)
 
@@ -98,7 +128,11 @@ telemetry/location permission for the RoboCore-One contact.
 | `logrotate/robocore` | logrotate rules: `listener.log` weekly ×8, `messages.log` monthly ×24, both early at 5 MB; `copytruncate`, gzip, dated names |
 | `.gitattributes` | Forces LF line endings for `.sh`, `.service`, `.py` (repo is edited on Windows) |
 | `grant_telemetry.py` | `NAME [--revoke]`: set radio telemetry modes to per-contact and grant/revoke a contact's base/location/environment flags (stop the listener first) |
-| `requirements.txt` | `meshcore` (2.3.24 installed on the Pi) |
+| `requirements.txt` | `meshcore` (2.3.24), `qrcode[png]` (8.2 + pypng), `lxmf` (1.3.2, pulls `rns` 1.6.2) |
+| `add_channel.py` | `list` / `create NAME` / `add NAME` / `remove NAME`: radio channels, mainly private ones; hidden secret prompt, QR code, saves `secrets/NAME.txt/.png`; stops/starts the listener itself |
+| `systemd/rnsd.service`, `systemd/install_rnsd.sh` | Reticulum shared instance as a boot service + its passwordless start/stop/restart rule |
+| `docs/reticulum-relay.md` | Research and proposed design for the MeshCore⇄LXMF relay (not built) |
+| `CLAUDE.md`, `AGENTS.md` | Handoff for AI assistants: Pi access, workflow, what needs the owner, rules |
 | `README.md` | Setup, commands, service, sudo rules, log rotation, message log format |
 | `SESSION_NOTES.md` | This file |
 | `pi.txt` | Original notes (`vcgencmd` commands) |
@@ -149,9 +183,12 @@ telemetry/location permission for the RoboCore-One contact.
 | Logs | `~/RoboCore/logs/listener.log` (everything), `~/RoboCore/logs/messages.log` (messages only, TSV), `~/RoboCore/logs/last_boot_id`; rotated copies alongside as `*.log-YYYYMMDD[.gz]` |
 | Log rotation | `/etc/logrotate.d/robocore`, run daily by Debian's `logrotate.timer` |
 | User groups | `radiomanalpha` already in `dialout` (serial access) |
+| Reticulum | `~/.reticulum/config` (edited copy of the PC's; original kept as `config.from-pc-2026-12-09`), own identity in `~/.reticulum/storage`, log `~/.reticulum/logfile` |
+| rnsd service | `/etc/systemd/system/rnsd.service`, enabled; `/etc/sudoers.d/robocore-rnsd`: passwordless `systemctl start/stop/restart rnsd` |
+| Secrets | `~/RoboCore/secrets/` (mode 700, files 600, gitignored) for private channel secrets + QR codes; empty so far |
 
-Pi health at last check: never throttled (`0x0`), ~36–42 °C, ~230 MB RAM free
-of 415 MB, 4% of 117 GB SD used.
+Pi health at last check: never throttled (`0x0`), ~35–37 °C, ~210 MB RAM
+available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 
 ## Learnings / gotchas
 
@@ -248,14 +285,44 @@ of 415 MB, 4% of 117 GB SD used.
 
 ## Reticulum (2026-12-09)
 
-- `rns` 1.6.2 + `lxmf` 1.3.2 in the venv; `~/.reticulum/config` copied unchanged
-  from the PC (not in git). `rnsd -s` is the shared instance; log
-  `~/.reticulum/logfile`; check with `.venv/bin/rnstatus`.
-- Of the 3 TCP hosts only the PC config's "TCP Client Interface" connects
-  (traffic both ways, paths learned). Amsterdam and BetweenTheBorders testnet
-  hosts are down from the PC too.
-- Boot service `rnsd` installed 2026-12-09 (`systemd/install_rnsd.sh`): enabled,
-  `Restart=always`; `sudo -n systemctl start|stop|restart rnsd` works without a password.
+- `rns` 1.6.2 + `lxmf` 1.3.2 in the venv. `rnsd -s` is the shared instance,
+  run by the `rnsd` systemd service; log `~/.reticulum/logfile`; check with
+  `~/RoboCore/.venv/bin/rnstatus`.
+- Config started as an exact copy of the PC's `~/.reticulum/config` (not in
+  git; backup on the Pi as `config.from-pc-2026-12-09`). Changed on the Pi
+  only (the PC's file is untouched):
+  - `enable_transport = false`: RoboCore-One is a plain client and doesn't
+    route or relay traffic for other nodes. (`rnstatus` no longer shows a
+    "Transport Instance" line.)
+  - Amsterdam and BetweenTheBorders testnet hosts disabled (dead from the PC
+    too: timeout / connection refused).
+  - 8 public nodes added from directory.rns.recipes, chosen by TCP test from
+    the Pi (connect time):
+
+    | Interface | Host:port | Connect |
+    |---|---|---|
+    | (from PC config) TCP Client Interface | pi.kcmo.net:31313 | — |
+    | US wisco.network | rns.wisco.network:4242 | 45 ms |
+    | US g00n.cloud Dallas | dfw.us.g00n.cloud:6969 | 53 ms |
+    | US Simply Equipped | rns.simplyequipped.com:4242 | 57 ms |
+    | US East | 45.77.109.86:4965 | 68 ms |
+    | UK h.acked.co.uk | 188.166.83.139:4242 | 136 ms |
+    | SE Gothenburg bnZ | 91.207.113.250:4242 | 148 ms |
+    | DE RNS Node Germany 001 | 202.61.243.41:4965 | 160 ms |
+    | AU SKSLAN | solarpunk.au:4242 | 269 ms |
+
+    All 9 came up after the restart at 10:59. Also reachable but not added:
+    MichMesh rns.michmesh.net:7822, NEPAMesh reticulum.nepamesh.com:4242,
+    Washmesh reticulum.washmesh.net:7242, walla.world us1.rns.walla.world:4242,
+    AT-Vienna rns.radical.computer:4242, SWISS swiss-rns.cl0ud.ch:4242,
+    Brazil rns.birdsnet.com.br:4242, Bangkok reticulum.ghostrack.io:1381,
+    rmap.world:4242. Triplebit Minneapolis 23.188.56.190:9050 timed out.
+- Node lists: https://directory.rns.recipes (needs JavaScript; gives hosts,
+  no locations; places above come from node names) and https://rmap.world.
+  reticulum.network/connect.html no longer lists nodes itself.
+- Many directory nodes are `BackboneInterface` servers; a
+  `TCPClientInterface` connects to them fine (same framing), which keeps the
+  config the same style as the PC's.
 - The MeshCore⇄LXMF relay is designed, not built: [docs/reticulum-relay.md](docs/reticulum-relay.md).
 
 ## Open items / ideas
@@ -274,6 +341,15 @@ of 415 MB, 4% of 117 GB SD used.
 - **Other contacts:** only RadioManAlpha can send commands
   (`ALLOWED_SENDERS`) or get telemetry (`grant_telemetry.py`).
 - **This PC's clock** isn't syncing (Windows Time "free-running").
+- **Reticulum after a reboot:** `rnsd` is enabled but hasn't been through a
+  real reboot yet (owner chose not to reboot on 12-09).
+- **Relay questions for the owner** (end of docs/reticulum-relay.md): first
+  address-book entries, propagation node, the bot's LXMF name, whether
+  unknown Reticulum senders reach RadioManAlpha.
+- **Untested:** `leave #name` over the mesh; `add_channel.py add/create` with
+  a real private channel; scanning the generated QR in the MeshCore app.
+- **PC Reticulum config** still lists the two dead testnet hosts and none of
+  the new nodes; copy changes back if wanted.
 
 ## Quick reference
 
@@ -294,9 +370,12 @@ sudo systemctl start robocore-listener                              # start it
 cd ~/RoboCore && git pull && sudo systemctl restart robocore-listener   # update code
 sudo systemctl stop robocore-listener && cd ~/RoboCore && .venv/bin/python radio_info.py; sudo systemctl start robocore-listener   # radio info
 vcgencmd get_throttled; vcgencmd measure_temp                       # health
+~/RoboCore/.venv/bin/rnstatus                                       # Reticulum interfaces
+sudo systemctl restart rnsd                                          # after editing ~/.reticulum/config
+cd ~/RoboCore && .venv/bin/python add_channel.py list               # radio channels
 ```
 
-## Commit history (tonight)
+## Commit history
 
 | Commit | Change |
 |---|---|
@@ -327,4 +406,5 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `6b0afd6`, `308e683` | `add_channel.py create` with QR code and `secrets/` folder |
 | `f57551c` | Docs for `create` |
 | `e8e1713` | Reticulum: rnsd service files, relay design doc |
-| (this commit) | rnsd service installed; notes |
+| `020ddcf` | Notes: rnsd service installed |
+| (this commit) | Notes: everything from 2026-12-09; Reticulum nodes + transport off |
