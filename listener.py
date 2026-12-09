@@ -753,7 +753,7 @@ async def welcome_later(mc: MeshCore, prefix: str, name: str) -> None:
                   f"for commands, info for channels.", "welcome")
 
 
-async def change_role(mc: MeshCore, msg: dict, role: str) -> str:
+async def change_role(mc: MeshCore, msg: dict, role: str) -> str | list[str]:
     person = await pick_person(mc, msg)
     if isinstance(person, str):
         return person
@@ -772,13 +772,14 @@ async def change_role(mc: MeshCore, msg: dict, role: str) -> str:
     if role == "user":
         if db.get_bool("bot", "welcome_on_allow", True):
             asyncio.create_task(welcome_later(mc, key[:12], name))
-        return pack(commands_for("user", key[:12]), f"{name} ({key[:8]}) allowed: ")[0]
+        out = pack(commands_for("user", key[:12]), f"{name} ({key[:8]}) allowed: ")
+        return out if len(out) > 1 else out[0]
     if role == "blocked":
         return f"{name} ({key[:8]}) blocked: the bot ignores them. deny {name} to undo"
     return f"{name} ({key[:8]}) is back to guest: {', '.join(commands_for('guest'))} only"
 
 
-async def cmd_allow(mc: MeshCore, msg: dict) -> str:
+async def cmd_allow(mc: MeshCore, msg: dict) -> str | list[str]:
     return await change_role(mc, msg, "user")
 
 
