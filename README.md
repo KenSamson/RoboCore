@@ -148,6 +148,9 @@ python tests/run_tests.py rooms -v # one suite, every line
 No radio, no real databases, no airtime: safe on the PC or on the Pi while
 the bot runs.
 
+What still needs trying over the real mesh, step by step:
+[docs/owner-tests.md](docs/owner-tests.md).
+
 ## Service control
 
 ```bash

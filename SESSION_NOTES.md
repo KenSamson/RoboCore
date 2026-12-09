@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| ~15:55 | Test suites moved into the repo (`tests/`, `run_tests.py`): 188/188 on the PC and on the Pi from its checkout (real logs untouched). `docs/owner-tests.md`: the owner's on-air checklist (exact sends + expected replies) |
 | ~15:45 | User guide §5 (new): channels vs rooms vs relayed messages (table), what "parked" means, coming back after being away case by case (channels: nothing resent, use last/days; relays: arrive in order, 7 days; rooms: arrive in order, 15 days, leave/mute differ; command replies dropped after 15 min), order on return, which to use. Later sections renumbered 6-10 |
 | ~15:35 | Next-steps plan written into HANDOFF §8 (tracks: A on-air proof, B non-Reticulum dev, C Reticulum phases 3-6 after the owner's Reticulum work on other boxes, D owner decisions) |
 | ~15:30 | `relay, re, receipts` added to `[bot] user_commands` (owner's request); seed and docs updated |
@@ -595,4 +596,6 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `e764440` | Docs: relay (user guide §6 incl. the relay limit in plain English, HANDOFF §12) |
 | `d0b4bff` | Relay commands in the default user list |
 | `6d28915` | HANDOFF: next-steps plan |
-| (this commit) | User guide: channels vs rooms vs relay, and being away |
+| `b720501` | User guide: channels vs rooms vs relay, and being away |
+| `e3863e9` | Tests in the repo |
+| (this commit) | docs/owner-tests.md: on-air checklist |

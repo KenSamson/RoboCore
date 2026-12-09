@@ -217,6 +217,9 @@ the order to do them.
 
 ### A. Prove what's built, on air (owner + a second person; no code)
 
+The step-by-step checklist, with exact messages and expected replies, is
+[docs/owner-tests.md](docs/owner-tests.md). The summary:
+
 Everything since the delivery engine has only been tested against a fake
 radio. One session with a second MeshCore user covers most of it:
 
