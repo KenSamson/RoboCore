@@ -141,8 +141,17 @@ and text; the sender's app resends when it misses the ACK, and the listener
 doesn't run it again).
 `IN advert` lines are adverts the radio heard, with the location if any.
 For incoming messages `info` has SNR, path length and the sender's own
-timestamp; for outgoing it says `sent` or `FAILED …` ("sent" means the radio
-accepted it, not that it was acknowledged). View it with
+timestamp; for outgoing DMs it says `sent direct|flood ack=<code>` or
+`FAILED …`. "sent" only means the radio accepted it; a second line follows
+for every DM:
+
+- `IN ack` — the recipient's radio acknowledged it; `info` has the
+  round-trip time, e.g. `delivered report rtt=2182ms (direct)`.
+- `OUT noack` — no ACK within max(20 s, 2× the radio's suggested timeout).
+  The listener doesn't resend.
+
+Channel messages and adverts are never acknowledged (they have no single
+recipient), so they get no ack line. View it with
 `column -t -s $'\t' ~/RoboCore/logs/messages.log | less -S`.
 
 ## Handy Pi commands
