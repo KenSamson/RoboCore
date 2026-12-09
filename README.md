@@ -33,11 +33,16 @@ python radio_info.py
   (battery, location, environment) from RoboCore-One: sets the radio's
   telemetry modes to per-contact and the contact's permission flags. Stop the
   listener first.
-- `add_channel.py list | add NAME | remove NAME` — manage the radio's
-  channels, mainly for **private** channels (asks for the 32-hex secret or
-  share link with hidden input; never pass it on the command line or commit
-  it). Stops and restarts the listener itself. Full instructions are at the
-  top of the script.
+- `add_channel.py list | create NAME | add NAME | remove NAME` — manage the
+  radio's channels, mainly **private** ones. `create` makes a new private
+  channel with a random secret; `add` joins an existing one (asks for the
+  32-hex secret or share link with hidden input; never pass it on the
+  command line or commit it). Both show a QR code to scan in the MeshCore
+  app and save `secrets/NAME.txt` + `secrets/NAME.png` (owner-only,
+  gitignored). Copy them to the PC with
+  `scp -r radiomanalpha@RoboCore-One.local:RoboCore/secrets $HOME\RoboCore-secrets`.
+  Stops and restarts the listener itself. Full instructions are at the top
+  of the script.
 - `listener.py` — stays connected to the radio and answers direct messages
   from allowed senders (`ALLOWED_SENDERS`, by public-key prefix):
 

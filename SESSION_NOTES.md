@@ -215,6 +215,12 @@ of 415 MB, 4% of 117 GB SD used.
   `add_channel.py add NAME` on the Pi (hidden prompt; restarts the
   listener). Removing a channel = setting the slot to an empty name and
   zero secret.
+- **Channel QR / share link** (docs.meshcore.io/qr_codes):
+  `meshcore://channel/add?name=<url-encoded>&secret=<32 hex>`.
+  `add_channel.py create NAME` makes a random secret, shows the QR in the
+  terminal and saves `secrets/NAME.txt` + `.png` (dir 700, files 600,
+  gitignored). qrcode 8 defaults to Pillow for PNG; the script uses
+  `PyPNGImage` (pypng) instead, so no Pillow install is needed.
 - **Telemetry permissions (MeshCore firmware, `examples/companion_radio/MyMesh.cpp`):**
   the node has three modes — base (battery), location, environment — each
   0 = deny (default), 1 = per-contact flags, 2 = allow everyone. Contact flag
@@ -304,4 +310,7 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `29ecfa0` | Ignore resent duplicate DMs; 3 s pause before a commanded advert |
 | `3784144` | Log channel messages; list the radio's channels at startup |
 | `2557b59` | Notes: channels |
-| (this commit) | `join` / `leave` / `channels` commands; `add_channel.py` for private channels |
+| `e02d4ce` | `join` / `leave` / `channels` commands; `add_channel.py` for private channels |
+| `eaeb768` | Notes: `join #test` tested |
+| `6b0afd6`, `308e683` | `add_channel.py create` with QR code and `secrets/` folder |
+| (this commit) | Docs for `create` |
