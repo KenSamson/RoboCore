@@ -123,7 +123,9 @@ was imported.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
-| 13:47 | `describe #name <text>` (owner only) sets a channel description over the mesh; `-` clears; changes logged with the old value. Fake-radio tested, deployed, on-air test pending |
+| 13:51 | Private channel **Geeks** created (`add_channel.py create`, slot 2; secret + QR in `secrets/`, never shown); description "Conversations for geeks", `logged = yes` set explicitly. [docs/user-guide.md](docs/user-guide.md) written: adding Geeks to the app, sharing private channels, a new person from scratch |
+| 13:49 | `describe #test …` tested on air ✅ |
+| 13:47 | `describe #name <text>` (owner only) sets a channel description over the mesh; `-` clears; changes logged with the old value. Fake-radio tested, deployed |
 | 13:45 | Viewers so the owner needn't use SQL: `show_config.py`, `show_history.py`, `watch_channel.py` (read-only; tested on the Pi). History is ordered by time, since the imported rows got later ids than the first new ones |
 | 13:34 | `info` / `info #name` (by DM, open to anyone with a 30 s cooldown) and `!info` / `!help` in channels (answered on the channel, 5 min cooldown) deployed; on air 13:39–13:40 ✅: `info` and `info #test` answered and ACKed (0.7 s), `!info` in #test answered on the channel 3 s later |
 | 13:30 | `import_msglog.py --write`: 141 old TSV lines imported (0 unreadable); re-run imports nothing |
@@ -179,6 +181,7 @@ telemetry/location permission for the RoboCore-One contact.
 | `show_config.py`, `show_history.py`, `watch_channel.py`, `dbview.py` | Read-only viewers: settings + channel table; history with filters and search; live channel watch (every 10 s). `dbview.py` holds the shared formatting |
 | `import_msglog.py` | One-time import of `logs/messages.log*` into the log DB (dry run without `--write`; never doubles rows) |
 | `db/state_schema.sql`, `db/log_schema.sql`, `db/seed_config.sql` | Schema v1 of both databases and the default settings |
+| `docs/user-guide.md` | For people: adding a private channel (Geeks) to the app, sharing it, a new user from scratch, commands, what's logged, troubleshooting |
 | `docs/room-server-research.md` | How MeshCore's room server firmware works (login, posts, ACKed per-member push, limits) and options for RoboCore |
 | `docs/robocore-spec.md` | Draft spec: databases, delivery engine, rooms, DM relay, federation, channel links, second radio, phases, open questions |
 | `CLAUDE.md`, `AGENTS.md` | Handoff for AI assistants: Pi access, workflow, what needs the owner, rules |
@@ -246,7 +249,7 @@ telemetry/location permission for the RoboCore-One contact.
 | Reticulum | `~/.reticulum/config` (edited copy of the PC's; original kept as `config.from-pc-2026-12-09`), own identity in `~/.reticulum/storage`, log `~/.reticulum/logfile` |
 | rnsd service | `/etc/systemd/system/rnsd.service`, enabled; `/etc/sudoers.d/robocore-rnsd`: passwordless `systemctl start/stop/restart rnsd` |
 | Databases | `~/RoboCore/data/` (mode 700): `robocore.db`, `robocore-log.db` (600, WAL, gitignored). No `sqlite3` CLI installed yet — `sudo apt install sqlite3` for hand queries, or use Python |
-| Secrets | `~/RoboCore/secrets/` (mode 700, files 600, gitignored) for private channel secrets + QR codes; empty so far |
+| Secrets | `~/RoboCore/secrets/` (mode 700, files 600, gitignored) for private channel secrets + QR codes: `Geeks.txt`, `Geeks.png` |
 
 Pi health at last check: never throttled (`0x0`), ~35–37 °C, ~210 MB RAM
 available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
@@ -443,6 +446,9 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 - **Changing a setting** takes effect within a minute, no restart
   (except `[radio] port/baud`, used at the next reconnect). Untested on
   air: an unlogged channel (set `[channel:#test] logged = no` to try).
+- **Regular-user level** (`allow <name>`): new people can only use `info`,
+  `!info`, `!help`; `allowed_senders` gives full control, so it isn't a
+  way to add users. See docs/user-guide.md §3 step 5.
 - **Channel descriptions:** only `Public` and `#test` are seeded; set
   real ones with `describe #name <text>` over the mesh.
 - **PC Reticulum config** still lists the two dead testnet hosts and none of
@@ -532,4 +538,5 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | (next) | History ordered by time |
 | `53d6c76` | Docs: viewers |
 | `7535a95` | `describe #channel <text>` |
-| (this commit) | Docs: describe |
+| `84cc7ec` | Docs: describe command |
+| (this commit) | User guide; Geeks channel |

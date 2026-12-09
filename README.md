@@ -1,5 +1,7 @@
 # RoboCore
 
+**Using the bot or adding someone new:** see [docs/user-guide.md](docs/user-guide.md).
+
 Raspberry Pi robotics project driven over a MeshCore LoRa mesh.
 
 ## Hardware
