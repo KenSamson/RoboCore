@@ -77,7 +77,7 @@ def main() -> int:
 
     limit = args.count if args.count is not None else (None if args.days else 50)
     sql = (f"SELECT e.* FROM {src}" + (f" WHERE {' AND '.join(where)}" if where else "")
-           + " ORDER BY e.id DESC" + (f" LIMIT {int(limit)}" if limit else ""))
+           + " ORDER BY e.ts DESC, e.id DESC" + (f" LIMIT {int(limit)}" if limit else ""))
     rows = log.execute(sql, params).fetchall()[::-1]
 
     total = log.execute("SELECT COUNT(*) FROM events").fetchone()[0]

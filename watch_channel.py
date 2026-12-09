@@ -58,7 +58,7 @@ def main() -> int:
     cond = " AND ".join(where) if where else "1"
 
     printer = EventPrinter(show_info=args.info)
-    rows = log.execute(f"SELECT * FROM events WHERE {cond} ORDER BY id DESC LIMIT ?",
+    rows = log.execute(f"SELECT * FROM events WHERE {cond} ORDER BY ts DESC, id DESC LIMIT ?",
                        (*params, max(args.context, 0))).fetchall()[::-1]
     for r in rows:
         printer.print(r)
