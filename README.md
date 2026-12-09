@@ -40,7 +40,8 @@ python radio_info.py
   | `help`   | list of commands                                          |
 
   On startup it also sets the radio's clock from the Pi, so it replaces the
-  separate `sync_radio_time.py` boot job.
+  separate `sync_radio_time.py` boot job. It sends a flood advert at startup
+  and every 12 hours after that (`ADVERT_EVERY_S`).
 
 ### Running the listener at boot
 

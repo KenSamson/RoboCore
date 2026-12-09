@@ -10,7 +10,8 @@ Stays connected to the MeshCore companion radio and answers direct messages:
 
 Only senders in ALLOWED_SENDERS get answers (others are logged and ignored).
 On startup it also sets the radio's clock from the Pi once NTP has synced,
-so it replaces the separate sync_radio_time.py boot job.
+so it replaces the separate sync_radio_time.py boot job. It sends a flood
+advert at startup and every 12 hours after that.
 
 The radio's serial port can only be used by one program at a time: stop the
 listener before running radio_info.py or sync_radio_time.py by hand.
@@ -42,6 +43,9 @@ ALLOWED_SENDERS = {
 }
 
 MAX_REPLY = 150  # MeshCore direct messages are limited to ~160 bytes
+
+ADVERT_EVERY_S = 12 * 3600  # flood advert interval; the first goes out at startup
+_last_advert: float | None = None  # monotonic time of last advert, survives reconnects
 
 
 def log(msg: str) -> None:
@@ -147,6 +151,21 @@ async def set_radio_clock(mc: MeshCore) -> None:
         log("radio clock set from Pi")
 
 
+async def advert_loop(mc: MeshCore) -> None:
+    """Send a flood advert at startup and then every ADVERT_EVERY_S."""
+    global _last_advert
+    while True:
+        due = _last_advert is None or time.monotonic() - _last_advert >= ADVERT_EVERY_S
+        if due:
+            r = await mc.commands.send_advert(flood=True)
+            if r.type == EventType.ERROR:
+                log(f"flood advert failed: {r.payload}")
+            else:
+                _last_advert = time.monotonic()
+                log(f"flood advert sent; next in {ADVERT_EVERY_S // 3600}h")
+        await asyncio.sleep(60)
+
+
 async def handle_message(mc: MeshCore, event) -> None:
     msg = event.payload
     prefix = msg.get("pubkey_prefix", "")
@@ -193,14 +212,18 @@ async def run_once() -> None:
     mc.subscribe(EventType.CONTACT_MSG_RECV, on_msg)
     mc.subscribe(EventType.DISCONNECTED, on_disconnect)
 
+    adverts = None
     try:
         await mc.ensure_contacts()
         await set_radio_clock(mc)
         await mc.start_auto_message_fetching()
         log(f"listening on {PORT} as {mc.self_info.get('name', '?')}")
+        adverts = asyncio.create_task(advert_loop(mc))
         await disconnected.wait()
         log("radio disconnected")
     finally:
+        if adverts is not None:
+            adverts.cancel()
         await mc.disconnect()
 
 
