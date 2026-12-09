@@ -392,6 +392,16 @@ cd ~/RoboCore
 | `last <channel> [N]` | replay the last N messages of a channel to you (default 10; `all` or a number above 100 goes back up to 500) |
 | `days <channel> D` | replay the last D days (up to 14; newest 100 unless you add `all`) |
 | `stop` | cancel the rest of a playback |
+| `me` | your profile, role, channel memberships |
+| `fields` | the profile fields you can set |
+| `set <field> <value>` | e.g. `set call KA0XXX`, `set loc Lawrence KS` (60 characters at most) |
+| `clear <field>` / `clear all` | remove one field / everything |
+| `vis <field> private\|local\|shared` | who sees a field: private = you and the owner; local (default) = anyone here |
+| `share on` / `share off` | list you to other RoboCore bots (once there are any) |
+| `whois <name>` | someone's visible profile and when the bot last heard them |
+| `forget me` | delete your profile (asks first: `forget me yes`); your role and the message log stay |
+| `user <name>` | (owner) everything about someone, private fields too |
+| `setinfo <name> <field> <value>` | (owner) set a field for someone; `-` clears it |
 | `queue` | DMs waiting to go out, per person; who is parked |
 | `unpark <name>` | send a parked person's waiting messages now |
 
@@ -406,6 +416,23 @@ they stopped. A reply to a command you sent more than 15 minutes earlier
 is dropped rather than delivered late. A message that reaches you more
 than 5 minutes after it was written starts with when it was written,
 e.g. `12/9 2:25p Report: ...`, and the app shows that time too.
+
+**Profiles.** Nothing about you is stored unless you set it, and you can
+remove it any time. Fields: `name` (name or handle), `call` (callsign),
+`loc` (town or area, never an exact location), `gear` (radio, node,
+antenna), `note`. The owner can add more. A conversation:
+
+```
+You:  set call KA0XYZ
+Bot:  Saved call: KA0XYZ - anyone here can see it (whois). vis call private to hide it.
+You:  set loc Lawrence KS
+You:  vis loc private
+Bot:  loc is now private.
+You:  me
+Bot:  You: Bob, user | call KA0XYZ | loc Lawrence KS (private) | share off
+Them: whois bob
+Bot:  Bob (b0b0b0b0): call KA0XYZ | heard 2m ago
+```
 
 **Playback** (`last` / `days`). Ask for a channel's history and it comes
 by DM, oldest first, every message whether you saw it or not, one line

@@ -432,7 +432,11 @@ visibility:
 | `local` (default) | anyone on this bot (`whois`) |
 | `shared` | also users of peer bots (only if the user has `share on`) |
 
-Commands (DM):
+Commands (DM) — **built 2026-12-09** ([profiles.py](../profiles.py)) except
+`role`, `ban`/`unban`/`bans` and `chanpw` (role is `allow`/`deny`/`block`;
+the rest comes with channel membership). `forget me` asks for
+`forget me yes` and keeps the person's role. `share` is stored but has no
+effect until federation.
 
 | Command | Does |
 |---|---|

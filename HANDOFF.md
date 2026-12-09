@@ -92,6 +92,7 @@ is small enough to rewrite.
 | File | Role |
 |---|---|
 | `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
+| `profiles.py` | profile commands: fields from `[user-fields]`, `user_info` rows with visibility, `whois` (private hidden except to owner/self), `forget me` (keeps role), owner `user`/`setinfo`; changes logged as kind `profile` |
 | `playback.py` | `last`/`days` planning: parse, rights (channel `playback` setting, members for private), rate limit, fetch (log DB or RAM ring), `12/9 2:25p Name: text` lines packed into ≤150-byte DMs, `playback_requests` rows. Queued through the engine as kind `playback` (priority 2); `stop` = `engine.cancel()` |
 | `delivery.py` | `DeliveryEngine`: the DM queue (`messages`/`deliveries`), round-robin tick, retry ladder, ACK matching (incl. early/late ACKs and after a restart), parking/resume, expiry, `queue`/`unpark` data |
 | `robodb.py` | all database access for the bot: `get/set/unset` settings, `chan()` lookup with `channel:*` fallback, `event()` log writes, radios/channels/users/contacts, roles, RAM ring for unlogged channels. Never raises — DB trouble is logged and the bot keeps going |
@@ -129,7 +130,8 @@ descriptions/roles). The bot re-reads within a minute.
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
 | allowed users | + `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop` (or their own `perms` list) |
-| owner | + `advert`, `reboot`, `join #x`, `leave #x`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
+| (profile, owner-only until added to `user_commands`) | `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` |
+| owner | + `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `join #x`, `leave #x`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 
 How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-permissions-owner).
@@ -167,7 +169,12 @@ playback never prefixed); dry run on the Pi's real logs OK. **On air
 ACKed within 4 s; the app shows packed lines as separate lines (a long
 one wraps).
 
-**Never tested:** `days` and `stop` over the mesh; a late-prefixed message
+**Profiles** (14:47): 27 cases through the listener (set/clear/vis/share,
+length and field checks, whois rules incl. ambiguous names and key
+prefixes, owner user/setinfo with two-word names, forget me confirm,
+role kept, guests ignored, logging).
+
+**Never tested:** profile commands over the mesh; `days` and `stop` over the mesh; a late-prefixed message
 on air; `unpark` over the mesh; resume triggered by an advert
 (only by a DM so far); a restart while a DM is in flight on air; `leave #name` over the mesh; Geeks in the phone app (QR scan) and
 the bot's `!info` answer there; roles with a real second person; rnsd
@@ -179,8 +186,7 @@ across a reboot; radio clock after full power loss.
    there; get a second person on (§3) and try `allow` / `perms`.
 2. **Engine follow-ups:** the airtime budget (`airtime_s_per_10min`, not
    enforced yet); receipts to senders; LXMF as a second transport.
-3. **Profile commands** (`me`, `set`, `clear`, `whois`; spec §14) and
-   **channel membership** (`join Geeks <password>`, `verify`, bans; schema v2
+3. **Channel membership** (`join Geeks <password>`, `verify`, bans; schema v2
    is ready).
 4. **Rooms** (spec §7, §15), then **DM relay** `@name` (§8), then
    **Reticulum/LXMF** people and bot-to-bot federation (§10).

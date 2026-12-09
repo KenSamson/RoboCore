@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 14:47 | **Profile commands** (`profiles.py`): `me`, `fields`, `set`, `clear`, `vis`, `share`, `whois`, `forget me [yes]`; owner `user NAME`, `setinfo NAME F V\|-`. `help` now adds usage hints for the commands each person has. 27 cases pass; deployed. Owner-only until added to `user_commands` |
 | ~14:45 | `last`, `days`, `stop` added to `[bot] user_commands` on the Pi at the owner's request (everyone allowed can use playback; private channels still members-only, 4/hour); seed default and docs updated |
 | 14:41 | **Playback on air**: `last #test 5` from RadioManAlpha → `#test: last 3 of 3, oldest first, 2 msgs ~6s`, then the 3 lines in one 150-byte DM, then `end of #test (3)`; ACKed 654/939/557 ms. The owner's app shows the packed lines as three lines (the long one wraps), so packing stays |
 | 14:38 | **Playback + late times** (state v5): `last #ch [N\|all]`, `days #ch D [all]`, `stop` (`playback.py`), lines `12/9 2:25p Name: text` packed into ≤150-byte DMs, private channels for owners/members only, 4/hour for others, via the engine at low priority. Late messages (queued >5 min before first send) go out with their queue time as the timestamp — the owner confirmed the app shows the packet time (Parking test 1 showed 2:25, test 2 2:28) — and a `12/9 2:25p ` prefix. 30 fake-radio cases pass; owner-only until added to `user_commands` |
@@ -569,4 +570,6 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `decd505` | Playback (last/days/stop), late-message times, state v5 |
 | `a574320` | Docs: playback |
 | `d614ce3` | Notes: playback verified on air |
-| (this commit) | Playback commands in the default user list |
+| `6c3d381` | Playback commands in the default user list |
+| `fbc1031` | Profile commands |
+| (this commit) | Docs: profiles |
