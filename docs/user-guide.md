@@ -109,6 +109,28 @@ that has the key can read and post. The limits are elsewhere:
   replies, later playback — not for reading or logging the channel: the
   bot logs posts from anyone with the key, contact or not.
 
+**Membership with the bot.** Holding the key lets someone read and post;
+the bot doesn't know who holds it, because a DM only proves who someone
+*is*. To let the bot replay Geeks to them (and later relay it), they
+become a **member**, one of three ways:
+
+1. **Verify** (no password needed): they DM `verify Geeks`, the bot DMs
+   back a 4-digit code, and they post `!verify 1234` **in Geeks** within
+   10 minutes. Only someone with the key can post there, so that proves
+   it. The bot DMs `Verified: you're a member of Geeks.`
+2. **Password**: you set one with `chanpw Geeks <word>` (by DM; stored
+   hashed, never logged), tell people, and they DM `join Geeks <word>`.
+   Five wrong tries lock them out for an hour.
+3. **You add them**: `member add Geeks Bob`.
+
+`members Geeks` shows who's in and how. Public and hashtag channels need
+none of this: `join #test` just works (their keys come from the name).
+
+**Banning**: `ban Bob Geeks 7d spamming` removes Bob's membership and
+refuses `join` and playback of Geeks for a week; `ban Bob all` covers
+every channel. `bans` lists them, `unban Bob` lifts them. A ban only
+limits the bot. Bob can still read Geeks on air if he has the key.
+
 **Removing someone** from a private channel isn't possible: whoever has the
 secret keeps it. The way out is a new channel with a new secret
 (`add_channel.py create Geeks2` on the Pi), shared with everyone except
@@ -339,7 +361,9 @@ Owners can't be changed with `allow`/`deny`/`perms` — only here.
 | `ping`, `temp`, `status`, `where`, `channels`, `info`, `help`, `last`, `days`, `stop`, `me`, `fields`, `set`, `clear`, `vis`, `share`, `whois`, `forget` | health, distance, channel list, channel playback (private channels only for members; 4 per hour), their own profile and others' visible ones | anyone you allow (the standard list) |
 | `advert` | make the bot flood an advert (uses airtime; at most one per 5 min) | trusted helpers |
 | `describe` | change channel descriptions everyone sees | trusted helpers |
-| `join`, `leave` | add/remove the bot's hashtag channels (changes what's logged) | owners |
+| `join`, `leave`, `verify` | become / stop being a member of a channel (private channels still need the password or the key) | anyone you allow, once they're in the list |
+| `addchan`, `delchan` | add/remove the bot's hashtag channels (changes what's logged) | owners |
+| `members`, `member`, `chanpw`, `ban`, `unban`, `bans` | who's a member, passwords, bans | owners |
 | `allow`, `deny`, `block`, `perms`, `users` | change who can use the bot — including making themselves more powerful | owners only |
 | `reboot` | restart the Pi (the bot is offline ~1 min) | owners only |
 
@@ -383,7 +407,15 @@ cd ~/RoboCore
 | `where` | your distance from RoboCore-One |
 | `advert` | flood advert now (not more than one per 5 min) |
 | `channels` | the radio's channel slots |
-| `join #name` / `leave #name` | add/remove a hashtag channel |
+| `join <channel> [password]` | become a member (Public and hashtag channels: just join; private: the password, or `verify`) |
+| `leave <channel>` | stop being a member |
+| `verify <channel>` | the bot DMs you a code; post `!verify 1234` in that channel within 10 minutes |
+| `addchan #name` / `delchan #name` | (owner) put a hashtag channel on the radio / remove it |
+| `members <channel>` | (owner) who's a member, and how they got in |
+| `member add\|del <channel> <name>` | (owner) add or remove a member |
+| `chanpw <channel> <password>` / `chanpw <channel> -` | (owner) set or remove a channel's join password |
+| `ban <name> <channel>\|all [7d] [reason]` | (owner) bar someone; `30m`/`12h`/`7d`/`2w` for a limited time |
+| `unban <name> [<channel>]` / `bans` | (owner) lift bans / list them |
 | `describe <channel> <text>` | set the description (`describe <channel>` shows it, `describe <channel> -` clears it) |
 | `reboot` | reboot the Pi |
 | `allow` / `deny` / `block <name>` | let someone use the bot / back to guest / ignore them |

@@ -329,6 +329,13 @@ Settings per channel (topic `channel:<name>`, defaults in `channel:*`):
   only the sender's *name*, not their key, so anything that sends to a
   person (playback) must come by DM, where the sender is known by key.
 
+**Built 2026-12-09** ([members.py](../members.py)): everything below.
+One rename: the owner's radio commands that `join`/`leave` used to be are
+now `addchan`/`delchan`, so `join`/`leave` mean membership (an owner's
+`join #new` for a channel the radio lacks still adds it first).
+`[channel:*] join` also accepts `verify`. Verify codes are 4 digits,
+10 minutes, single use.
+
 **Membership** is the bot's own idea, separate from the channel key.
 The key already decides who can read and post on air; nothing the bot
 does changes that. Membership decides what the **bot** will do for

@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 14:54 | **Channel membership** (`members.py`): `join #ch [pw]`, `leave`, `verify` (code DM'd, posted as `!verify 1234` in the channel), owner `members`, `member add/del`, `chanpw` (salted PBKDF2, 5 tries/hour), `ban NAME #ch\|all [7d] [why]`, `unban`, `bans`; bans refuse join and playback. The old radio `join/leave` became `addchan/delchan` (owner `join #new` still adds). Passwords masked before logging. 38 cases pass; deployed. Not yet in `user_commands` |
 | ~14:50 | Profile commands added to `[bot] user_commands` on the Pi at the owner's request; seed default and docs updated |
 | 14:47 | **Profile commands** (`profiles.py`): `me`, `fields`, `set`, `clear`, `vis`, `share`, `whois`, `forget me [yes]`; owner `user NAME`, `setinfo NAME F V\|-`. `help` now adds usage hints for the commands each person has. 27 cases pass; deployed. Owner-only until added to `user_commands` |
 | ~14:45 | `last`, `days`, `stop` added to `[bot] user_commands` on the Pi at the owner's request (everyone allowed can use playback; private channels still members-only, 4/hour); seed default and docs updated |
@@ -574,4 +575,6 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `6c3d381` | Playback commands in the default user list |
 | `fbc1031` | Profile commands |
 | `42e8162` | Docs: profiles |
-| (this commit) | Profile commands in the default user list |
+| `a6eb518` | Profile commands in the default user list |
+| `3cd9bc7` | Channel membership |
+| (this commit) | Docs: membership |

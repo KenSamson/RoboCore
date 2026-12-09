@@ -92,6 +92,7 @@ is small enough to rewrite.
 | File | Role |
 |---|---|
 | `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
+| `members.py` | channel membership: join policy (`[channel:*] join`), passwords (salted PBKDF2, 5 tries/hour), verify codes (`!verify 1234` in the channel, 10 min, single use), owner add/remove, bans (channel or all, expiry, history); logged as kind `member`. The listener masks passwords (`redact()`) before any log |
 | `profiles.py` | profile commands: fields from `[user-fields]`, `user_info` rows with visibility, `whois` (private hidden except to owner/self), `forget me` (keeps role), owner `user`/`setinfo`; changes logged as kind `profile` |
 | `playback.py` | `last`/`days` planning: parse, rights (channel `playback` setting, members for private), rate limit, fetch (log DB or RAM ring), `12/9 2:25p Name: text` lines packed into ≤150-byte DMs, `playback_requests` rows. Queued through the engine as kind `playback` (priority 2); `stop` = `engine.cancel()` |
 | `delivery.py` | `DeliveryEngine`: the DM queue (`messages`/`deliveries`), round-robin tick, retry ladder, ACK matching (incl. early/late ACKs and after a restart), parking/resume, expiry, `queue`/`unpark` data |
@@ -129,8 +130,8 @@ descriptions/roles). The bot re-reads within a minute.
 | Who | Commands |
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
-| allowed users | + `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
-| owner | + `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `join #x`, `leave #x`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
+| allowed users (membership `join`/`leave`/`verify` not in the list yet) | + `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
+| owner | + `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 
 How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-permissions-owner).
@@ -173,7 +174,14 @@ length and field checks, whois rules incl. ambiguous names and key
 prefixes, owner user/setinfo with two-word names, forget me confirm,
 role kept, guests ignored, logging).
 
-**Never tested:** profile commands over the mesh; `days` and `stop` over the mesh; a late-prefixed message
+**Membership** (14:54): 38 cases (open join, password + lockout, hash
+stored, verify code right/wrong/wrong channel/single use, members, owner
+add, ban with duration, ban all, playback refused when banned, unban,
+leave, owner `join #new` adds to the radio, addchan/delchan, passwords
+masked in listener.log and the log DB).
+
+**Never tested:** membership over the mesh (`join`, `verify` with a real
+`!verify` post in Geeks, `chanpw`); profile commands over the mesh; `days` and `stop` over the mesh; a late-prefixed message
 on air; `unpark` over the mesh; resume triggered by an advert
 (only by a DM so far); a restart while a DM is in flight on air; `leave #name` over the mesh; Geeks in the phone app (QR scan) and
 the bot's `!info` answer there; roles with a real second person; rnsd
@@ -185,9 +193,7 @@ across a reboot; radio clock after full power loss.
    there; get a second person on (§3) and try `allow` / `perms`.
 2. **Engine follow-ups:** the airtime budget (`airtime_s_per_10min`, not
    enforced yet); receipts to senders; LXMF as a second transport.
-3. **Channel membership** (`join Geeks <password>`, `verify`, bans; schema v2
-   is ready).
-4. **Rooms** (spec §7, §15), then **DM relay** `@name` (§8), then
+3. **Rooms** (spec §7, §15), then **DM relay** `@name` (§8), then
    **Reticulum/LXMF** people and bot-to-bot federation (§10).
 
 Open decisions for the owner: the 9 questions at the end of the spec
