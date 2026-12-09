@@ -29,6 +29,10 @@ python radio_info.py
 
 - `sync_radio_time.py` — wait for the Pi's clock to sync (NTP), then set the
   radio's clock from it. The radio loses its time when it loses power.
+- `grant_telemetry.py NAME [--revoke]` — let a contact request telemetry
+  (battery, location, environment) from RoboCore-One: sets the radio's
+  telemetry modes to per-contact and the contact's permission flags. Stop the
+  listener first.
 - `listener.py` — stays connected to the radio and answers direct messages
   from allowed senders (`ALLOWED_SENDERS`, by public-key prefix):
 
@@ -37,7 +41,7 @@ python radio_info.py
   | `ping`   | `pong` (with SNR / hops when known)                       |
   | `temp`   | Pi CPU temperature                                        |
   | `status` | uptime, load, free memory, disk, CPU temp, throttling, radio battery, `msgs N new/M boot` (handled since the last 12-hour report / since boot) |
-  | `where`  | at once: your location from your last advert + distance; then a second message with live telemetry GPS (your node must allow telemetry/location for RoboCore-One) |
+  | `where`  | at once: your location from your last advert + distance; then a second message with your live telemetry: GPS, altitude, distance, battery, temperature and any other sensors (your node must allow telemetry/location for RoboCore-One) |
   | `advert` | sends a flood advert now (next scheduled one is 12 h later); refused with a wait time if any advert went out in the last 5 min |
   | `reboot` | `Rebooting in 10s`, then reboots the Pi (needs the sudo rule below) |
   | `help`   | list of commands                                          |

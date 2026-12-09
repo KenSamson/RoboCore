@@ -276,12 +276,50 @@ async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str) -> None:
             text = "Telemetry: no reply (allow telemetry/location for RoboCore-One?)"
         else:
             log(f"   telemetry from {name}: {lpp}")
-            gps = gps_from_lpp(lpp)
-            text = (f"Telemetry: {gps[0]:.5f},{gps[1]:.5f}{distance_text(*gps)}"
-                    if gps else "Telemetry: reply has no GPS")
+            text = telemetry_text(lpp)
         await send_dm(mc, prefix, text, "reply")
     finally:
         _telemetry_pending.discard(prefix)
+
+
+# How to show each LPP reading type: (label, unit, format)
+LPP_FORMATS = {
+    "voltage": ("batt", "V", "{:.2f}"),
+    "temperature": ("temp", "C", "{:.1f}"),
+    "humidity": ("hum", "%", "{:.0f}"),
+    "barometer": ("baro", "hPa", "{:.0f}"),
+    "altitude": ("alt", "m", "{:.0f}"),
+    "percentage": ("", "%", "{:.0f}"),
+    "current": ("cur", "A", "{:.3f}"),
+    "power": ("pwr", "W", "{:.1f}"),
+    "illuminance": ("lux", "", "{:.0f}"),
+}
+
+
+def telemetry_text(lpp) -> str:
+    """One line from a telemetry reply: GPS (+altitude, distance) first,
+    then every other reading, e.g.
+    'Telemetry: 38.73560,-94.53000 alt 262m, 0.50km from me | batt 4.13V | temp 26.2C'
+    """
+    parts, head = [], "no GPS"
+    for item in lpp or []:
+        kind, val, ch = item.get("type"), item.get("value"), item.get("channel")
+        suffix = f"#{ch}" if ch not in (None, 1) else ""  # channel 1 = the node itself
+        if kind == "gps" and isinstance(val, dict):
+            lat, lon = val.get("latitude"), val.get("longitude")
+            if has_loc(lat, lon):
+                head = f"{lat:.5f},{lon:.5f}"
+                if val.get("altitude") is not None:
+                    head += f" alt {val['altitude']:.0f}m"
+                head += distance_text(lat, lon)
+            continue
+        label, unit, fmt = LPP_FORMATS.get(kind, (kind, "", "{}"))
+        try:
+            shown = fmt.format(val)
+        except (ValueError, TypeError):
+            shown = str(val)
+        parts.append(f"{label}{suffix} {shown}{unit}".strip())
+    return " | ".join([f"Telemetry: {head}"] + parts)
 
 
 async def send_dm(mc: MeshCore, prefix: str, text: str, kind: str) -> bool:
