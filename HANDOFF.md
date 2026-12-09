@@ -63,12 +63,15 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first.** Every feature so far was tested against a
-fake radio on the PC: monkeypatch `listener.MeshCore.create_serial` to
-return a fake object (subscribe / commands / contacts), point
-`ROBOCORE_DATA` at a scratch folder, drive `run_once()` by calling the
-subscribed handlers. Examples are in the session transcript; the pattern
-is small enough to rewrite.
+**Test without airtime first: `python tests/run_tests.py`** (188 cases in
+6 suites, about 90 s; `python tests/run_tests.py rooms` for one suite, `-v`
+for every line). Each suite drives the real code against a fake radio in
+a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
+the Pi (no need to stop the listener). Run it before every deploy; add
+cases to the matching `tests/test_*.py` when you change a feature. The
+fake radios are small classes at the top of each suite (`send_msg`
+schedules an ACK unless the person is "deaf", which is how parking is
+tested).
 
 **Rules that bit us** (full list in CLAUDE.md):
 - Each listener **restart sends a flood advert + report** — batch changes.
@@ -236,11 +239,10 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 
 ### B. Development that doesn't need Reticulum (can start any time)
 
-1. **Put the test suites in the repo** (`tests/` + a shared fake radio).
-   About 210 cases (`test_engine`, `test_playback`, `test_profiles`,
-   `test_members`, `test_rooms`, `test_relay`) live only in a session
-   scratchpad and will be lost. Add a `run_tests.py` that uses a scratch
-   `ROBOCORE_DATA`. Highest value, about an hour.
+1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
+   tests/run_tests.py`, 188 cases). Still to do: one shared fake radio
+   module instead of a copy in each suite, and tests for the parts with
+   none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. **Nightly backups:** a user crontab entry on the Pi (no sudo needed),
    `backup_db.py` at 03:30, plus an off-Pi copy (USB stick or the PC,
    via `--dir`). Restoring is a stop / copy / start, written down in
@@ -327,7 +329,7 @@ The still-open questions in [spec §21](docs/robocore-spec.md#21-open-questions-
 
 ### Suggested order
 
-A (one afternoon with a second person) → B1 tests in the repo → B2
+A (one afternoon with a second person) → B2
 nightly backups → B3 contact management → then, once the owner's
 Reticulum boxes are ready, C1 phase 3. B4–B9 fill the gaps, B4 first if
 rooms get busy.
@@ -465,9 +467,7 @@ real limit (a post = one DM per member, ~1.5 s each). No federation
 room:NAME description ...`), no room-owner self-management, no §15
 room-server CLI (`ver`, `clock`, `get`/`set`, `neighbors`).
 
-**Tests:** `test_rooms.py` (49 cases) in the session scratchpad drove
-the listener and the real engine with a fake radio. It isn't in the repo;
-rebuild it from SESSION_NOTES if needed.
+**Tests:** `tests/test_rooms.py` (49 cases): the listener and the real engine with a fake radio.
 
 ## 12. DM relay: how it works
 
@@ -504,5 +504,5 @@ transport and federation (spec §10); an `inbox` command (not needed while
 parking delivers everything); telling the sender when a held relay
 finally expires (it's just marked expired).
 
-Tests: `test_relay.py` (27 cases, session scratchpad), including a
-parked relay delivered after an engine restart.
+Tests: `tests/test_relay.py` (27 cases), including a parked relay
+delivered after an engine restart.

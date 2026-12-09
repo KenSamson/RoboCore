@@ -138,6 +138,16 @@ Copy the private-channel secrets to the PC (PowerShell):
 scp -r radiomanalpha@RoboCore-One.local:RoboCore/secrets $HOME\RoboCore-secrets
 ```
 
+## Tests
+
+```bash
+python tests/run_tests.py          # all suites (188 cases, ~90 s), fake radio, throwaway data
+python tests/run_tests.py rooms -v # one suite, every line
+```
+
+No radio, no real databases, no airtime: safe on the PC or on the Pi while
+the bot runs.
+
 ## Service control
 
 ```bash
