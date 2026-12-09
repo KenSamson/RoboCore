@@ -61,8 +61,8 @@ see [user guide §4](docs/user-guide.md#4-permissions-owner)):
 | `channels` | the radio's channel slots | users |
 | `advert` | flood advert now (not within 5 min of the last) | owner |
 | `join <channel> [password]` / `leave <channel>` / `verify <channel>` | become a member of a channel (what lets the bot replay a private one to you) / stop / prove you hold a private channel's key by posting a code in it | users |
-| `@NAME text`, `re text`, `receipts on\|off` | send someone a message through the bot (held while they're away, sent when they're heard; [user guide §6](docs/user-guide.md#6-messaging-someone-through-the-bot-relay)) | users |
-| `rooms`, `join ROOM [pw]`, `>ROOM text`, `use ROOM\|-`, `who ROOM`, `mute ROOM 2h\|off`, `last/days ROOM`, `leave ROOM` | bot-hosted rooms: every post goes to each member by ACKed DM, held for people who are away | users (see the [user guide §5](docs/user-guide.md#5-rooms)) |
+| `@NAME text`, `re text`, `receipts on\|off` | send someone a message through the bot (held while they're away, sent when they're heard; [user guide §7](docs/user-guide.md#7-messaging-someone-through-the-bot-relay)) | users |
+| `rooms`, `join ROOM [pw]`, `>ROOM text`, `use ROOM\|-`, `who ROOM`, `mute ROOM 2h\|off`, `last/days ROOM`, `leave ROOM` | bot-hosted rooms: every post goes to each member by ACKed DM, held for people who are away | users (see the [user guide §6](docs/user-guide.md#6-rooms)) |
 | `radd ROOM`, `rdel ROOM`, `rpw ROOM pw\|-`, `rset ROOM invite\|readonly on\|off`, `kick NAME ROOM`, `member add ROOM NAME [reader\|owner]` | room admin | owner |
 | `addchan #name` / `delchan #name` | put a hashtag channel on the radio / remove it (an owner's `join #new` also adds it) | owner |
 | `members <ch>`, `member add\|del <ch> <name>`, `chanpw <ch> <pw>\|-`, `ban <name> <ch>\|all [7d] [why]`, `unban <name> [<ch>]`, `bans` | membership admin | owner |

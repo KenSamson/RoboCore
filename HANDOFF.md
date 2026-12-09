@@ -373,7 +373,7 @@ sudo systemctl restart robocore-listener      # after git pull (sends an advert!
 ## 11. Rooms: how they work
 
 How to *use* rooms (member and owner walkthroughs, every command, example
-replies): [user guide §5](docs/user-guide.md#5-rooms). This section is
+replies): [user guide §6](docs/user-guide.md#6-rooms). This section is
 how they're built, for someone changing the code.
 
 **Idea.** A room is a group conversation the bot hosts, like a MeshCore
@@ -471,7 +471,7 @@ rebuild it from SESSION_NOTES if needed.
 
 ## 12. DM relay: how it works
 
-How to *use* it: [user guide §6](docs/user-guide.md#6-messaging-someone-through-the-bot-relay).
+How to *use* it: [user guide §7](docs/user-guide.md#7-messaging-someone-through-the-bot-relay).
 
 `@name text` (`handle_message` maps a leading `@` to the internal command
 `relay`) → `relay.resolve` (longest exact name over the first 4 words,

@@ -8,15 +8,16 @@ people can see later what was said. This guide covers:
 2. [Sharing a private channel with someone else](#2-sharing-a-private-channel)
 3. [A brand-new person, from nothing to using the bot and the channels](#3-a-brand-new-person-from-scratch)
 4. [Permissions: who may use what, with examples](#4-permissions-owner) (owner)
-5. [Rooms: joining, posting, catching up, running them](#5-rooms)
-6. [Messaging someone through the bot (relay)](#6-messaging-someone-through-the-bot-relay)
-7. [Commands](#7-commands)
-8. [What gets logged](#8-what-gets-logged)
-9. [Troubleshooting](#9-troubleshooting)
+5. [Channels, rooms and relayed messages: how they differ, and what happens when you're away](#5-channels-rooms-and-relayed-messages-which-is-which)
+6. [Rooms: joining, posting, catching up, running them](#6-rooms)
+7. [Messaging someone through the bot (relay)](#7-messaging-someone-through-the-bot-relay)
+8. [Commands](#8-commands)
+9. [What gets logged](#9-what-gets-logged)
+10. [Troubleshooting](#10-troubleshooting)
 
 "Boards" today means **channels**: Public, hashtag channels like `#test`,
 and private ones like `Geeks`, plus **rooms** the bot keeps, where everyone
-gets every post even if they were away (§5).
+gets every post even if they were away (§6). §5 compares the three.
 
 ---
 
@@ -212,10 +213,10 @@ short version: once they've adverted, the owner DMs RoboCore-One
 
 Once allowed, they can send `rooms` to see the bot's rooms and
 `join lobby` (with the password if it has one), then post with
-`>lobby hello`. The whole walkthrough is in [section 5](#5-rooms).
+`>lobby hello`. The whole walkthrough is in [section 6](#6-rooms).
 
 They can also message another person through the bot, even one who's
-away: `@Bob hello` ([section 6](#6-messaging-someone-through-the-bot-relay)).
+away: `@Bob hello` ([section 7](#7-messaging-someone-through-the-bot-relay)).
 
 ---
 
@@ -391,7 +392,120 @@ cd ~/RoboCore
 
 ---
 
-## 5. Rooms
+## 5. Channels, rooms and relayed messages: which is which
+
+RoboCore-One gives you three ways to talk to people. They behave very
+differently when someone's radio is off.
+
+### The short version
+
+| | **Channel** (Public, #test, Geeks) | **Room** (lobby, club...) | **Relayed message** (`@Bob hi`) |
+|---|---|---|---|
+| What it is | a shared radio "frequency" everyone with the key hears | a group conversation the bot keeps | a private message the bot passes on for you |
+| Who gets it | anyone in range with the channel key | the room's members | one person |
+| How it travels | **one broadcast**; repeaters pass it on | the bot sends **each member their own DM** | the bot sends **one DM** to that person |
+| Confirmed delivery (ACK) | **no**: nobody knows who heard it | **yes**, per member | **yes** |
+| Your radio was off | **you missed it** | **it waits for you** (up to 15 days) | **it waits for you** (up to 7 days) |
+| Catching up | ask: `last #test 20` | automatic, plus `last lobby 20` | automatic |
+| Sender told about problems | never | if someone was held: `lobby #42: 4/5 delivered (Carol held)` | if they were away: `Bob is away...`, then `Delivered to Bob (was held)` |
+| Set up on your phone | add the channel (name or QR/key) | nothing: DM the bot | nothing: DM the bot |
+| Airtime per message | one packet, however many listen | one DM per member | one DM |
+| Best for | open chatter, nets, "anyone around?" | a group that should all get everything | one person, even if they're away |
+| How you send | type in the channel in the app | `>lobby text` (or `use lobby`) | `@Bob text` (answer: `re text`) |
+
+### What "parked" means
+
+When the bot sends you a DM (a reply, a relayed message, a room post),
+your radio sends back an ACK. If none comes, the bot tries again: after
+30 s on the same route, then after another 30 s by flooding the whole
+mesh, then after another 30 s it gives up for now. You're **parked**.
+
+Parking only affects the bot sending things **to you** by DM. It saves
+airtime: while you're parked, the bot sends you nothing at all, and
+**everything for you waits on its disk**, in order. A reboot of the bot
+doesn't lose it.
+
+You're **un-parked as soon as the bot hears from you**:
+
+- you DM the bot anything (`ping` is enough), or
+- your radio sends an **advert** (in the app: *Advert*, or wait for the
+  automatic one).
+
+Then everything that waited comes in, oldest first, one message every few
+seconds. The owner can also un-park you (`unpark NAME`).
+
+### Coming back after being away, case by case
+
+Say your radio was off from 2 pm to 6 pm, and you send an advert at 6.
+
+**Channels.** Nothing happens. Channel posts are broadcasts; the bot
+doesn't resend them and your radio didn't hear them. They're not lost,
+though: the bot logs its channels, so ask for them:
+
+```
+You:  days #test 1
+Bot:  #test: 12 from the last 1 day, oldest first, 3 msgs ~9s
+Bot:  12/9 2:05p Carol: anyone on?
+      12/9 2:30p Dave: net at 7
+      ...
+```
+
+`last #test 20` gives the last 20 instead. For a private channel like
+Geeks you must be a member (§2). Parking plays no part in channels.
+
+**Relayed messages.** They arrive by themselves, in the order they were
+sent. A message that arrives more than 5 minutes after it was sent
+starts with the time it was sent:
+
+```
+Bot:  12/9 2:15p [Alice] are you on tonight?
+Bot:  12/9 3:40p [Alice] never mind, call me tomorrow
+```
+
+Alice was told once, at 2:16, `<your name> is away: your message waits...`.
+When they reach you she gets `Delivered to <your name> 6:01p (was held): ...`.
+`re ...` answers her.
+Held messages wait up to **7 days**; after that they're dropped.
+
+**Rooms.** The same: every post from while you were away arrives by
+itself, in order, with its time if it's more than 5 minutes late:
+
+```
+Bot:  12/9 2:20p [lobby] Bob: net starts at 7
+Bot:  12/9 4:05p [lobby] Carol: I'll check in from the car
+```
+
+Each post's author was told `lobby #12: 3/4 delivered (<your name> held)`. Posts
+wait up to **15 days**. If you'd *left* the room instead, nothing waits.
+When you `join` again you're caught up from where you left (the newest
+100; older ones with `last lobby N`). If you'd *muted* the room, posts
+from that time aren't sent; `last lobby` shows them.
+
+**Replies to your own commands.** If you sent the bot a command just
+before your radio went off, its reply waits too. If you come back within
+15 minutes you still get it; after that a stale reply is dropped, since
+`pong` an hour late isn't useful. Replays (`last`, `days`) you asked for
+keep going.
+
+**Order when you come back.** Replies to your commands first, then
+relayed messages, then room posts and replays. If the bot is busy with
+other people too, it takes turns between everyone, so nobody waits
+behind somebody else's long replay.
+
+### Which should I use?
+
+- **Talking to the whole area, or anyone who happens to be listening:**
+  a channel. Cheapest on airtime. Missed posts can be looked up later
+  (`last`/`days`), but nobody is sure who heard what.
+- **A group (club, family, net) where everyone should get everything,
+  even people who were away:** a room. Each post costs one DM per member,
+  so it suits groups of a few up to 20–30.
+- **One person, especially one who may be off the air:** `@name`. Their
+  phone gets it when they're back, and you're told.
+
+---
+
+## 6. Rooms
 
 A **room** is a group conversation the bot keeps, like a MeshCore room
 server. You talk to it by DM, so a room needs no channel key and no
@@ -618,7 +732,7 @@ bot's ~100 contacts.
 
 ---
 
-## 6. Messaging someone through the bot (relay)
+## 7. Messaging someone through the bot (relay)
 
 You can send a message to another person *through* RoboCore-One. Why not
 just DM them yourself?
@@ -753,7 +867,7 @@ send or `re`.
 
 ---
 
-## 7. Commands
+## 8. Commands
 
 **Anyone, in a channel the bot is in**
 
@@ -782,9 +896,9 @@ send or `re`.
 | `where` | your distance from RoboCore-One |
 | `advert` | flood advert now (not more than one per 5 min) |
 | `channels` | the radio's channel slots |
-| `@NAME text`, `re text`, `receipts on\|off` | message someone through the bot: see [section 6](#6-messaging-someone-through-the-bot-relay) |
-| `rooms`, `join ROOM [pw]`, `>ROOM text`, `use ROOM`, `who ROOM`, `mute ROOM 2h`, `last ROOM N`, `leave ROOM` | rooms: see [section 5](#5-rooms) |
-| `radd`, `rdel`, `rpw`, `rset`, `kick`, `member add ROOM NAME [reader]` | (owner) running rooms: [section 5](#running-rooms-owner) |
+| `@NAME text`, `re text`, `receipts on\|off` | message someone through the bot: see [section 7](#7-messaging-someone-through-the-bot-relay) |
+| `rooms`, `join ROOM [pw]`, `>ROOM text`, `use ROOM`, `who ROOM`, `mute ROOM 2h`, `last ROOM N`, `leave ROOM` | rooms: see [section 6](#6-rooms) |
+| `radd`, `rdel`, `rpw`, `rset`, `kick`, `member add ROOM NAME [reader]` | (owner) running rooms: [section 6](#running-rooms-owner) |
 | `join <channel> [password]` | become a member (Public and hashtag channels: just join; private: the password, or `verify`) |
 | `leave <channel>` | stop being a member |
 | `verify <channel>` | the bot DMs you a code; post `!verify 1234` in that channel within 10 minutes |
@@ -869,7 +983,7 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 
 ---
 
-## 8. What gets logged
+## 9. What gets logged
 
 - **Logged channels** (all of them today, including Geeks): every message's
   text, who sent it and when, **kept forever** in the bot's log database
@@ -886,7 +1000,7 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Problem | Likely cause |
 |---|---|
