@@ -86,6 +86,10 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('channel:Public', 'description', 'MeshCore public channel (everyone)', NULL, 'seed'),
 ('channel:#test',  'description', 'Test channel',                      NULL, 'seed'),
 
+-- [relay]  @name DMs through the bot
+('relay', 'per_hour',    '20',  'most relays one person may send per hour (owners: no limit)', 'seed'),
+('relay', 'held_notice', 'yes', 'tell the sender when the recipient is away (once per person per hour)', 'seed'),
+
 -- [room:*]  defaults for every bot-hosted room
 ('room:*', 'description', '(no description yet)', 'one line, shown by info', 'seed'),
 ('room:*', 'logged',      'yes',  'yes/no, as for channels', 'seed'),

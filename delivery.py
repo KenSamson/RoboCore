@@ -53,6 +53,7 @@ KINDS = {
     "receipt": ("receipt", 0),
     "welcome": ("system", 1),
     "dm": ("dm", 1),
+    "relay": ("dm", 1),
     "room": ("room", 2),
     "playback": ("playback", 2),
     "report": ("system", 3),
@@ -91,6 +92,7 @@ class DeliveryEngine:
         self.last_house = 0.0          # last expiry/cleanup run
         self.wake: asyncio.Event | None = None
         self.on_room_done = None       # callback(message_id) when a room post has settled
+        self.on_relay = None           # callback(delivery row, 'held'|'acked') for relays
         self.load_settings()
 
     # ---------- settings ----------
@@ -132,10 +134,12 @@ class DeliveryEngine:
     # ---------- queueing ----------
 
     def enqueue(self, pubkey: str, name: str, text: str, kind: str,
-                priority: int | None = None, request_id: int | None = None) -> bool:
+                priority: int | None = None, request_id: int | None = None,
+                author_id: int | None = None) -> bool:
         """Queue one DM. False if it can't be queued (no DB, no full key):
         the caller then sends it directly."""
-        return self.enqueue_many(pubkey, name, [text], kind, priority, request_id) == 1
+        return self.enqueue_many(pubkey, name, [text], kind, priority, request_id,
+                                 author_id) == 1
 
     def user_id(self, pubkey: str, name: str) -> int | None:
         """users.id for a MeshCore key (adds a guest row if new)."""
@@ -146,7 +150,8 @@ class DeliveryEngine:
                                 (pubkey,)).fetchone()[0]
 
     def enqueue_many(self, pubkey: str, name: str, texts: list[str], kind: str,
-                     priority: int | None = None, request_id: int | None = None) -> int:
+                     priority: int | None = None, request_id: int | None = None,
+                     author_id: int | None = None) -> int:
         """Queue several DMs to one person, in order, in one transaction.
         Returns how many were queued (0 = none: no DB or no full key)."""
         if self.sql is None or not pubkey or len(pubkey) != 64 or not texts:
@@ -161,10 +166,11 @@ class DeliveryEngine:
                 for text in texts:
                     mid = uuid.uuid4().hex
                     self.sql.execute(
-                        "INSERT INTO messages (id, kind, log_kind, author_label, text, priority,"
-                        " request_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (mid, mkind, kind, "bot", text, prio, request_id, now,
-                         now + self.ttl_s))
+                        "INSERT INTO messages (id, kind, log_kind, author_id, author_label, text,"
+                        " priority, request_id, created_at, expires_at)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (mid, mkind, kind, author_id, "bot" if author_id is None else None,
+                         text, prio, request_id, now, now + self.ttl_s))
                     self.sql.execute(
                         "INSERT INTO deliveries (message_id, recipient_id, transport, radio_id,"
                         " priority, created_at) VALUES (?, ?, 'meshcore', ?, ?, ?)",
@@ -228,6 +234,13 @@ class DeliveryEngine:
                 self.on_room_done(d["message_id"])
         except Exception as exc:
             self.db._fail("room progress", exc)
+
+    def _relay_event(self, d: dict, event: str) -> None:
+        if d.get("kind") == "relay" and self.on_relay is not None:
+            try:
+                self.on_relay(d, event)
+            except Exception as exc:
+                self.db._fail("relay notice", exc)
 
     def cancel(self, pubkey: str, kind: str) -> int:
         """Cancel someone's waiting messages of one kind (e.g. playback);
@@ -333,7 +346,7 @@ class DeliveryEngine:
         cur = self.sql.execute(
             "SELECT d.id, d.state, d.attempts, d.route, d.sent_ts, d.sent_at, d.ack_codes,"
             " d.recipient_id, d.created_at, d.prefix, m.text,"
-            " m.id AS message_id, m.room_id, m.room_seq,"
+            " m.id AS message_id, m.room_id, m.room_seq, m.author_id,"
             " COALESCE(m.log_kind, m.kind) AS kind,"
             " u.pubkey, u.name"
             " FROM deliveries d JOIN messages m ON m.id = d.message_id"
@@ -454,6 +467,7 @@ class DeliveryEngine:
             self.db.event("queue", "sys", peer_name=d["name"], peer_key=prefix,
                           text=f"parked {d['name']}: {waiting} waiting",
                           info={"delivery": did})
+            self._relay_event(d, "held")
         else:
             self._update(did, state="failed", last_error="no ack")
         self._room_progress(d)
@@ -501,6 +515,7 @@ class DeliveryEngine:
                 "UPDATE room_members SET last_delivered_seq = MAX(last_delivered_seq, ?)"
                 " WHERE room_id = ? AND user_id = ?", (d["room_seq"], d["room_id"], d["recipient_id"]))
             self._room_progress(d)
+        self._relay_event(d, "acked")
         retries = max(0, d["attempts"] - 1)
         after = (f" after retry {retries}{' (flood)' if retries == MAX_ATTEMPT else ''}"
                  if retries and not late else "")

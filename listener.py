@@ -25,6 +25,7 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     addchan/delchan #name -> put a hashtag channel on the radio / remove it (owner)
     members #ch, member add|del #ch NAME, chanpw #ch pw|-, ban/unban NAME #ch|all,
     bans    -> membership admin (owner)
+    @name text, re text, receipts on|off -> DM relay to someone via the bot (relay.py)
     >room text, rooms, who ROOM, use ROOM|-, mute ROOM 2h|off, join/leave ROOM
             -> bot-hosted rooms (rooms.py); owner: radd, rdel, rpw, rset, kick
     queue   -> what's waiting to be sent, per person (owner)
@@ -83,6 +84,7 @@ from datetime import datetime
 from meshcore import EventType, MeshCore
 
 import members
+import relay
 import rooms
 import playback
 import profiles
@@ -610,6 +612,7 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "verify": "verify #ch", "member": "member add|del #ch name", "members": "members #ch",
     "chanpw": "chanpw #ch pw|-", "ban": "ban name #ch|all [7d] [why]",
     "unban": "unban name [#ch]", "addchan": "addchan/delchan #ch",
+    "relay": "@name text", "re": "re text", "receipts": "receipts on|off",
     "post": ">room text", "who": "who room", "use": "use room|-", "mute": "mute room 2h|off",
     "radd": "radd room", "rdel": "rdel room", "rpw": "rpw room pw|-",
     "rset": "rset room invite|readonly on|off", "kick": "kick name room",
@@ -1084,6 +1087,66 @@ async def cmd_bans(mc: MeshCore, msg: dict) -> str | list[str]:
     return pack(rows, "Bans: ") if rows else "No bans."
 
 
+# --- DM relay (relay.py; spec section 8) -----------------------------------------
+
+def on_relay(d: dict, event: str) -> None:
+    """Engine callback: a relayed DM was held (recipient away) or delivered."""
+    n = relay.notice(db, d, event)
+    if n:
+        pubkey, text = n
+        row = db.state.execute("SELECT name FROM users WHERE pubkey = ?", (pubkey,)).fetchone()
+        engine.enqueue(pubkey, row[0] if row else pubkey[:12], text, "receipt")
+
+
+async def _relay_to(mc: MeshCore, msg: dict, to: tuple, text: str) -> str | list[str]:
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "Relays need the database and your full contact (send an advert)."
+    has_contact = mc.get_contact_by_key_prefix((to[2] or "")[:12]) is not None
+    err, out = relay.check(db, uid, msg.get("_role", "user"), to, text, MAX_REPLY, has_contact)
+    if err:
+        return err
+    if not engine.enqueue(to[2], to[1], out, "relay", author_id=uid):
+        return "Couldn't queue it (database problem, see listener.log)"
+    db.event("relay", "sys", peer_name=msg.get("_sender_name"), peer_key=msg.get("pubkey_prefix"),
+             info={"to": to[1], "to_key": to[2][:12]})
+    log(f"   relay {msg.get('_sender_name')} -> {to[1]}")
+    return []  # the radio's ACK says the bot has it; notes follow if Bob is away
+
+
+async def cmd_relay(mc: MeshCore, msg: dict) -> str | list[str]:
+    """@name text: send text to someone through the bot."""
+    words = (msg.get("text") or "").strip()[1:].split()
+    if db.state is None:
+        return "No database."
+    to, rest, err = relay.resolve(db, words)
+    if err:
+        return err
+    return await _relay_to(mc, msg, to, " ".join(rest))
+
+
+async def cmd_re(mc: MeshCore, msg: dict) -> str | list[str]:
+    """re text: answer whoever last relayed to me."""
+    text = (msg.get("text") or "").split(maxsplit=1)
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "Relays need the database and your full contact (send an advert)."
+    to = relay.last_from(db, uid)
+    if to is None:
+        return "Nobody has relayed to you lately (2 days). Use @name text."
+    if len(text) < 2:
+        return f"re <text> goes to {to[1]}."
+    return await _relay_to(mc, msg, to, text[1])
+
+
+async def cmd_receipts(mc: MeshCore, msg: dict) -> str:
+    words = (msg.get("text") or "").split()
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "Receipts need the database and your full contact."
+    return relay.set_receipts(db, uid, words[1] if len(words) > 1 else None)
+
+
 # --- Rooms (rooms.py; spec sections 7 and 15) -----------------------------------
 
 def _room(arg: str | None) -> dict | None:
@@ -1487,6 +1550,9 @@ COMMANDS = {
     "perms": cmd_perms,
     "users": cmd_users,
     "post": cmd_post,
+    "relay": cmd_relay,
+    "re": cmd_re,
+    "receipts": cmd_receipts,
     "rooms": cmd_rooms,
     "who": cmd_who,
     "use": cmd_use,
@@ -1621,6 +1687,8 @@ async def handle_message(mc: MeshCore, event) -> None:
     word = text.split()[0].lower() if text else ""
     if text.startswith(">") and len(text) > 1:
         word = "post"  # >room text
+    elif text.startswith("@") and len(text) > 1:
+        word = "relay"  # @name text
     role = sender_role(prefix)
     can = commands_for(role, prefix)
     if role == "blocked":
@@ -1794,6 +1862,7 @@ async def run_once() -> None:
         await mc.start_auto_message_fetching()
         log(f"listening on {PORT} as {mc.self_info.get('name', '?')}")
         engine.on_room_done = on_room_done  # tell authors how their room posts went
+        engine.on_relay = on_relay          # tell senders when a relay is held / delivered
         sender = asyncio.create_task(engine.run(mc))
         await send_reboot_notice(mc)
         adverts = asyncio.create_task(advert_loop(mc))
