@@ -11,8 +11,10 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('bot', 'name',  'RoboCore-One', 'node name shown in replies', 'seed'),
 ('bot', 'tag',   '',             'short tag for federation (e.g. KC); empty until decided', 'seed'),
 ('bot', 'owner', 'RadioManAlpha','owner node name (identity is the key in users)', 'seed'),
-('bot', 'allowed_senders', '0ef56ae89e98', 'key prefixes (12 hex, comma-separated) whose DMs run commands; * = anyone', 'seed'),
-('bot', 'public_commands',   'info', 'DM commands anyone may use, not only allowed_senders (comma-separated)', 'seed'),
+('bot', 'allowed_senders', '0ef56ae89e98', 'owner key prefixes (12 hex, comma-separated): every command; * = anyone', 'seed'),
+('bot', 'public_commands',   'info, help', 'DM commands anyone (guests) may use', 'seed'),
+('bot', 'user_commands',     'ping, temp, status, where, channels, info, help', 'DM commands for people the owner allowed (allow NAME)', 'seed'),
+('bot', 'welcome_on_allow',  'yes', 'DM a welcome to someone when they are allowed (yes/no)', 'seed'),
 ('bot', 'public_cooldown_s', '30',   'a non-allowed sender gets at most one answer per this many seconds', 'seed'),
 ('bot', 'report_to',       '0ef56ae89e98', 'key prefix that gets the status report and reboot notice', 'seed'),
 

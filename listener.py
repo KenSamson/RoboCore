@@ -15,6 +15,10 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     reboot  -> reboot the Pi after 10 s (needs passwordless sudo, see README)
     describe #ch text -> set a channel's description (shown by info/!info);
                `describe #ch` shows it, `describe #ch -` clears it
+    allow/deny/block NAME, users -> who may use the bot (owner):
+               allowed users get [bot] user_commands, guests only
+               [bot] public_commands, blocked people are ignored;
+               perms NAME cmd,cmd gives one person their own list
     info    -> every channel and whether it's logged; `info #test` for one
                (also answered for anyone, not just ALLOWED_SENDERS, see
                [bot] public_commands)
@@ -74,7 +78,9 @@ ALLOWED_SENDERS = {
 
 MAX_REPLY = 150  # MeshCore direct messages are limited to ~160 bytes
 CHAN_MAX = 130   # channel posts: 160 bytes includes "RoboCore-One: "
-PUBLIC_COMMANDS = {"info"}  # DM commands anyone may use ([bot] public_commands)
+PUBLIC_COMMANDS = {"info", "help"}  # DM commands anyone may use ([bot] public_commands)
+# DM commands for people the owner has allowed ([bot] user_commands)
+USER_COMMANDS = {"ping", "temp", "status", "where", "channels", "info", "help"}
 PUBLIC_COOLDOWN_S = 30      # per sender, for those
 _public_reply_at: dict[str, float] = {}
 _chan_reply_at: dict[str, float] = {}  # channel -> last in-channel reply
@@ -108,7 +114,7 @@ MSG_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 
 DM_KINDS = {"cmd", "reply", "report", "reboot-notice", "ignored", "dup",
-            "ack", "retry", "noack"}
+            "ack", "retry", "noack", "welcome"}
 
 
 def msglog(direction: str, kind: str, peer: str, key: str,
@@ -147,6 +153,7 @@ def load_settings() -> None:
     global PORT, BAUD, RECONNECT_DELAY_S, ALLOWED_SENDERS, REPORT_TO, MAX_REPLY
     global ADVERT_EVERY_S, ADVERT_MIN_GAP_S, ADVERT_ACK_DELAY_S, DUP_WINDOW_S
     global MAX_CHANNELS, REBOOT_DELAY_S, CHAN_MAX, PUBLIC_COMMANDS, PUBLIC_COOLDOWN_S
+    global USER_COMMANDS
     global ACK_RETRY_AFTER_S, ACK_FLOOD_AFTER_S, ACK_FINAL_WAIT_S
     PORT = PORT_ARG or db.get("radio", "port", PORT) or PORT
     BAUD = db.get_int("radio", "baud", BAUD)
@@ -161,6 +168,8 @@ def load_settings() -> None:
     PUBLIC_COMMANDS = {c.lower() for c in
                        db.get_list("bot", "public_commands", sorted(PUBLIC_COMMANDS))}
     PUBLIC_COOLDOWN_S = db.get_int("bot", "public_cooldown_s", PUBLIC_COOLDOWN_S)
+    USER_COMMANDS = {c.lower() for c in
+                     db.get_list("bot", "user_commands", sorted(USER_COMMANDS))}
     ADVERT_EVERY_S = db.get_int("adverts", "every_h", ADVERT_EVERY_S // 3600) * 3600
     ADVERT_MIN_GAP_S = db.get_int("adverts", "min_gap_s", ADVERT_MIN_GAP_S)
     ADVERT_ACK_DELAY_S = db.get_int("adverts", "ack_delay_s", ADVERT_ACK_DELAY_S)
@@ -654,9 +663,62 @@ async def cmd_leave(mc: MeshCore, msg: dict) -> str:
     return f"Left {name} (slot {idx} free)"
 
 
-async def cmd_help(mc: MeshCore, msg: dict) -> str:
-    return ("Commands: " + ", ".join(COMMANDS) +
-            " (join/leave #name, info #name, describe #name text)")
+def pack(items: list[str], head: str = "", tail: str = "") -> list[str]:
+    """Join items with ', ' into as few messages of <= MAX_REPLY as needed."""
+    out, cur = [], head
+    for it in items:
+        add = it if cur in ("", head) else ", " + it
+        if len(cur) + len(add) > MAX_REPLY and cur not in ("", head):
+            out.append(cur)
+            cur, add = "", it
+        cur += add
+    if tail and len(cur) + len(tail) <= MAX_REPLY:
+        cur += tail
+        tail = ""
+    out.append(cur)
+    if tail:
+        out.append(tail.strip(" ."))
+    return out
+
+
+def sender_role(prefix: str) -> str:
+    """owner (allowed_senders) | user (allowed by the owner) | blocked | guest."""
+    if "*" in ALLOWED_SENDERS or prefix in ALLOWED_SENDERS:
+        return "owner"
+    r = db.role_of(prefix)
+    if r == "blocked":
+        return "blocked"
+    return "user" if r in ("user", "admin", "owner") else "guest"
+
+
+def own_commands(prefix: str) -> set[str] | None:
+    """A person's own command list ([user:<key prefix>] commands), if set."""
+    if not prefix:
+        return None
+    topic = f"user:{prefix[:12].lower()}"
+    if not db.get(topic, "commands"):
+        return None
+    return {c.lower() for c in db.get_list(topic, "commands", [])}
+
+
+def commands_for(role: str, prefix: str = "") -> list[str]:
+    user = own_commands(prefix) if role == "user" else None
+    if user is None:
+        user = USER_COMMANDS
+    allowed = {"owner": set(COMMANDS), "user": user | PUBLIC_COMMANDS | {"help"},
+               "guest": PUBLIC_COMMANDS}.get(role, set())
+    return [c for c in COMMANDS if c in allowed]
+
+
+async def cmd_help(mc: MeshCore, msg: dict) -> str | list[str]:
+    role = msg.get("_role", "owner")
+    out = pack(commands_for(role, msg.get("pubkey_prefix", "")), "Commands: ")
+    if role == "owner":
+        out.append("Usage: join/leave #name, info #name, describe #name text, "
+                   "allow/deny/block name, perms name cmd,cmd, users")
+    elif "info" in commands_for(role, msg.get("pubkey_prefix", "")):
+        out[-1] += ". info #name for one channel"
+    return out if len(out) > 1 else out[0]
 
 
 # ---------- info ----------
@@ -701,16 +763,7 @@ async def cmd_info(mc: MeshCore, msg: dict) -> str | list[str]:
         return "No channels"
     items = [f"{n} {'logged' if db.chan_logged(n) else 'not logged'}"
              for n in _channels.values()]
-    out, cur = [], "Channels: "
-    for it in items:  # pack into messages of at most MAX_REPLY
-        add = it if cur.endswith(": ") else ", " + it
-        if len(cur) + len(add) > MAX_REPLY:
-            out.append(cur)
-            cur, add = "", it
-        cur += add
-    out.append(cur + ". info #name for more")
-    if len(out[-1]) > MAX_REPLY:
-        out[-1:] = [cur, "info #name for more"]
+    out = pack(items, "Channels: ", ". info #name for more")
     return out if len(out) > 1 else out[0]
 
 
@@ -744,6 +797,155 @@ async def chan_command(mc: MeshCore, idx: int, chan: str, sender, word: str) -> 
 
 
 CHAN_COMMANDS = {"!info", "!help"}
+
+
+# ---------- people: allow / deny / block / users ----------
+
+def find_people(mc: MeshCore, arg: str) -> list[tuple[str, str]]:
+    """(full key, name) of chat contacts matching a name or a key prefix.
+    Exact name first (any case), then names starting with it."""
+    arg = arg.strip()
+    people = [(k, c.get("adv_name") or k[:12]) for k, c in (mc.contacts or {}).items()
+              if c.get("type", 1) == 1 and len(k) == 64]
+    if re.fullmatch(r"[0-9a-fA-F]{6,64}", arg):
+        hits = [p for p in people if p[0].startswith(arg.lower())]
+        if hits:
+            return hits
+    exact = [p for p in people if p[1].lower() == arg.lower()]
+    if exact:
+        return exact
+    return [p for p in people if p[1].lower().startswith(arg.lower())]
+
+
+async def pick_person(mc: MeshCore, msg: dict,
+                      who: str | None = None) -> tuple[str, str] | str:
+    """The person named in a command, or a reply explaining the problem."""
+    parts = (msg.get("text") or "").split(maxsplit=1)
+    word = parts[0].lower() if parts else ""
+    if who is not None:
+        parts = [word, who] if who else [word]
+    if len(parts) < 2:
+        return f"Usage: {word} <name or key prefix>"
+    try:
+        await mc.ensure_contacts()
+    except Exception:
+        pass
+    hits = find_people(mc, parts[1])
+    if not hits:
+        return (f"No contact '{parts[1][:20]}'. They need to advert first "
+                f"(or use their key prefix).")
+    if len(hits) > 1:
+        names = ", ".join(f"{n} {k[:8]}" for k, n in hits[:5])
+        return f"More than one: {names}. Use: {word} <key prefix>"[:MAX_REPLY]
+    return hits[0]
+
+
+async def welcome_later(mc: MeshCore, prefix: str, name: str) -> None:
+    await asyncio.sleep(5)  # after the owner's reply
+    me = _self_info.get("name") or "the bot"
+    await send_dm(mc, prefix, f"Hi {name}, you can now use {me}. Send help "
+                  f"for commands, info for channels.", "welcome")
+
+
+async def change_role(mc: MeshCore, msg: dict, role: str) -> str:
+    person = await pick_person(mc, msg)
+    if isinstance(person, str):
+        return person
+    key, name = person
+    if key[:12] in ALLOWED_SENDERS:
+        return f"{name} is an owner ([bot] allowed_senders); not changed"
+    by = msg.get("_sender_name") or "?"
+    old = db.set_role(key, name, role, by)
+    if old is None:
+        return "Could not save it (database problem, see listener.log)"
+    log(f"   {name} ({key[:12]}): {old or 'new'} -> {role} by {by}")
+    if old == role:
+        return f"{name} is already {role}"
+    if role != "user":  # deny/block drop a personal command list
+        db.unset(f"user:{key[:12]}", "commands", by)
+    if role == "user":
+        if db.get_bool("bot", "welcome_on_allow", True):
+            asyncio.create_task(welcome_later(mc, key[:12], name))
+        return pack(commands_for("user", key[:12]), f"{name} ({key[:8]}) allowed: ")[0]
+    if role == "blocked":
+        return f"{name} ({key[:8]}) blocked: the bot ignores them. deny {name} to undo"
+    return f"{name} ({key[:8]}) is back to guest: {', '.join(commands_for('guest'))} only"
+
+
+async def cmd_allow(mc: MeshCore, msg: dict) -> str:
+    return await change_role(mc, msg, "user")
+
+
+async def cmd_deny(mc: MeshCore, msg: dict) -> str:
+    return await change_role(mc, msg, "guest")
+
+
+async def cmd_block(mc: MeshCore, msg: dict) -> str:
+    return await change_role(mc, msg, "blocked")
+
+
+async def cmd_perms(mc: MeshCore, msg: dict) -> str | list[str]:
+    """perms NAME              -> what NAME may use
+       perms NAME cmd,cmd,...  -> exactly these (plus help); allows NAME
+       perms NAME default      -> back to [bot] user_commands"""
+    words = (msg.get("text") or "").split()
+    if len(words) < 2:
+        return "Usage: perms <name> [cmd,cmd,... | default]"
+    # The list is the trailing words that are command names, "default", or
+    # contain a comma: "perms Bob Smith ping, where" -> name "Bob Smith".
+    def list_word(w: str) -> bool:
+        w = w.lower()
+        return "," in w or w.strip(",") in COMMANDS or w == "default"
+    cut = len(words)
+    while cut > 2 and list_word(words[cut - 1]):
+        cut -= 1
+    is_list = cut < len(words)
+    last = " ".join(words[cut:]).lower()
+    listed = [c for c in re.split(r"[,\s]+", last) if c]
+    person = await pick_person(mc, msg, " ".join(words[1:cut]))
+    if isinstance(person, str):
+        return person
+    key, name = person
+    prefix = key[:12]
+    role = sender_role(prefix)
+    if not is_list:
+        own = own_commands(prefix)
+        what = ", ".join(commands_for(role, prefix)) or "nothing"
+        how = "own list" if own is not None and role == "user" else role
+        return f"{name} ({how}): {what}"[:MAX_REPLY]
+    if role == "owner":
+        return f"{name} is an owner: every command"
+    if role == "blocked":
+        return f"{name} is blocked. deny {name} first"
+    by = msg.get("_sender_name") or "?"
+    if last == "default":
+        db.unset(f"user:{prefix}", "commands", by)
+    else:
+        bad = [c for c in listed if c not in COMMANDS]
+        if bad:
+            return f"Unknown command(s): {', '.join(bad)[:60]}. See: help"
+        if not db.set(f"user:{prefix}", "commands", ", ".join(listed), by):
+            return "Could not save it (database problem, see listener.log)"
+    if role != "user":
+        if db.set_role(key, name, "user", by) is None:
+            return "Could not save it (database problem, see listener.log)"
+        if db.get_bool("bot", "welcome_on_allow", True):
+            asyncio.create_task(welcome_later(mc, prefix, name))
+    log(f"   perms for {name} ({prefix}) set by {by}: {last}")
+    return pack(commands_for("user", prefix), f"{name} can use: ")[0]
+
+
+async def cmd_users(mc: MeshCore, msg: dict) -> str | list[str]:
+    people = db.users_by_role(["user", "admin", "blocked"])
+    allowed = [n + ("*" if own_commands(k) is not None else "")
+               for n, k, r in people if r != "blocked"]
+    blocked = [n for n, _, r in people if r == "blocked"]
+    out = pack(allowed, "Allowed: ") if allowed else ["Allowed: nobody yet (allow <name>)"]
+    if any(a.endswith("*") for a in allowed):
+        out[-1] += " (*own command list)"
+    if blocked:
+        out += pack(blocked, "Blocked: ")
+    return out if len(out) > 1 else out[0]
 
 
 async def cmd_describe(mc: MeshCore, msg: dict) -> str:
@@ -788,6 +990,11 @@ COMMANDS = {
     "leave": cmd_leave,
     "info": cmd_info,
     "describe": cmd_describe,
+    "allow": cmd_allow,
+    "deny": cmd_deny,
+    "block": cmd_block,
+    "perms": cmd_perms,
+    "users": cmd_users,
     "help": cmd_help,
 }
 
@@ -907,18 +1114,23 @@ async def handle_message(mc: MeshCore, event) -> None:
         db.user_heard(contact.get("public_key", ""), name,
                       owner=prefix in ALLOWED_SENDERS)
     word = text.split()[0].lower() if text else ""
-    public = word in PUBLIC_COMMANDS and word in COMMANDS
-    if "*" not in ALLOWED_SENDERS and prefix not in ALLOWED_SENDERS and public:
+    role = sender_role(prefix)
+    can = commands_for(role, prefix)
+    if role == "blocked":
+        log(f"   ignored: {name} is blocked")
+        msglog("IN", "ignored", name, prefix, text, info + " (blocked)", **ev)
+        return
+    if role == "guest":
+        if word not in can:
+            log(f"   ignored: {prefix} is a guest ('{word}' not public)")
+            msglog("IN", "ignored", name, prefix, text, info + " (guest)", **ev)
+            return
         now = time.monotonic()
         if now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
             log(f"   ignored: {word} from {prefix} again within {PUBLIC_COOLDOWN_S}s")
             msglog("IN", "ignored", name, prefix, text, info + " (public cooldown)", **ev)
             return
         _public_reply_at[prefix] = now
-    elif "*" not in ALLOWED_SENDERS and prefix not in ALLOWED_SENDERS:
-        log(f"   ignored: {prefix} not in ALLOWED_SENDERS")
-        msglog("IN", "ignored", name, prefix, text, info, **ev)
-        return
     # The sender's app resends a DM when it misses our ACK; the copy has the
     # same sender timestamp and text. Answer only the first one.
     now = time.monotonic()
@@ -936,11 +1148,16 @@ async def handle_message(mc: MeshCore, event) -> None:
     _msgs_since_boot += 1
     _msgs_since_report += 1
 
-    handler = COMMANDS.get(word)
+    handler = COMMANDS.get(word) if word in can else None
     msg["_sender_name"] = name
+    msg["_role"] = role
     try:
-        reply = await handler(mc, msg) if handler else \
-            f"Unknown '{word[:20]}'. Try: help"
+        if handler:
+            reply = await handler(mc, msg)
+        elif word in COMMANDS:
+            reply = f"'{word}' is for the owner. Try: help"
+        else:
+            reply = f"Unknown '{word[:20]}'. Try: help"
     except Exception as exc:
         reply = f"error: {exc}"
     replies = reply if isinstance(reply, list) else [reply]

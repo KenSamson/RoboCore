@@ -267,10 +267,58 @@ class RoboDB:
                 " VALUES ('meshcore', ?, ?, ?, ?, ?)"
                 " ON CONFLICT(pubkey) DO UPDATE SET name = excluded.name,"
                 "  last_heard = excluded.last_heard, last_radio_id = excluded.last_radio_id",
-                (pubkey, name or pubkey[:12], "owner" if owner else "user",
+                (pubkey, name or pubkey[:12], "owner" if owner else "guest",
                  int(time.time()), self.radio_id))
         except Exception as exc:
             self._fail("user", exc)
+
+    def role_of(self, prefix: str) -> str | None:
+        """A MeshCore user's role by key prefix (None if unknown)."""
+        if self.state is None or not prefix:
+            return None
+        try:
+            row = self.state.execute(
+                "SELECT role FROM users WHERE pubkey LIKE ? ORDER BY last_heard DESC LIMIT 1",
+                (prefix.lower() + "%",)).fetchone()
+        except Exception as exc:
+            self._fail("role", exc)
+            return None
+        return row[0] if row else None
+
+    def set_role(self, pubkey: str, name: str, role: str, by: str) -> str | None:
+        """Set a MeshCore user's role; returns the old role ('' if new).
+        None means it couldn't be saved."""
+        if self.state is None or len(pubkey) != 64:
+            return None
+        try:
+            row = self.state.execute("SELECT role FROM users WHERE pubkey = ?",
+                                     (pubkey,)).fetchone()
+            old = row[0] if row else ""
+            self.state.execute(
+                "INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, ?)"
+                " ON CONFLICT(pubkey) DO UPDATE SET role = excluded.role,"
+                "  name = excluded.name",
+                (pubkey, name or pubkey[:12], role))
+        except Exception as exc:
+            self._fail("set role", exc)
+            return None
+        if old != role:
+            self.event("role", "sys", peer_name=name, peer_key=pubkey[:12],
+                       text=f"{name}: {old or 'new'} -> {role}", transport=None,
+                       info={"by": by})
+        return old
+
+    def users_by_role(self, roles: list[str]) -> list[tuple[str, str, str]]:
+        """(name, key prefix, role) for users with these roles, by name."""
+        if self.state is None:
+            return []
+        try:
+            return [tuple(r) for r in self.state.execute(
+                f"SELECT name, substr(pubkey, 1, 12), role FROM users WHERE role IN"
+                f" ({','.join('?' * len(roles))}) ORDER BY name COLLATE NOCASE", roles)]
+        except Exception as exc:
+            self._fail("users", exc)
+            return []
 
     def contact_heard(self, c: dict) -> None:
         """An advert from a contact (contact dict from the radio)."""
