@@ -26,7 +26,7 @@ was tested over the mesh, including remote reboot and crash recovery.
 | Mesh link | Two-way DMs with **RadioManAlpha** confirmed (ack received, replies read); RoboCore-One now has a direct, zero-hop route to it |
 | Listener | `listener.py` running as systemd service `robocore-listener` (starts at boot, auto-restarts 10 s after a crash) |
 | Crash restart | Tested ✅: `kill -9` at 23:52:02 → systemd restarted it, back listening 23:52:13 (`NRestarts=1`) |
-| Commands over mesh | `ping`, `temp`, `status`, `where`, `advert`, `reboot`, `help` — all tested from RadioManAlpha ✅; `channels`, `join #name`, `leave #name` added 2026-12-09 |
+| Commands over mesh | `ping`, `temp`, `status`, `where`, `advert`, `reboot`, `help` — all tested from RadioManAlpha ✅; `channels`, `join #name`, `leave #name` added 2026-12-09; `join #test` tested, #test messages logged ✅ |
 | RadioManAlpha location | Known from its advert ✅ and from live telemetry ✅ (≈0.5 km from RoboCore-One, altitude ≈260 m; telemetry permission for RoboCore-One granted in the app on RadioManAlpha) |
 | RoboCore-One telemetry | Radio telemetry modes base/loc/env = 1 (per-contact); RadioManAlpha flags `0x0e` (base + location + environment) — set by `grant_telemetry.py`, read back ✅. Tested from the app ✅: battery and temperature, **no location** (the radio has no GPS; telemetry location comes only from a GPS sensor, not the advert position). Answered by the radio firmware, so it doesn't appear in the Pi's logs |
 | Remote reboot | `reboot` over the mesh tested ✅ (23:36:56 request → back up and reporting 23:38:08) |
