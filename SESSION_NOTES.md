@@ -15,7 +15,7 @@ along the way. See [README.md](README.md) for day-to-day usage.
 | Listener | `listener.py` running as systemd service `robocore-listener` (starts at boot, auto-restarts 10 s after a crash) |
 | Crash restart | Tested ✅: `kill -9` at 23:52:02 → systemd restarted it, back listening 23:52:13 (`NRestarts=1`) |
 | Commands over mesh | `ping`, `temp`, `status`, `where`, `advert`, `reboot`, `help` — all tested from RadioManAlpha ✅ |
-| RadioManAlpha location | Known from its advert ✅ (≈0.49 km from RoboCore-One); live telemetry gets no reply (permission not granted on RadioManAlpha) |
+| RadioManAlpha location | Known from its advert ✅ and from live telemetry ✅ (≈0.5 km from RoboCore-One; telemetry permission granted on RadioManAlpha) |
 | Remote reboot | `reboot` over the mesh tested ✅ (23:36:56 request → back up and reporting 23:38:08) |
 | Boot behaviour | Tested ✅ (3 reboots under cron, 1 under systemd at 23:53): listener starts, waits for NTP (~40 s), sets radio clock, sends reboot notice + flood advert + report |
 | Message log | `logs/messages.log` verified ✅ for IN (`cmd`) and OUT (`reply`, `reboot-notice`, `advert`, `report`) |
@@ -55,8 +55,8 @@ along the way. See [README.md](README.md) for day-to-day usage.
    | `ping` | `pong` (+ SNR / hops when the radio reports them) |
    | `temp` | `CPU 38.1C` |
    | `status` | `up 0h1m \| load 0.91 \| mem 232M \| disk 4% \| CPU 39.2C \| thr 0x0 \| radio 4.34V \| msgs 4 new/4 boot` |
-   | `where` | `You: advert 38.7xxxx,-94.5xxxx @12-09 00:04 \| telem: no reply \| 0.49km from me` (advert location + live telemetry request + distance; takes ~15 s when telemetry doesn't answer) |
-   | `advert` | `Flood advert sent` (restarts the 12-hour timer) |
+   | `where` | At once: `You (advert 12-09 00:07): 38.7xxxx,-94.5xxxx, 0.49km from me \| asking telemetry...`; ~3 s later: `Telemetry: 38.7xxxx,-94.5xxxx, 0.50km from me` (or `no reply` after ~15 s without permission) |
+   | `advert` | `Flood advert sent` (restarts the 12-hour timer), or `Advert skipped: last one 44s ago. Try again in 4m15s` within 5 min of any advert |
    | `reboot` | `Rebooting in 10s`, then reboots the Pi |
    | `help` | `Commands: ping, temp, status, where, advert, reboot, help` |
    | anything else | `Unknown '<word>'. Try: help` |
@@ -121,9 +121,12 @@ of 415 MB, 4% of 117 GB SD used.
   changes when an *advert with location* is heard. Telemetry is a separate
   request/response, and the other node must grant telemetry/location
   permission to the requester in its contact settings.
-- **Slow replies invite repeats.** `where` waited ~15 s for telemetry, so the
-  commands got re-sent; three `advert` commands went out within 12 s, i.e.
-  three flood adverts across the mesh.
+- **Slow replies invite repeats.** `where` first waited ~15 s for telemetry,
+  so commands got re-sent and three flood adverts went out within 12 s.
+  Fixed: `where` answers at once and follows up; `advert` is limited to one
+  per 5 minutes.
+- **With permission granted, telemetry answers in ~3 s** over a direct
+  (zero-hop) path.
 - **logrotate lives in `/usr/sbin`**, which isn't on the normal user's PATH
   (`logrotate: command not found` doesn't mean it's missing).
 - **Rotate with `copytruncate`** because systemd holds `listener.log` open in
@@ -141,11 +144,9 @@ of 415 MB, 4% of 117 GB SD used.
 - **Acks:** "sent" in the message log means the radio accepted it, not that
   RadioManAlpha acknowledged it.
 - **Counters across restarts:** could persist the counters to disk.
-- **Rate-limit `advert`** (e.g. once per 5 min) so repeats don't flood the mesh.
-- **Faster `where`:** reply with the advert location at once, follow up with
-  telemetry; or a shorter telemetry timeout.
-- **Telemetry permission:** grant RoboCore-One telemetry/location on
-  RadioManAlpha so `where` gets live GPS.
+- **More telemetry in `where`:** RadioManAlpha's telemetry also carries
+  battery voltage (4.13 V), altitude (262 m) and temperature (26.2 °C);
+  only GPS is shown today.
 - **This PC's clock** isn't syncing (Windows Time "free-running").
 
 ## Quick reference
@@ -186,3 +187,4 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `f3b1d28` | logrotate config |
 | `fbf99c5` | Installer leaves a running service alone; README log rotation |
 | `8af4cbc` | `where` and `advert` commands; log adverts heard |
+| `beaa7c8` | `advert` rate limit (5 min); `where` answers at once, telemetry follows |
