@@ -76,7 +76,7 @@ was imported.
 | MeshCore⇄Reticulum relay | Designed only — [docs/reticulum-relay.md](docs/reticulum-relay.md); waiting on the owner's answers |
 | Group messaging / rooms | Room server firmware researched ([docs/room-server-research.md](docs/room-server-research.md)): per-member ACKed, in-order push, 32 members / 32 posts in RAM, no delivery report to the author. Direction chosen for the spec: build room features into the bot |
 | Next big step | [docs/robocore-spec.md](docs/robocore-spec.md): config table, channel info/logging/keep, playback, users, round-robin delivery engine, DM relay, rooms, federation, channel links, second radio; 9 open questions |
-| Databases | **In use** since 13:28 — `~/RoboCore/data/robocore.db` (state: 52 settings, channels, radio, users, contacts) and `robocore-log.db` (every event since 2026-12-08 23:41, FTS5, kept forever). Listener settings come from `config`; TSV `messages.log` still written (`[logging] tsv`) |
+| Databases | **In use** since 13:28 — `~/RoboCore/data/robocore.db` (state: 52 settings, channels, radio, users, contacts) and `robocore-log.db` (every event since 2026-12-08 23:41, FTS5, kept forever). State DB is schema v2 (bans, channel passwords). Listener settings come from `config`; TSV `messages.log` still written (`[logging] tsv`) |
 
 ## Timeline (times CST)
 
@@ -124,6 +124,7 @@ was imported.
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
 | 13:30 | `import_msglog.py --write`: 141 old TSV lines imported (0 unreadable); re-run imports nothing |
+| ~13:35 | State DB schema v2 on the Pi (live, no restart): `bans` table and an optional channel join password. Bans and membership only govern what the bot does (playback, relays); reading a channel on air is decided by its key alone |
 
 ## One-time setup that was done (in case it ever has to be redone)
 
@@ -514,4 +515,6 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `e585ea5` | Databases: state + log schema v1, config table, `db_init.py`; spec for info, playback, users, room-style commands |
 | `42e1920` | Notes: databases built, spec additions |
 | `242b492` | Listener: settings from the config table, logging to the log DB; `import_msglog.py` |
-| (this commit) | Notes: listener on the databases |
+| `aa9066b` | Notes and spec: listener on the databases |
+| `25b3de6` | State DB schema v2: bans, optional channel join password |
+| (this commit) | Notes: schema v2 |
