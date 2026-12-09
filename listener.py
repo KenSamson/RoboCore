@@ -15,6 +15,8 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     reboot  -> reboot the Pi after 10 s (needs passwordless sudo, see README)
     describe #ch text -> set a channel's description (shown by info/!info);
                `describe #ch` shows it, `describe #ch -` clears it
+    last #ch [N|all] / days #ch D [all] -> replay a channel by DM, oldest
+               first, with times; stop cancels the rest (playback.py)
     queue   -> what's waiting to be sent, per person (owner)
     unpark NAME -> resume a parked person's messages now (owner)
     allow/deny/block NAME, users -> who may use the bot (owner):
@@ -70,6 +72,7 @@ from datetime import datetime
 
 from meshcore import EventType, MeshCore
 
+import playback
 from delivery import DeliveryEngine
 from robodb import YES, RoboDB, channel_kind, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -855,6 +858,42 @@ async def cmd_describe(mc: MeshCore, msg: dict) -> str:
     return f"Saved. {channel_info(name, MAX_REPLY)}"
 
 
+async def _playback(mc: MeshCore, msg: dict, mode: str) -> str:
+    """last / days: replay a channel to the sender by DM (spec section 13)."""
+    prefix = msg.get("pubkey_prefix", "")
+    contact = mc.get_contact_by_key_prefix(prefix)
+    pubkey = (contact or {}).get("public_key", "")
+    if not pubkey or db.state is None:
+        return "Can't queue playback for you (unknown contact or no database)."
+    name = contact.get("adv_name", prefix)
+    uid = engine.user_id(pubkey, name)
+    plan = playback.request(db, mode=mode, words=(msg.get("text") or "").split()[1:],
+                            find_channel=find_channel, role=msg.get("_role", "user"),
+                            user_id=uid, max_bytes=MAX_REPLY)
+    if plan.messages:
+        rid = playback.record(db, uid, plan)
+        if not engine.enqueue_many(pubkey, name, plan.messages, "playback", request_id=rid):
+            return "Playback couldn't be queued (database problem, see listener.log)"
+        log(f"   playback {mode} {plan.channel} for {name}: {plan.shown} lines in "
+            f"{len(plan.messages)} DMs")
+    return plan.reply
+
+
+async def cmd_last(mc: MeshCore, msg: dict) -> str:
+    return await _playback(mc, msg, "last")
+
+
+async def cmd_days(mc: MeshCore, msg: dict) -> str:
+    return await _playback(mc, msg, "days")
+
+
+async def cmd_stop(mc: MeshCore, msg: dict) -> str:
+    """stop: cancel the rest of my playback."""
+    contact = mc.get_contact_by_key_prefix(msg.get("pubkey_prefix", ""))
+    n = engine.cancel((contact or {}).get("public_key", ""), "playback")
+    return f"Stopped: {n} playback message(s) cancelled." if n else "No playback to stop."
+
+
 async def cmd_queue(mc: MeshCore, msg: dict) -> str | list[str]:
     """queue: what's waiting to be sent, per person; who is parked."""
     rows = engine.summary()
@@ -906,6 +945,9 @@ COMMANDS = {
     "perms": cmd_perms,
     "users": cmd_users,
     "queue": cmd_queue,
+    "last": cmd_last,
+    "days": cmd_days,
+    "stop": cmd_stop,
     "unpark": cmd_unpark,
     "help": cmd_help,
 }

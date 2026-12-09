@@ -28,7 +28,7 @@ SCHEMA_DIR = HERE / "db"
 DATABASES = {
     "robocore.db": {
         "app_id": 0x52424353,
-        "migrations": {1: ["state_schema.sql"], 2: ["state_v2.sql"], 3: ["state_v3.sql"], 4: ["state_v4.sql"]},
+        "migrations": {1: ["state_schema.sql"], 2: ["state_v2.sql"], 3: ["state_v3.sql"], 4: ["state_v4.sql"], 5: ["state_v5.sql"]},
         "seed": ["seed_config.sql"],
     },
     "robocore-log.db": {

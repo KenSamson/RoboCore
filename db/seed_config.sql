@@ -51,6 +51,7 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('delivery', 'park',             'yes',  'after noack, hold that person''s messages until they are heard again (no = drop the message, carry on)', 'seed'),
 ('delivery', 'stale_reply_s',    '900',  'parked command replies older than this are dropped instead of sent late', 'seed'),
 ('delivery', 'keep_done_h',      '48',   'finished deliveries stay in the queue tables this long (the log DB keeps everything)', 'seed'),
+('delivery', 'late_after_s',     '300',  'a message first sent this long after it was queued gets its queue time in front ("12/9 2:25p "); 0 = never', 'seed'),
 ('delivery', 'ttl_days',         '7',    'undelivered messages expire after this', 'seed'),
 ('delivery', 'airtime_s_per_10min', '60', 'TX budget per radio; lower priorities wait when over', 'seed'),
 

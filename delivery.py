@@ -27,6 +27,11 @@ and `engine.run(mc)` sends them:
 - **Survives restarts.** Queue, attempts, timestamps and ACK codes are in the
   database; a restart carries on with the same ladder.
 - **Expiry.** Undelivered messages expire after `ttl_days`.
+- **Late messages show when they were written.** A message first sent
+  more than `late_after_s` (5 min) after it was queued goes out with its
+  queue time as the timestamp (the app shows that) and with the time in
+  front of the text: `12/9 2:25p Report: ...`. Playback lines carry
+  their own times and are left alone.
 
 Log lines keep their old shape (`OUT reply ... sent direct ack=..`,
 `OUT retry`, `IN ack`, `OUT noack`), plus `queue` events for parked /
@@ -55,6 +60,22 @@ KINDS = {
 }
 MAX_ATTEMPT = 2   # attempt numbers 0 (first), 1 (same route), 2 (flood)
 ACTIVE = ("queued", "inflight", "parked")
+NO_LATE_PREFIX = {"playback"}   # these carry their own times
+
+
+def short_time(ts: int) -> str:
+    """12/9 2:25p (local time) - compact, for message text."""
+    t = time.localtime(ts)
+    h = t.tm_hour % 12 or 12
+    return f"{t.tm_mon}/{t.tm_mday} {h}:{t.tm_min:02d}{'a' if t.tm_hour < 12 else 'p'}"
+
+
+def fit(text: str, limit: int) -> str:
+    """Cut text to `limit` UTF-8 bytes, ending in '...' if cut."""
+    if len(text.encode("utf-8")) <= limit:
+        return text
+    out = text.encode("utf-8")[:max(0, limit - 3)].decode("utf-8", "ignore")
+    return out.rstrip() + "..."
 
 
 class DeliveryEngine:
@@ -84,6 +105,8 @@ class DeliveryEngine:
         self.park = self.db.get_bool("delivery", "park", True)
         self.stale_reply_s = g("delivery", "stale_reply_s", 900)
         self.keep_done_s = g("delivery", "keep_done_h", 48) * 3600
+        self.late_after_s = g("delivery", "late_after_s", 300)
+        self.max_bytes = g("messages", "max_reply", 150)
 
     def settings_text(self) -> str:
         return (f"tick={self.tick:g}s inflight={self.max_inflight} "
@@ -108,37 +131,67 @@ class DeliveryEngine:
     # ---------- queueing ----------
 
     def enqueue(self, pubkey: str, name: str, text: str, kind: str,
-                priority: int | None = None) -> bool:
+                priority: int | None = None, request_id: int | None = None) -> bool:
         """Queue one DM. False if it can't be queued (no DB, no full key):
         the caller then sends it directly."""
-        if self.sql is None or not pubkey or len(pubkey) != 64:
-            return False
+        return self.enqueue_many(pubkey, name, [text], kind, priority, request_id) == 1
+
+    def user_id(self, pubkey: str, name: str) -> int | None:
+        """users.id for a MeshCore key (adds a guest row if new)."""
+        self.sql.execute(
+            "INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, 'guest')"
+            " ON CONFLICT(pubkey) DO NOTHING", (pubkey, name or pubkey[:12]))
+        return self.sql.execute("SELECT id FROM users WHERE pubkey = ?",
+                                (pubkey,)).fetchone()[0]
+
+    def enqueue_many(self, pubkey: str, name: str, texts: list[str], kind: str,
+                     priority: int | None = None, request_id: int | None = None) -> int:
+        """Queue several DMs to one person, in order, in one transaction.
+        Returns how many were queued (0 = none: no DB or no full key)."""
+        if self.sql is None or not pubkey or len(pubkey) != 64 or not texts:
+            return 0
         mkind, prio = KINDS.get(kind, ("dm", 1))
         if priority is not None:
             prio = priority
         now = int(time.time())
         try:
             with self.tx():
-                self.sql.execute(
-                    "INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, 'guest')"
-                    " ON CONFLICT(pubkey) DO NOTHING", (pubkey, name or pubkey[:12]))
-                uid = self.sql.execute("SELECT id FROM users WHERE pubkey = ?",
-                                       (pubkey,)).fetchone()[0]
-                mid = uuid.uuid4().hex
-                self.sql.execute(
-                    "INSERT INTO messages (id, kind, log_kind, author_label, text, priority,"
-                    " created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (mid, mkind, kind, "bot", text, prio, now, now + self.ttl_s))
-                self.sql.execute(
-                    "INSERT INTO deliveries (message_id, recipient_id, transport, radio_id,"
-                    " priority, created_at) VALUES (?, ?, 'meshcore', ?, ?, ?)",
-                    (mid, uid, self.db.radio_id, prio, now))
+                uid = self.user_id(pubkey, name)
+                for text in texts:
+                    mid = uuid.uuid4().hex
+                    self.sql.execute(
+                        "INSERT INTO messages (id, kind, log_kind, author_label, text, priority,"
+                        " request_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (mid, mkind, kind, "bot", text, prio, request_id, now,
+                         now + self.ttl_s))
+                    self.sql.execute(
+                        "INSERT INTO deliveries (message_id, recipient_id, transport, radio_id,"
+                        " priority, created_at) VALUES (?, ?, 'meshcore', ?, ?, ?)",
+                        (mid, uid, self.db.radio_id, prio, now))
         except Exception as exc:
             self.db._fail("queue", exc)
-            return False
+            return 0
         if self.wake is not None:
             self.wake.set()
-        return True
+        return len(texts)
+
+    def cancel(self, pubkey: str, kind: str) -> int:
+        """Cancel someone's waiting messages of one kind (e.g. playback);
+        one already in flight finishes. Returns how many were cancelled."""
+        if self.sql is None:
+            return 0
+        with self.tx():
+            n = self.sql.execute(
+                "UPDATE deliveries SET state = 'cancelled', last_error = 'stopped'"
+                " WHERE state IN ('queued', 'parked') AND recipient_id ="
+                "  (SELECT id FROM users WHERE pubkey = ?)"
+                " AND message_id IN (SELECT id FROM messages WHERE log_kind = ?)",
+                (pubkey, kind)).rowcount
+            self.sql.execute(
+                "UPDATE playback_requests SET state = 'stopped', finished_at = unixepoch()"
+                " WHERE state IN ('queued', 'sending') AND user_id ="
+                "  (SELECT id FROM users WHERE pubkey = ?)", (pubkey,))
+        return n
 
     # ---------- the loop ----------
 
@@ -225,7 +278,8 @@ class DeliveryEngine:
     def _row(self, did: int) -> dict | None:
         cur = self.sql.execute(
             "SELECT d.id, d.state, d.attempts, d.route, d.sent_ts, d.sent_at, d.ack_codes,"
-            " d.recipient_id, d.created_at, m.text, COALESCE(m.log_kind, m.kind) AS kind,"
+            " d.recipient_id, d.created_at, d.prefix, m.text,"
+            " COALESCE(m.log_kind, m.kind) AS kind,"
             " u.pubkey, u.name"
             " FROM deliveries d JOIN messages m ON m.id = d.message_id"
             " JOIN users u ON u.id = d.recipient_id WHERE d.id = ?", (did,))
@@ -244,8 +298,16 @@ class DeliveryEngine:
         prefix = d["pubkey"][:12]
         contact = mc.get_contact_by_key_prefix(prefix)
         name = contact["adv_name"] if contact else d["name"]
-        ts = d["sent_ts"] or int(time.time())
         now = time.time()
+        late = (self.late_after_s > 0 and d["kind"] not in NO_LATE_PREFIX
+                and now - d["created_at"] > self.late_after_s)
+        # On air: an earlier attempt's timestamp; else, if late, the queue
+        # time (the app shows it); else now.
+        ts = d["sent_ts"] or (d["created_at"] if late else int(now))
+        if n == 0:  # a first send (or a resume): decide the prefix
+            d["prefix"] = short_time(d["created_at"]) + " " if late else ""
+        text = fit((d["prefix"] or "") + d["text"], self.max_bytes)
+        d["text"] = text
         waited = now - d["sent_at"] if d["sent_at"] else 0
         note, err, r = "", None, None
         if n == MAX_ATTEMPT:
@@ -257,7 +319,7 @@ class DeliveryEngine:
             except Exception as exc:
                 note = f"path reset not possible ({exc}); "
         try:
-            r = await mc.commands.send_msg(d["pubkey"], d["text"], timestamp=ts, attempt=n)
+            r = await mc.commands.send_msg(d["pubkey"], text, timestamp=ts, attempt=n)
         except Exception as exc:
             err = str(exc)
         self.last_send = time.monotonic()
@@ -269,7 +331,7 @@ class DeliveryEngine:
             # earlier attempt still counts)
             self._update(did, state="inflight", attempts=n + 1, sent_ts=ts,
                          sent_at=d["sent_at"] or int(now), next_try_at=math.ceil(now + wait),
-                         last_error=err[:200])
+                         last_error=err[:200], prefix=d["prefix"])
             self.log(f"-> {name}: send {n + 1} failed: {note}{err}")
             if n == 0:
                 self.msglog("OUT", d["kind"], name, prefix, d["text"], f"FAILED {err}")
@@ -283,7 +345,8 @@ class DeliveryEngine:
         route = "flood" if p.get("type") == 1 else "direct"
         if not code:  # nothing to wait for
             self._update(did, state="acked", attempts=n + 1, route=route, sent_ts=ts,
-                         sent_at=d["sent_at"] or int(now), last_error="no ack code")
+                         sent_at=d["sent_at"] or int(now), last_error="no ack code",
+                         prefix=d["prefix"])
             self.log(f"-> {name}: {d['text']!r} ({route}, no ack code)")
             self.msglog("OUT", d["kind"] if n == 0 else "retry", name, prefix,
                         d["text"], f"{note}sent {route}")
@@ -291,7 +354,7 @@ class DeliveryEngine:
         codes = ((d["ack_codes"] or "") + " " + code).strip()
         self._update(did, state="inflight", attempts=n + 1, route=route, sent_ts=ts,
                      sent_at=d["sent_at"] or int(now), next_try_at=math.ceil(now + wait),
-                     ack_code=code, ack_codes=codes, last_error=None)
+                     ack_code=code, ack_codes=codes, last_error=None, prefix=d["prefix"])
         self.codes[code] = did
         if n == 0:
             self.log(f"-> {name}: {d['text']!r}")
@@ -443,6 +506,13 @@ class DeliveryEngine:
                 self.sql.execute(
                     "DELETE FROM deliveries WHERE state IN ('acked', 'failed', 'expired',"
                     " 'cancelled') AND created_at < ?", (now - self.keep_done_s,))
+                # playback requests with nothing left to send are done
+                self.sql.execute(
+                    "UPDATE playback_requests SET state = 'done', finished_at = ?"
+                    " WHERE state IN ('queued', 'sending') AND NOT EXISTS"
+                    " (SELECT 1 FROM messages m JOIN deliveries d ON d.message_id = m.id"
+                    "  WHERE m.request_id = playback_requests.id"
+                    "  AND d.state IN ('queued', 'inflight', 'parked'))", (now,))
                 self.sql.execute(
                     "DELETE FROM messages WHERE created_at < ? AND NOT EXISTS"
                     " (SELECT 1 FROM deliveries d WHERE d.message_id = messages.id)",
