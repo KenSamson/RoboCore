@@ -119,7 +119,10 @@ one tab-separated line each:
 time  IN/OUT  kind  peer  key-prefix  text  info
 ```
 
-`kind` is `cmd`, `reply`, `report`, `reboot-notice`, `advert`, `ignored` or
+`kind` is `cmd`, `reply`, `report`, `reboot-notice`, `advert`, `ignored`,
+`chan` (a message heard on one of the radio's channels; `peer` is the channel
+name and the text starts with the sender's name; channel messages never run
+commands) or
 `dup` (a resend of a message already answered: same sender, sender timestamp
 and text; the sender's app resends when it misses the ACK, and the listener
 doesn't run it again).

@@ -59,6 +59,8 @@ ADVERT_EVERY_S = 12 * 3600  # flood advert interval; the first goes out at start
 _last_advert: float | None = None  # monotonic time of last advert, survives reconnects
 _seen_msgs: dict[tuple, float] = {}  # (key prefix, sender_timestamp, text) -> monotonic time
 DUP_WINDOW_S = 15 * 60  # how long a message id is remembered for duplicate checks
+_channels: dict[int, str] = {}  # channel index -> name, read from the radio
+MAX_CHANNELS = 40  # upper bound when listing channel slots
 
 # Who gets the status report sent with each flood advert.
 REPORT_TO = "0ef56ae89e98"  # RadioManAlpha
@@ -517,6 +519,20 @@ async def handle_message(mc: MeshCore, event) -> None:
            f"FAILED {r.payload}" if failed else "sent")
 
 
+async def load_channels(mc: MeshCore) -> None:
+    """Read the radio's channel names (never the secrets) into _channels."""
+    _channels.clear()
+    for idx in range(MAX_CHANNELS):
+        r = await mc.commands.get_channel(idx)
+        if r.type == EventType.ERROR:
+            break  # past the radio's last channel slot
+        name = (r.payload.get("channel_name") or "").strip()
+        if name:
+            _channels[idx] = name
+    log("channels: " + (", ".join(f"{i}={n}" for i, n in _channels.items())
+                        or "none"))
+
+
 async def run_once() -> None:
     """Connect, listen until the radio disconnects, then return."""
     mc = await MeshCore.create_serial(PORT, BAUD)
@@ -548,7 +564,22 @@ async def run_once() -> None:
         except Exception as exc:
             log(f"advert handler error: {exc}")
 
+    async def on_channel_msg(event):
+        """Log channel (group) messages. They never run commands."""
+        try:
+            p = event.payload
+            idx = p.get("channel_idx")
+            chan = _channels.get(idx, f"ch{idx}")
+            text = (p.get("text") or "").strip()
+            info = f"snr={p.get('SNR')} path_len={p.get('path_len')} " \
+                   f"sent_at={p.get('sender_timestamp')}"
+            log(f"<- [{chan}] {text!r}")
+            msglog("IN", "chan", chan, "", text, info)
+        except Exception as exc:
+            log(f"channel handler error: {exc}")
+
     mc.subscribe(EventType.CONTACT_MSG_RECV, on_msg)
+    mc.subscribe(EventType.CHANNEL_MSG_RECV, on_channel_msg)
     mc.subscribe(EventType.ADVERTISEMENT, on_advert)
     mc.subscribe(EventType.DISCONNECTED, on_disconnect)
 
@@ -559,6 +590,7 @@ async def run_once() -> None:
     try:
         await mc.ensure_contacts()
         await set_radio_clock(mc)
+        await load_channels(mc)
         await mc.start_auto_message_fetching()
         log(f"listening on {PORT} as {mc.self_info.get('name', '?')}")
         await send_reboot_notice(mc)
