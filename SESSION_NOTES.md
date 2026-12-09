@@ -381,6 +381,10 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 - **Group messaging with ACKs:** room server researched in
   [docs/room-server-research.md](docs/room-server-research.md); choose a real
   room server (2nd radio), the same features in the Pi bot, or both.
+- **Full spec (no code yet):** [docs/robocore-spec.md](docs/robocore-spec.md) —
+  SQLite state DB + monthly compressed log DB, DM relay, bot-hosted rooms,
+  store-and-forward, bot-to-bot federation over Reticulum (never bridging
+  MeshCore packets), channel links, second radio; 8 open questions at the end.
 - **PC Reticulum config** still lists the two dead testnet hosts and none of
   the new nodes; copy changes back if wanted.
 
@@ -446,4 +450,6 @@ cd ~/RoboCore && .venv/bin/python add_channel.py list               # radio chan
 | `e5a0a4a` | One retry 30 s after an unacknowledged DM |
 | `28461df` | Docs: retry |
 | `abc2e19` | Flood-routed third attempt at 60 s, give up at 90 s |
-| (this commit) | Notes: everything from 2026-12-09 |
+| `9f6f64f` | Notes: everything from 2026-12-09 |
+| `9893ecd` | Room server research |
+| (this commit) | Spec: store-and-forward, rooms, federation |
