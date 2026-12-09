@@ -1,0 +1,41 @@
+# logrotate config for RoboCore logs. Installed to /etc/logrotate.d/robocore
+# by systemd/install_service.sh (or by hand, see README). Debian's
+# logrotate.timer runs it daily.
+#
+# copytruncate: systemd holds listener.log open in append mode, so the file is
+# copied and then truncated in place instead of being renamed.
+# su: the logs folder belongs to radiomanalpha and is group-writable, so
+# rotate as that user.
+
+# Everything the listener prints (and the old one-shot scripts)
+/home/radiomanalpha/RoboCore/logs/listener.log
+/home/radiomanalpha/RoboCore/logs/sync_radio_time.log
+{
+    su radiomanalpha radiomanalpha
+    weekly
+    maxsize 5M
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    dateext
+    dateformat -%Y%m%d
+}
+
+# Message history (in/out): kept longer
+/home/radiomanalpha/RoboCore/logs/messages.log
+{
+    su radiomanalpha radiomanalpha
+    monthly
+    maxsize 5M
+    rotate 24
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    dateext
+    dateformat -%Y%m%d
+}

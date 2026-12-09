@@ -6,7 +6,9 @@
 # - installs /etc/systemd/system/robocore-listener.service (Restart=always)
 # - adds a narrow sudo rule so radiomanalpha can start/stop/restart only
 #   this service without a password (used when updating code over SSH)
+# - installs /etc/logrotate.d/robocore (log rotation)
 # - enables the service at boot and starts it now
+# Safe to re-run.
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -44,6 +46,10 @@ else
     echo "sudo rule failed validation; not installed" >&2
 fi
 rm -f "$TMP"
+
+echo "== installing logrotate config"
+install -m 644 "$DIR/../logrotate/robocore" /etc/logrotate.d/robocore
+/usr/sbin/logrotate -d /etc/logrotate.d/robocore 2>&1 | grep -iE "error|warning" || echo "logrotate config OK"
 
 echo "== enabling and starting"
 systemctl daemon-reload
