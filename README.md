@@ -37,6 +37,8 @@ python radio_info.py
   | `ping`   | `pong` (with SNR / hops when known)                       |
   | `temp`   | Pi CPU temperature                                        |
   | `status` | uptime, load, free memory, disk, CPU temp, throttling, radio battery, `msgs N new/M boot` (handled since the last 12-hour report / since boot) |
+  | `where`  | your location as RoboCore-One knows it: from your last advert, and from a live telemetry request (your node must allow telemetry/location for RoboCore-One), plus distance |
+  | `advert` | sends a flood advert now (next scheduled one is 12 h later) |
   | `reboot` | `Rebooting in 10s`, then reboots the Pi (needs the sudo rule below) |
   | `help`   | list of commands                                          |
 
@@ -114,6 +116,7 @@ time  IN/OUT  kind  peer  key-prefix  text  info
 ```
 
 `kind` is `cmd`, `reply`, `report`, `reboot-notice`, `advert` or `ignored`.
+`IN advert` lines are adverts the radio heard, with the location if any.
 For incoming messages `info` has SNR, path length and the sender's own
 timestamp; for outgoing it says `sent` or `FAILED …` ("sent" means the radio
 accepted it, not that it was acknowledged). View it with

@@ -7,6 +7,9 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     temp    -> Pi CPU temperature
     status  -> uptime, load, memory, disk, temp, throttling, radio battery,
                messages handled (since last report / since boot)
+    where   -> sender's location: from its last advert and a live telemetry
+               request (needs telemetry permission on the sender), + distance
+    advert  -> send a flood advert now (restarts the 12-hour timer)
     reboot  -> reboot the Pi after 10 s (needs passwordless sudo, see README)
     help    -> list of commands
 
@@ -26,6 +29,7 @@ Usage:
 """
 
 import asyncio
+import math
 import os
 import shutil
 import subprocess
@@ -192,6 +196,88 @@ async def cmd_reboot(mc: MeshCore, msg: dict) -> str:
     return f"Rebooting in {REBOOT_DELAY_S}s"
 
 
+async def fresh_contact(mc: MeshCore, prefix: str) -> dict | None:
+    """Re-read contacts from the radio and return the one matching prefix."""
+    r = await mc.commands.get_contacts()
+    if r.type == EventType.ERROR:
+        return None
+    for key, c in r.payload.items():
+        if key.startswith(prefix):
+            return c
+    return None
+
+
+def has_loc(lat, lon) -> bool:
+    return lat is not None and lon is not None and (lat, lon) != (0.0, 0.0)
+
+
+def km_between(lat1, lon1, lat2, lon2) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def gps_from_lpp(lpp) -> tuple[float, float] | None:
+    for item in lpp or []:
+        if item.get("type") == "gps" and isinstance(item.get("value"), dict):
+            v = item["value"]
+            if has_loc(v.get("latitude"), v.get("longitude")):
+                return v["latitude"], v["longitude"]
+    return None
+
+
+async def cmd_where(mc: MeshCore, msg: dict) -> str:
+    """Where is the sender? Advert location + live telemetry GPS, and ours."""
+    prefix = msg.get("pubkey_prefix", "")
+    contact = await fresh_contact(mc, prefix)
+    if contact is None:
+        return "where: you're not in my contacts"
+    parts, theirs = [], None
+
+    lat, lon = contact.get("adv_lat"), contact.get("adv_lon")
+    if has_loc(lat, lon):
+        heard = datetime.fromtimestamp(contact.get("last_advert", 0))
+        parts.append(f"advert {lat:.5f},{lon:.5f} @{heard:%m-%d %H:%M}")
+        theirs = (lat, lon)
+    else:
+        parts.append("advert: no loc")
+
+    try:
+        lpp = await mc.commands.req_telemetry_sync(contact, min_timeout=15)
+    except Exception as exc:
+        lpp = None
+        log(f"telemetry request failed: {exc}")
+    if lpp is None:
+        parts.append("telem: no reply")
+    else:
+        gps = gps_from_lpp(lpp)
+        if gps:
+            parts.append(f"telem {gps[0]:.5f},{gps[1]:.5f}")
+            theirs = gps
+        else:
+            parts.append("telem: no gps")
+        log(f"   telemetry from {contact.get('adv_name', prefix)}: {lpp}")
+
+    me = mc.self_info or {}
+    if theirs and has_loc(me.get("adv_lat"), me.get("adv_lon")):
+        parts.append(f"{km_between(*theirs, me['adv_lat'], me['adv_lon']):.2f}km from me")
+    return "You: " + " | ".join(parts)
+
+
+async def cmd_advert(mc: MeshCore, msg: dict) -> str:
+    global _last_advert
+    r = await mc.commands.send_advert(flood=True)
+    if r.type == EventType.ERROR:
+        msglog("OUT", "advert", "(flood)", "", "", f"FAILED {r.payload}")
+        return f"Flood advert failed: {r.payload}"
+    msglog("OUT", "advert", "(flood)", "", "", "sent (by command)")
+    _last_advert = time.monotonic()  # next scheduled one is 12 h from now
+    log("flood advert sent (by command)")
+    return "Flood advert sent"
+
+
 async def cmd_help(mc: MeshCore, msg: dict) -> str:
     return "Commands: " + ", ".join(COMMANDS)
 
@@ -200,6 +286,8 @@ COMMANDS = {
     "ping": cmd_ping,
     "temp": cmd_temp,
     "status": cmd_status,
+    "where": cmd_where,
+    "advert": cmd_advert,
     "reboot": cmd_reboot,
     "help": cmd_help,
 }
@@ -349,7 +437,22 @@ async def run_once() -> None:
     async def on_disconnect(event):
         disconnected.set()
 
+    async def on_advert(event):
+        """Log adverts the radio hears from known contacts (with location)."""
+        try:
+            key = event.payload.get("public_key", "")
+            c = await fresh_contact(mc, key[:12]) if key else None
+            name = c.get("adv_name", key[:12]) if c else key[:12]
+            loc = ""
+            if c and has_loc(c.get("adv_lat"), c.get("adv_lon")):
+                loc = f"loc={c['adv_lat']:.5f},{c['adv_lon']:.5f}"
+            log(f"advert heard from {name} {loc or 'no loc'}")
+            msglog("IN", "advert", name, key[:12], "", loc or "no loc")
+        except Exception as exc:
+            log(f"advert handler error: {exc}")
+
     mc.subscribe(EventType.CONTACT_MSG_RECV, on_msg)
+    mc.subscribe(EventType.ADVERTISEMENT, on_advert)
     mc.subscribe(EventType.DISCONNECTED, on_disconnect)
 
     adverts = None
