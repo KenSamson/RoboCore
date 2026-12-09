@@ -123,7 +123,7 @@ was imported.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
-| 13:34 | `info` / `info #name` (by DM, open to anyone with a 30 s cooldown) and `!info` / `!help` in channels (answered on the channel, 5 min cooldown) deployed; tested with the fake radio, on-air test pending |
+| 13:34 | `info` / `info #name` (by DM, open to anyone with a 30 s cooldown) and `!info` / `!help` in channels (answered on the channel, 5 min cooldown) deployed; on air 13:39–13:40 ✅: `info` and `info #test` answered and ACKed (0.7 s), `!info` in #test answered on the channel 3 s later |
 | 13:30 | `import_msglog.py --write`: 141 old TSV lines imported (0 unreadable); re-run imports nothing |
 | ~13:35 | State DB schema v2 on the Pi (live, no restart): `bans` table and an optional channel join password. Bans and membership only govern what the bot does (playback, relays); reading a channel on air is decided by its key alone |
 
@@ -520,4 +520,5 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `25b3de6` | State DB schema v2: bans, optional channel join password |
 | `141dd37` | Notes: schema v2 |
 | `6313433` | `info` by DM (also for anyone), `!info` / `!help` in channels |
-| (this commit) | Notes: info commands |
+| `5e5fd71` | Docs: info commands |
+| (this commit) | Notes: info tested on air |
