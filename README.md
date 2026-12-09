@@ -147,8 +147,10 @@ for every DM:
 
 - `IN ack` — the recipient's radio acknowledged it; `info` has the
   round-trip time, e.g. `delivered report rtt=2182ms (direct)`.
-- `OUT noack` — no ACK within max(20 s, 2× the radio's suggested timeout).
-  The listener doesn't resend.
+- `OUT retry` — no ACK 30 s after sending (time for repeaters), so the DM
+  was sent once more (same timestamp, attempt 2, as the MeshCore app does).
+  An ACK to either attempt then gives `IN ack … after retry`.
+- `OUT noack` — still no ACK 30 s after the retry. No further resends.
 
 Channel messages and adverts are never acknowledged (they have no single
 recipient), so they get no ack line. View it with

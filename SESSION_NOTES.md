@@ -46,7 +46,7 @@ transport (routing for others), and added 8 tested public nodes (4 US,
 | Boot behaviour | Tested ✅ (3 reboots under cron, 1 under systemd at 23:53): listener starts, waits for NTP (~40 s), sets radio clock, sends reboot notice + flood advert + report |
 | Message log | `logs/messages.log` verified ✅ for IN (`cmd`) and OUT (`reply`, `reboot-notice`, `advert`, `report`) |
 | Log rotation | `/etc/logrotate.d/robocore` installed ✅; forced rotation at 23:58 produced dated copies, and new lines (ping at 23:59:38) landed cleanly in the emptied logs |
-| DM delivery | Every outgoing DM tracked: `IN ack` with round-trip time or `OUT noack` in `messages.log` ✅ (first: report at 11:08, acked in 2.2 s) |
+| DM delivery | Every outgoing DM tracked: `IN ack` with round-trip time ✅ (report 11:08 acked in 2.2 s; replies ~0.8 s). No ACK after 30 s → one retry (`OUT retry`), then `IN ack … after retry` or `OUT noack` after 30 s more. Retry path tested with a fake radio ✅; not yet seen on air |
 | Duplicate DMs | Resent copies (same sender timestamp + text) ignored and logged as `IN dup` ✅; `advert` confirmed fixed by the owner at 10:14 |
 | Channels | Channel messages logged as `IN chan` ✅ (Public test 10:20). Radio has 8 slots: `0=Public`, `1=#test` (joined over the mesh, message logged 10:26 ✅) |
 | Private channels | `add_channel.py create/add/remove/list` on the Pi; QR + files tested with a dummy secret ✅; no real private channel created yet |
@@ -88,6 +88,7 @@ transport (routing for others), and added 8 tested public nodes (4 US,
 | 10:53 | Owner ran `install_rnsd.sh`: `rnsd` is a boot service with a passwordless restart rule |
 | 10:59 | Pi config: transport off, dead testnet hosts disabled, 8 public nodes added; `rnsd` restarted, all 9 interfaces up |
 | 11:08 | ACK tracking for outgoing DMs deployed; report acked in 2182 ms |
+| 11:12 | One automatic retry 30 s after an unacknowledged DM deployed |
 
 ## One-time setup that was done (in case it ever has to be redone)
 
@@ -275,7 +276,9 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
   and `suggested_timeout` (ms); the `ACK` event carries the same code (hex)
   and `trip_time` (ms). The ACK can be dispatched before the code is
   registered, so early ACKs are kept for 60 s. Channel messages and adverts
-  are never acknowledged.
+  are never acknowledged. A retry is `send_msg(..., timestamp=<same>,
+  attempt=1)`: new ACK code, and the receiver can tell it's a resend; an ACK
+  to either code means delivered.
 - **The radio answers telemetry by itself**, without involving the Pi, so
   requests *to* RoboCore-One never appear in the Pi's logs.
 - **meshcore_py runs async event handlers as separate tasks**, so a command
@@ -339,9 +342,9 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 - **No SNR on incoming DMs:** the radio reports `snr=None` for direct
   messages, so `ping` only says `pong`. Signal info would need another source
   (e.g. the radio's RX log / stats).
-- **No resend on `noack`:** ACKs are now logged, but the listener doesn't
-  retry an unacknowledged DM. meshcore_py's `send_msg_with_retry` (retries,
-  then flood after 2 tries) could be used for replies/reports.
+- **Retries are direct only:** the one retry reuses the same route. If
+  `noack` shows up often, the retry could reset the path and flood instead
+  (what meshcore_py's `send_msg_with_retry` does after 2 tries).
 - **Counters across restarts:** could persist the counters to disk.
 - **No extra advert on a plain restart:** remember the last advert time on
   disk so restarting the service for a code update doesn't flood the mesh.
@@ -417,4 +420,6 @@ cd ~/RoboCore && .venv/bin/python add_channel.py list               # radio chan
 | `020ddcf` | Notes: rnsd service installed |
 | `990af7e` | Notes: everything from 2026-12-09; Reticulum nodes + transport off |
 | `f820666` | ACK tracking for outgoing DMs (`IN ack` / `OUT noack`) |
-| (this commit) | Docs: ACK tracking |
+| `53e179f` | Docs: ACK tracking |
+| `e5a0a4a` | One retry 30 s after an unacknowledged DM |
+| (this commit) | Docs: retry |
