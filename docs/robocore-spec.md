@@ -133,6 +133,12 @@ optional per user (`receipts on/off`), because each one costs airtime.
 
 ## 6. Delivery engine
 
+**Built 2026-12-09 for MeshCore DMs** ([delivery.py](../delivery.py)): queue,
+round-robin with priority, one in flight per person, the ladder, parking
+and resume, expiry, restart-safe ACK matching, owner `queue` / `unpark`.
+Not yet: the airtime budget, receipts, LXMF. Parked command replies older
+than `[delivery] stale_reply_s` (15 min) are dropped rather than sent late.
+
 One **delivery** = one message to one recipient over one transport.
 
 - **Per-recipient queue, one in flight, in order** (as the room server
@@ -522,6 +528,15 @@ playback, surviving reboots even for unlogged rooms); other delivered or
 expired messages are removed after a grace period, the log DB holding the
 record.
 
+### Index audit (2026-12-09)
+
+Measured with 1M events / 100k deliveries / 2k users (details and the
+query rules in [HANDOFF.md](../HANDOFF.md) §9). Added in state v4:
+`deliveries(state, recipient_id, priority)` for the engine's tick,
+`users(last_radio_id)`, `bans(lifted_by)`; log v2 made
+`events_channel_ts` case-insensitive. Weekly recaps should read `events`
+by `channel`, `kind`, `ts` rather than filtering the views.
+
 ## 17. Data: the log database (`~/RoboCore/data/robocore-log.db`)
 
 **Built (2026-12-09), schema v1**, from
@@ -601,7 +616,7 @@ text) so a copy of it alone is enough for searches and recaps.
 | Phase | Delivers | Test |
 |---|---|---|
 | 0a | **Done:** both databases created on the Pi (`db_init.py`, schema v1, config seeded) | `db_init.py --check` |
-| 0b | **Done (2026-12-09):** listener settings from `config` (re-read every minute); every event to the log DB (channel `logged`, RAM ring for unlogged); fills `radios`, `channels`, `users`, `contacts_seen`; old `messages.log` imported. `info`, `!info`, `!help` (13:34). **Still to do:** ACK/retry state moved into `deliveries`; round-robin engine | restart mid-retry resumes; `!info` on #test |
+| 0b | **Done (2026-12-09):** listener settings from `config` (re-read every minute); every event to the log DB (channel `logged`, RAM ring for unlogged); fills `radios`, `channels`, `users`, `contacts_seen`; old `messages.log` imported. `info`, `!info`, `!help` (13:34). Round-robin **delivery engine** (14:11, state DB v3) | restart mid-retry resumes; `!info` on #test |
 | 1 | Playback `last`/`days`/`stop`; profile commands (`me`, `set`, …); `get`/`set` config; local DM relay `@name`, mailbox, parking, receipts | RadioManAlpha ↔ a second local node |
 | 2 | Local rooms (join/post/catch-up/reports), room-server-style CLI | 2–3 local members |
 | 3 | Reticulum people as addresses (LXMF in/out) | Sideband/MeshChat user ↔ RadioManAlpha |

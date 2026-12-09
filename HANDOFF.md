@@ -1,4 +1,4 @@
-# RoboCore — handoff (state as of 2026-12-09, ~14:05 CST)
+# RoboCore — handoff (state as of 2026-12-09, ~14:15 CST)
 
 Start here when picking the project up in a new session. It says what
 exists, where it runs, how to work on it safely, what's verified, and
@@ -20,9 +20,11 @@ acts as a bot on the mesh:
 - **logs** every DM, ACK, retry, advert and channel message to **SQLite**,
   kept forever (per-channel `logged` switch),
 - answers **`!info` / `!help`** posted in its channels,
+- sends every DM through a **round-robin delivery engine**: queued in the
+  DB, one in flight per person, ACK-tracked (retry at 30 s, flood at 60 s,
+  park at 90 s until the person is heard again), survives restarts,
 - keeps the radio's clock right, adverts every 12 h with a status report
-  to the owner, tracks delivery of every DM it sends (retry at 30 s,
-  flood at 60 s, give up at 90 s).
+  to the owner.
 
 The owner's own node is **RadioManAlpha** (key prefix `0ef56ae89e98`).
 
@@ -40,7 +42,7 @@ extending MeshCore *through the bot*, never by bridging packets.
 | Pi | `ssh radiomanalpha@RoboCore-One.local` (key auth from the PC); checkout `~/RoboCore`, venv `~/RoboCore/.venv` |
 | Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
 | Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off) — both enabled at boot |
-| Databases | `~/RoboCore/data/robocore.db` (state + settings, schema v2), `~/RoboCore/data/robocore-log.db` (event log, schema v1, FTS5) — mode 600, gitignored |
+| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue, schema v4), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
 | Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`) |
 | Secrets | `~/RoboCore/secrets/` (700/600, gitignored): `Geeks.txt` + `Geeks.png` (private channel key + QR). Never print, commit or send them |
 
@@ -89,11 +91,12 @@ is small enough to rewrite.
 
 | File | Role |
 |---|---|
-| `listener.py` | the bot: connect/reconnect, commands, roles, ACK tracking + retries, channel logging, `!info`, adverts/reports, settings reload every minute |
+| `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
+| `delivery.py` | `DeliveryEngine`: the DM queue (`messages`/`deliveries`), round-robin tick, retry ladder, ACK matching (incl. early/late ACKs and after a restart), parking/resume, expiry, `queue`/`unpark` data |
 | `robodb.py` | all database access for the bot: `get/set/unset` settings, `chan()` lookup with `channel:*` fallback, `event()` log writes, radios/channels/users/contacts, roles, RAM ring for unlogged channels. Never raises — DB trouble is logged and the bot keeps going |
-| `db_init.py` + `db/*.sql` | create/upgrade both DBs (`PRAGMA user_version` migrations: state v1 `state_schema.sql`, v2 `state_v2.sql`; log v1 `log_schema.sql`), seed settings (`seed_config.sql`, INSERT OR IGNORE). Runs automatically when the listener starts |
+| `db_init.py` + `db/*.sql` | create/upgrade both DBs (`PRAGMA user_version` migrations: state v1 `state_schema.sql`, v2 `state_v2.sql` (bans, passwords), v3 `state_v3.sql` (queue columns), v4 `state_v4.sql` (indexes); log v1 `log_schema.sql`, v2 `log_v2.sql` (case-insensitive channel index)), seed settings (`seed_config.sql`, INSERT OR IGNORE). Runs automatically when the listener starts |
 | `show_config.py`, `set_config.py` | view / change settings without SQL |
-| `show_history.py`, `watch_channel.py` | view the log / follow a channel live (read-only); `dbview.py` = shared formatting |
+| `show_history.py`, `watch_channel.py`, `show_queue.py` | view the log / follow a channel live / the DM queue (read-only); `dbview.py` = shared formatting |
 | `add_channel.py` | list/create/add/remove radio channels; private-channel secrets + QR into `secrets/` |
 | `import_msglog.py` | one-time TSV → log DB import (done: 141 rows) |
 | `radio_info.py`, `sync_radio_time.py`, `grant_telemetry.py` | radio utilities (stop the listener first) |
@@ -111,7 +114,8 @@ descriptions/roles). The bot re-reads within a minute.
 | Topic | Holds |
 |---|---|
 | `bot` | `allowed_senders` (owners), `report_to`, `public_commands` (`info, help`), `user_commands` (`ping, temp, status, where, channels, info, help`), `public_cooldown_s`, `welcome_on_allow`, `tag` |
-| `radio`, `adverts`, `messages`, `reboot`, `delivery` | port/baud, advert interval/gaps, reply sizes + duplicate window, reboot delay, ACK retry timings |
+| `radio`, `adverts`, `messages`, `reboot` | port/baud, advert interval/gaps, reply sizes + duplicate window, reboot delay |
+| `delivery` | the engine: `tick_ms` 1500, `max_inflight` 3, `retry_after_s`/`flood_after_s`/`park_after_s` 30, `park` yes, `stale_reply_s` 900, `ttl_days` 7, `keep_done_h` 48 (`airtime_s_per_10min` not used yet) |
 | `logging` | `tsv`, `dms`, `unlogged` (meta/skip) |
 | `channel:*` / `channel:<name>` | `description`, `logged` (default yes), `keep` (500), `playback`, `join`, `commands`, `info_cooldown_s` |
 | `user:<key prefix>` | `commands` — that person's own list (set by `perms`) |
@@ -123,7 +127,7 @@ descriptions/roles). The bot re-reads within a minute.
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
 | allowed users | + `ping`, `temp`, `status`, `where`, `channels` (or their own `perms` list) |
-| owner | + `advert`, `reboot`, `join #x`, `leave #x`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users` |
+| owner | + `advert`, `reboot`, `join #x`, `leave #x`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 
 How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-permissions-owner).
@@ -134,14 +138,23 @@ How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-p
 remote reboot; crash restart; boot sequence; DM ACKs (replies ~0.7 s,
 reports ~2 s) and a real direct retry; channel logging (Public, #test);
 `join #test`; `info`, `info #test`, `!info` in #test; `describe #test`;
-DB logging + settings from config since 13:28; rnsd with 10 interfaces up.
+DB logging + settings from config since 13:28; rnsd with 10 interfaces up;
+**delivery engine** live since 14:11 (state DB v3; startup report queued,
+sent and ACKed in 2.0 s). Index audit at scale (1M events) done 14:20:
+state v4 / log v2 indexes deployed; see §9.
 
 **Tested only with the fake radio:** roles (`allow`/`deny`/`block`/`perms`/
 `users`, 22 cases), unlogged channels (RAM ring, text kept off disk),
-`!help`, guest cooldown, reply splitting, `set_config.py`.
+`!help`, guest cooldown, reply splitting, `set_config.py`; the delivery
+engine (17 cases: round-robin + priority, order per person, ladder with
+path reset, parking/resume, stale replies dropped, late/early ACKs, ACK
+after a restart, send errors, max_inflight, expiry) and replies through
+the listener.
 
-**Never tested:** flood retry + `noack` on air (switch RadioManAlpha off to
-see it); `leave #name` over the mesh; Geeks in the phone app (QR scan) and
+**Never tested:** flood retry, `noack` and parking on air (switch
+RadioManAlpha off, wait for something to be sent to it, switch on and DM
+the bot: the parked message should follow); `queue` / `unpark` over the
+mesh; a restart while a DM is in flight on air; `leave #name` over the mesh; Geeks in the phone app (QR scan) and
 the bot's `!info` answer there; roles with a real second person; rnsd
 across a reboot; radio clock after full power loss.
 
@@ -149,9 +162,8 @@ across a reboot; radio clock after full power loss.
 
 1. **Owner tasks:** add Geeks to the phone (user guide §1) and post `!info`
    there; get a second person on (§3) and try `allow` / `perms`.
-2. **Round-robin delivery engine** (spec §6, phase 0b remainder): move ACK/
-   retry state into the `deliveries` table, one in-flight message per
-   recipient, rotate recipients every tick, survive restarts.
+2. **Engine follow-ups:** the airtime budget (`airtime_s_per_10min`, not
+   enforced yet); receipts to senders; LXMF as a second transport.
 3. **Playback**: `last <ch> N`, `days <ch> N`, `stop` (spec §13) on top of
    the engine — logged channels from the log DB, unlogged from the RAM ring.
 4. **Profile commands** (`me`, `set`, `clear`, `whois`; spec §14) and
@@ -165,13 +177,35 @@ Open decisions for the owner: the 9 questions at the end of the spec
 `forget me` vs the log, bot tag, message syntax, long Reticulum messages,
 keeping the TSV log).
 
-## 9. Daily commands (on the Pi, `cd ~/RoboCore`)
+## 9. Performance at scale (index audit, 14:20)
+
+Every query the bot and viewers run was timed on a synthetic DB with
+1,000,000 log events (~3 busy years), 100,000 deliveries and 2,000 users.
+After the fixes all interactive lookups take ≤ 7 ms on the PC (the Pi
+Zero is roughly 10× slower: still well under 0.1 s). Rules that keep it so:
+
+- Look up by **key prefix with a range** (`pubkey >= ? AND pubkey < ?||'g'`),
+  never `LIKE 'abc%'` on `pubkey` (case-sensitive column: no index).
+- **Channel/name filters**: `channel = ? COLLATE NOCASE` (index is NOCASE
+  since log v2); names by prefix `LIKE 'bob%'` (NOCASE index). `LIKE '%x%'`
+  can't use any index — `show_history -p` only falls back to it.
+- **Recaps/reports**: filter `events` on `channel`, `kind` and **`ts`**
+  directly (6 ms for a week of a busy channel). Don't filter the views
+  (`v_messages`, `v_daily_counts`) on their computed `time`/`day` columns:
+  that scans the whole log (0.3–1.4 s at 1M rows).
+- Full-text search is fast for real words; a word in half of all messages
+  makes the sort expensive (0.4 s) — add `-d DAYS` for those.
+- Housekeeping deletes finished deliveries every minute, so its cost stays
+  small; the first run after a long outage may take a second.
+
+## 10. Daily commands (on the Pi, `cd ~/RoboCore`)
 
 ```bash
 systemctl status robocore-listener            # running?
 tail -f logs/listener.log                     # live runtime log
 ./show_history.py 50 -m                       # recent messages
 ./show_history.py -k noack,retry,ignored -d 1 # delivery problems / refused senders today
+./show_queue.py --done 10                     # DMs waiting / parked, last 10 delivered
 ./watch_channel.py geeks                      # follow a channel live
 ./show_config.py                              # all settings + channel table
 ./set_config.py channel:#test logged no --new # change a setting

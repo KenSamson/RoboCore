@@ -51,8 +51,12 @@ def main() -> int:
         params.append(name)
         title.append(name)
     if args.peer:
+        # start of the name (uses the index); anywhere in it if that finds nobody
+        like = f"{args.peer}%" if log.execute(
+            "SELECT 1 FROM events WHERE peer_name LIKE ? LIMIT 1",
+            (f"{args.peer}%",)).fetchone() else f"%{args.peer}%"
         where.append("e.peer_name LIKE ?")
-        params.append(f"%{args.peer}%")
+        params.append(like)
         title.append(f"peer ~ {args.peer}")
     kinds = []
     if args.kind:

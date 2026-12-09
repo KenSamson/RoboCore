@@ -204,8 +204,9 @@ class DeliveryEngine:
         if inflight >= self.max_inflight:
             return None
         ready = self.sql.execute(
+            # CROSS JOIN: start from the (few) queued deliveries, not all users
             "SELECT d.recipient_id, MIN(d.priority) FROM deliveries d"
-            " JOIN users u ON u.id = d.recipient_id"
+            " CROSS JOIN users u ON u.id = d.recipient_id"
             " WHERE d.state = 'queued' AND d.transport = 'meshcore' AND u.parked = 0"
             "  AND NOT EXISTS (SELECT 1 FROM deliveries x WHERE x.recipient_id = d.recipient_id"
             "                  AND x.state = 'inflight')"
@@ -395,8 +396,8 @@ class DeliveryEngine:
             return
         try:
             row = self.sql.execute(
-                "SELECT id, name FROM users WHERE pubkey LIKE ? AND parked = 1",
-                (pubkey.lower() + "%",)).fetchone()
+                "SELECT id, name FROM users WHERE pubkey >= ? AND pubkey < ? AND parked = 1",
+                (pubkey.lower(), pubkey.lower() + "g")).fetchone()
             if not row:
                 return
             uid, name = row

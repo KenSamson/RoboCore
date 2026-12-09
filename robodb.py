@@ -280,8 +280,9 @@ class RoboDB:
             return None
         try:
             row = self.state.execute(
-                "SELECT role FROM users WHERE pubkey LIKE ? ORDER BY last_heard DESC LIMIT 1",
-                (prefix.lower() + "%",)).fetchone()
+                "SELECT role FROM users WHERE pubkey >= ? AND pubkey < ?"  # prefix, indexed
+                " ORDER BY last_heard DESC LIMIT 1",
+                (prefix.lower(), prefix.lower() + "g")).fetchone()
         except Exception as exc:
             self._fail("role", exc)
             return None

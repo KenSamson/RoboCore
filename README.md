@@ -63,17 +63,23 @@ see [user guide §4](docs/user-guide.md#4-permissions-owner)):
 | `join #name` / `leave #name` | add/remove a hashtag channel | owner |
 | `describe <channel> <text>` | set a channel's description (`-` clears it) | owner |
 | `allow` / `deny` / `block <name>`, `perms <name> [cmd,cmd \| default]`, `users` | who may use what | owner |
+| `queue` / `unpark <name>` | DMs waiting to go out / resume a parked person now | owner |
 | `reboot` | reboot the Pi after 10 s | owner |
 
 In a channel, anyone can post **`!info`** (the channel's description and
 whether it's logged) or **`!help`**; the bot answers in the channel, at
 most once per channel per 5 minutes.
 
-**Delivery tracking:** every DM the bot sends is watched for its ACK. No
-ACK in 30 s → resend on the same route; 30 s more → reset the path and
-resend flood-routed; 30 s more → give up (`noack` in the log). Resent
-DMs from others (same sender, timestamp, text within 15 min) are answered
-only once.
+**Delivery engine** ([delivery.py](delivery.py)): every DM the bot sends
+is queued in the state DB and sent **round-robin**: at most one packet per
+1.5 s tick, one unacknowledged message per person (the next goes after
+the ACK), up to 3 people waiting on an ACK at once, command replies
+first. No ACK in 30 s → resend on the same route; 30 s more → reset the
+path and resend flood-routed; 30 s more → `noack`, and the person is
+**parked**: their messages wait until they're heard again (DM, advert,
+late ACK). The queue survives restarts; undelivered messages expire after
+7 days. Resent DMs from others (same sender, timestamp, text within
+15 min) are answered only once.
 
 **Settings** live in the database's `config` table, INI-style
 (`[topic] field = value`), and are re-read every minute — no restart
@@ -84,7 +90,7 @@ needed. Defaults: [db/seed_config.sql](db/seed_config.sql).
 | Where | What |
 |---|---|
 | `data/robocore-log.db` | **every event**: DMs in/out, ACKs, retries, adverts, channel messages (text kept forever for channels with `logged = yes`, the default), role and settings changes. Full-text searchable |
-| `data/robocore.db` | settings, radios, channels, users and roles, contacts heard; tables for queues/rooms/bans (spec) |
+| `data/robocore.db` | settings, radios, channels, users and roles, contacts heard, the **DM queue** (`messages`/`deliveries`); tables for rooms/bans (spec) |
 | `logs/listener.log` | the runtime log (startup, every message, errors) |
 | `logs/messages.log` | the older tab-separated message log, still written while `[logging] tsv = yes` |
 
@@ -102,6 +108,7 @@ Viewers — read-only, no SQL, safe while the bot runs:
 | `./set_config.py TOPIC FIELD VALUE` (`--unset`, `--new`) | change one setting (logged; the bot picks it up within a minute) |
 | `./show_history.py [N] [-d DAYS] [-c CH] [-p NAME] [-k KINDS] [-m] [-s WORDS] [-i]` | message history: last N, last days, one channel or person, kinds, messages only, full-text search, technical notes |
 | `./watch_channel.py [CH] [-n 10] [--every 10] [--everything]` | follow a channel live (new messages every 10 s); Ctrl-C to stop |
+| `./show_queue.py [--done N]` | DMs waiting to go out, in flight or parked, per person; `--done` adds the last N finished |
 
 Tools (stop the listener first for anything that opens the radio, except
 `add_channel.py`, which does it itself):

@@ -389,6 +389,18 @@ cd ~/RoboCore
 | `allow` / `deny` / `block <name>` | let someone use the bot / back to guest / ignore them |
 | `perms <name> [cmd,cmd \| default]` | show or set one person's own command list |
 | `users` | who is allowed and blocked |
+| `queue` | DMs waiting to go out, per person; who is parked |
+| `unpark <name>` | send a parked person's waiting messages now |
+
+**How the bot sends DMs.** Every DM it sends (replies, welcomes, reports)
+waits in a queue and goes out one at a time per person: the next message
+to you only after your radio has acknowledged the last one. Several
+people are served in turn, so a long reply to one person doesn't hold up
+anyone else. With no acknowledgement it resends after 30 s, then floods
+it after 60 s; after 90 s it **parks** you: your messages wait until the
+bot hears from you again (any DM, or your advert), then continue where
+they stopped. A reply to a command you sent more than 15 minutes earlier
+is dropped rather than delivered late.
 
 Private channels are added on the Pi with `add_channel.py` (section 2).
 
@@ -402,10 +414,11 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
   anyone whether a channel is logged.
 - A channel set to **not logged** keeps only who/when on disk; the text
   stays in the bot's memory (last 500 messages) and is gone on restart.
-- **DMs to and from the bot** are logged.
+- **DMs to and from the bot** are logged, with each delivery attempt and
+  acknowledgement.
 - The logs are on the Pi only, readable by the owner only, never in git.
 - Owner views (on the Pi, `cd ~/RoboCore` first): `./show_history.py`,
-  `./watch_channel.py <channel>`, `./show_config.py`; change a setting
+  `./watch_channel.py <channel>`, `./show_queue.py`, `./show_config.py`; change a setting
   with `./set_config.py`.
 
 ---
@@ -416,6 +429,7 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 |---|---|
 | RoboCore-One isn't in my contacts | Not heard its advert yet (every 12 h); ask the owner for `advert`. Check radio settings match. |
 | My DM shows no delivered tick | Out of range, or no path yet; the app retries. Send an advert first so the bot learns a route. |
+| The bot's answers come late, all at once | You were out of range and got **parked**; sending anything (or an advert) resumes them. Owner: `queue` shows who's waiting, `unpark <name>` retries now. |
 | DM delivered but no answer | Guests only get `info` and `help` (once per 30 s); other commands are ignored until the owner sends `allow <you>`. Blocked people get nothing. |
 | `!info` gets no answer | Someone asked in the last 5 minutes, or (private channel) your secret doesn't match. |
 | Can't see Geeks messages | The name doesn't matter, the secret does: re-add with the exact 32-character secret or scan the QR again. |
