@@ -27,6 +27,17 @@ source .venv/bin/activate
 python radio_info.py
 ```
 
+- `sync_radio_time.py` — wait for the Pi's clock to sync (NTP), then set the
+  radio's clock from it. The radio loses its time when it loses power.
+
+### Radio clock at boot
+
+Installed in the Pi user's crontab (`crontab -l`):
+
+```
+@reboot cd ~/RoboCore && .venv/bin/python sync_radio_time.py >> ~/RoboCore/logs/sync_radio_time.log 2>&1
+```
+
 ## Handy Pi commands
 
 - `vcgencmd get_throttled` — `0x0` means never throttled
