@@ -231,7 +231,7 @@ name.
 | Role | Who | Can use by DM |
 |---|---|---|
 | **owner** | keys in the setting `[bot] allowed_senders` (RadioManAlpha) | every command |
-| **user** | people you `allow` | the standard user list `[bot] user_commands` — today `ping, temp, status, where, channels, join, leave, verify, info, post, rooms, who, use, mute, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help` — **or** their own list set with `perms` |
+| **user** | people you `allow` | the standard user list `[bot] user_commands` — today `ping, temp, status, where, channels, join, leave, verify, info, post, relay, re, receipts, rooms, who, use, mute, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help` — **or** their own list set with `perms` |
 | **guest** | everyone else (the default) | `[bot] public_commands` — `info, help` — at most one answer per 30 s |
 | **blocked** | people you `block` | nothing; the bot ignores them completely |
 
@@ -266,8 +266,8 @@ their key prefix (at least 6 hex characters). Names with spaces work:
 
 ```
 You:  allow Bob
-Bot:  Bob (b0b0b0b0) allowed: ping, temp, status, where, channels, join, leave, verify, info, post, rooms, who, use, mute, me, fields, set, clear, vis
-Bot:  share, whois, forget, last, days, stop, help
+Bot:  Bob (b0b0b0b0) allowed: ping, temp, status, where, channels, join, leave, verify, info, post, relay, re, receipts, rooms, who, use, mute, me, fields
+Bot:  set, clear, vis, share, whois, forget, last, days, stop, help
 Bot → Bob (5 s later):  Hi Bob, you can now use RoboCore-One. Send help for commands, info for channels.
 ```
 
@@ -304,7 +304,7 @@ Bot:  Allowed: Alice*, Bob, Carol* (*own command list)
 
 ```
 You:  perms Alice default
-Bot:  Alice can use: ping, temp, status, where, channels, join, leave, verify, info, post, rooms, who, use, mute, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
+Bot:  Alice can use: ping, temp, status, where, channels, join, leave, verify, info, post, relay, re, receipts, rooms, who, use, mute, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
 ```
 
 **6. Take access away.**
@@ -330,8 +330,8 @@ new channel with a new key — see section 2).
 You:  allow Bo
 Bot:  More than one: Bob b0b0b0b0, Bob Smith b5b5b5b5. Use: allow <key prefix>
 You:  allow b5b5b5b5
-Bot:  Bob Smith (b5b5b5b5) allowed: ping, temp, status, where, channels, join, leave, verify, info, post, rooms, who, use, mute, me, fields, set, clear, vis
-Bot:  share, whois, forget, last, days, stop, help
+Bot:  Bob Smith (b5b5b5b5) allowed: ping, temp, status, where, channels, join, leave, verify, info, post, relay, re, receipts, rooms, who, use, mute, me, fields
+Bot:  set, clear, vis, share, whois, forget, last, days, stop, help
 ```
 An exact name always wins: `allow Bob` picks Bob, not Bob Smith.
 

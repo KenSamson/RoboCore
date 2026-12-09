@@ -134,7 +134,8 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
-| 15:18 | **DM relay** (`relay.py`): `@name text` -> `[Alice] text` through the engine (DB, ACKed, parked while away, sent when heard, survives restarts), `re`, `receipts on/off`, away note once an hour + delivered-after-held note. 27 cases incl. restart. `[relay] per_hour` 20 -> 100 (owner: "set pretty high"; 0 = no limit). Away-note limit moved from memory to the DB at the owner's request. Deployed; relay commands owner-only for now. No Reticulum yet |
+| ~15:30 | `relay, re, receipts` added to `[bot] user_commands` (owner's request); seed and docs updated |
+| 15:18 | **DM relay** (`relay.py`): `@name text` -> `[Alice] text` through the engine (DB, ACKed, parked while away, sent when heard, survives restarts), `re`, `receipts on/off`, away note once an hour + delivered-after-held note. 27 cases incl. restart. `[relay] per_hour` 20 -> 100 (owner: "set pretty high"; 0 = no limit). Away-note limit moved from memory to the DB at the owner's request. Deployed. No Reticulum yet |
 | ~15:20 | Room commands `post, rooms, who, use, mute` added to `[bot] user_commands` (owner's request). User guide: new §5 Rooms (what a room is vs a channel, member walkthrough, owner walkthrough incl. kick/ban, limits, settings), §3 Step 6; later sections renumbered 6-8. HANDOFF §11: how rooms are built |
 | 15:08 | **Rooms** (`rooms.py`, state v6): `>room` posts fanned out per member through the engine, places moved on ACK, held for parked people, catch-up on rejoin, author summary when someone's held, `use`, `mute`, room playback, password/invite/read-only/reader, kick, room bans, close/reopen. 49 cases pass. `[room:*] ttl_days` 7 -> 15 (owner's request). **`backup_db.py`** added (owner's request); backups taken before and after the v6 migration. Deployed; room commands owner-only for now |
 | ~14:58 | `join`, `leave`, `verify` added to `[bot] user_commands` on the Pi at the owner's request; seed and docs updated |
@@ -589,4 +590,5 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `30cbcb0` | Room commands in the user list; rooms chapter in the guide; HANDOFF §11 |
 | `ef6a523` | DM relay |
 | `0ffc2da` | relay: per_hour 100, 0 = no limit |
-| (this commit) | Docs: relay (user guide §6 incl. the relay limit in plain English, HANDOFF §12) |
+| `e764440` | Docs: relay (user guide §6 incl. the relay limit in plain English, HANDOFF §12) |
+| (this commit) | Relay commands in the default user list |
