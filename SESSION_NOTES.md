@@ -200,6 +200,13 @@ of 415 MB, 4% of 117 GB SD used.
   (sender, sender_timestamp, text) seen in the last 15 min (logged as
   `IN dup`), and waits 3 s before sending a commanded advert. Two messages
   with *different* `sent_at` really were sent twice.
+- **Channel messages were silently dropped** until 2026-12-09: auto-fetch
+  pulls them off the radio, but the listener had no `CHANNEL_MSG_RECV`
+  handler. Now logged as `IN chan`. The radio only hears channels it has the
+  name + secret for; RoboCore-One has just `0=Public` (listed in
+  `listener.log` at each start). Others are added with
+  `mc.commands.set_channel(idx, name, secret)` (listener stopped) or by
+  hand in the app.
 - **Telemetry permissions (MeshCore firmware, `examples/companion_radio/MyMesh.cpp`):**
   the node has three modes — base (battery), location, environment — each
   0 = deny (default), 1 = per-contact flags, 2 = allow everyone. Contact flag
@@ -286,4 +293,6 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `c97c5cd`, `45fd6ce` | Notes: telemetry permissions and app test |
 | `f81cf47` | Notes: timeline, setup steps, final status |
 | `874427b` | `CLAUDE.md` / `AGENTS.md` handoff for AI assistants |
-| (this commit) | Ignore resent duplicate DMs; 3 s pause before a commanded advert |
+| `29ecfa0` | Ignore resent duplicate DMs; 3 s pause before a commanded advert |
+| `3784144` | Log channel messages; list the radio's channels at startup |
+| (this commit) | Notes: channels |
