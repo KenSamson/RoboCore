@@ -8,13 +8,14 @@ people can see later what was said. This guide covers:
 2. [Sharing a private channel with someone else](#2-sharing-a-private-channel)
 3. [A brand-new person, from nothing to using the bot and the channels](#3-a-brand-new-person-from-scratch)
 4. [Permissions: who may use what, with examples](#4-permissions-owner) (owner)
-5. [Commands](#5-commands)
-6. [What gets logged](#6-what-gets-logged)
-7. [Troubleshooting](#7-troubleshooting)
+5. [Rooms: joining, posting, catching up, running them](#5-rooms)
+6. [Commands](#6-commands)
+7. [What gets logged](#7-what-gets-logged)
+8. [Troubleshooting](#8-troubleshooting)
 
 "Boards" today means **channels**: Public, hashtag channels like `#test`,
-and private ones like `Geeks`. Bot-hosted rooms with catch-up and playback
-are designed ([robocore-spec.md](robocore-spec.md)) but not built yet.
+and private ones like `Geeks`, plus **rooms** the bot keeps, where everyone
+gets every post even if they were away (§5).
 
 ---
 
@@ -206,6 +207,12 @@ what each person may do — see [section 4](#4-permissions-owner). The
 short version: once they've adverted, the owner DMs RoboCore-One
 `allow <their name>` and they get a welcome message from the bot.
 
+### Step 6 — join a room
+
+Once allowed, they can send `rooms` to see the bot's rooms and
+`join lobby` (with the password if it has one), then post with
+`>lobby hello`. The whole walkthrough is in [section 5](#5-rooms).
+
 ---
 
 ## 4. Permissions (owner)
@@ -220,7 +227,7 @@ name.
 | Role | Who | Can use by DM |
 |---|---|---|
 | **owner** | keys in the setting `[bot] allowed_senders` (RadioManAlpha) | every command |
-| **user** | people you `allow` | the standard user list `[bot] user_commands` — today `ping, temp, status, where, channels, join, leave, verify, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help` — **or** their own list set with `perms` |
+| **user** | people you `allow` | the standard user list `[bot] user_commands` — today `ping, temp, status, where, channels, join, leave, verify, info, post, rooms, who, use, mute, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help` — **or** their own list set with `perms` |
 | **guest** | everyone else (the default) | `[bot] public_commands` — `info, help` — at most one answer per 30 s |
 | **blocked** | people you `block` | nothing; the bot ignores them completely |
 
@@ -255,7 +262,8 @@ their key prefix (at least 6 hex characters). Names with spaces work:
 
 ```
 You:  allow Bob
-Bot:  Bob (b0b0b0b0) allowed: ping, temp, status, where, channels, join, leave, verify, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
+Bot:  Bob (b0b0b0b0) allowed: ping, temp, status, where, channels, join, leave, verify, info, post, rooms, who, use, mute, me, fields, set, clear, vis
+Bot:  share, whois, forget, last, days, stop, help
 Bot → Bob (5 s later):  Hi Bob, you can now use RoboCore-One. Send help for commands, info for channels.
 ```
 
@@ -292,7 +300,7 @@ Bot:  Allowed: Alice*, Bob, Carol* (*own command list)
 
 ```
 You:  perms Alice default
-Bot:  Alice can use: ping, temp, status, where, channels, join, leave, verify, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
+Bot:  Alice can use: ping, temp, status, where, channels, join, leave, verify, info, post, rooms, who, use, mute, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
 ```
 
 **6. Take access away.**
@@ -318,7 +326,8 @@ new channel with a new key — see section 2).
 You:  allow Bo
 Bot:  More than one: Bob b0b0b0b0, Bob Smith b5b5b5b5. Use: allow <key prefix>
 You:  allow b5b5b5b5
-Bot:  Bob Smith (b5b5b5b5) allowed: ping, temp, status, where, channels, join, leave, verify, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help
+Bot:  Bob Smith (b5b5b5b5) allowed: ping, temp, status, where, channels, join, leave, verify, info, post, rooms, who, use, mute, me, fields, set, clear, vis
+Bot:  share, whois, forget, last, days, stop, help
 ```
 An exact name always wins: `allow Bob` picks Bob, not Bob Smith.
 
@@ -378,7 +387,234 @@ cd ~/RoboCore
 
 ---
 
-## 5. Commands
+## 5. Rooms
+
+A **room** is a group conversation the bot keeps, like a MeshCore room
+server. You talk to it by DM, so a room needs no channel key and no
+channel slot on anyone's radio.
+
+| | Channel (Public, #test, Geeks) | Room (lobby, ...) |
+|---|---|---|
+| How a post travels | one broadcast; whoever is listening hears it | the bot sends each member their own DM, ACKed |
+| Your radio was off | you missed it (ask for `last #test`) | it waits for you and arrives in order when you're back |
+| Who's in it | anyone with the key | members the bot knows: join, password, invite |
+| Set up on your phone | add the channel (name or key) | nothing; just DM the bot |
+| Cost in airtime | one packet per post | one DM per member per post |
+
+Use a channel for open chatter that anyone nearby may hear. Use a room
+when people should get every message even if they were away.
+
+### Using a room, step by step
+
+You need to be allowed to use the bot first: guests can't use rooms, so
+ask the owner to `allow` you (§3, Step 5). Everything below is a DM to
+**RoboCore-One**.
+
+**1. See what rooms there are.**
+
+```
+You:  rooms
+Bot:  Rooms: chat (3), lobby (5, pw) Weekly net. * = yours. join NAME
+```
+
+`pw` means it needs a password, `invite` means only the owner can add you,
+and `read-only` means only its owners post (announcements). `info lobby`
+says more.
+
+**2. Join it.**
+
+```
+You:  join lobby
+Bot:  lobby needs its password: join lobby <password>
+You:  join lobby tuesday42
+Bot:  You're in lobby (6 members). Post: >lobby text, or use lobby to post plain text.
+```
+
+The password is never written to any log. Five wrong tries lock you out of
+that room for an hour.
+
+**3. Post.** Start the message with `>` and the room's name:
+
+```
+You:  >lobby Anyone on 2m tonight?
+```
+
+The bot doesn't reply. The ✓ (delivered) mark on your phone means it has
+your post. Everyone else in lobby gets:
+
+```
+Bot → each member:  [lobby] Alice: Anyone on 2m tonight?
+```
+
+A post can be about 125 characters. A longer one is refused, not split,
+so nothing arrives half-sent:
+`Too long for lobby: 140 bytes, 125 max. Not sent.`
+
+If someone couldn't be reached, the bot tells you once everyone's copy
+has been dealt with: `lobby #42: 4/5 delivered (Carol held)`. Carol still
+gets it when she's back. No news means everyone got it.
+
+**4. Talk without typing `>lobby` each time.**
+
+```
+You:  use lobby
+Bot:  Plain text now posts to lobby (commands still work). use - to stop.
+You:  Anyone on 2m tonight?
+```
+
+That posts to lobby. Command words still work as commands: `ping` gets
+`pong`, not a post. `use -` turns it off; `use` on its own says which room
+you're in.
+
+**5. When you were away.** If your radio was off or out of range, the bot
+holds your copies (up to 15 days) and sends them in order as soon as it
+hears from you again: any DM to the bot, or your radio's advert. A post
+that reaches you more than 5 minutes late starts with the time it was
+sent:
+
+```
+Bot:  12/9 2:25p [lobby] Bob: Net starts at 7
+```
+
+**6. Catch up on what was said before.**
+
+```
+You:  last lobby 10
+Bot:  lobby: last 10 of 57, oldest first, 2 msgs
+Bot:  12/9 2:25p Bob: Net starts at 7
+      12/9 2:31p Carol: I'll check in from the car
+      ...
+      end of lobby (10)
+```
+
+`days lobby 2` gives the last two days. `stop` cancels a long one. The last
+500 posts of each room are kept. Only members may replay a room.
+
+**7. Quiet for a while, or leave.**
+
+| Send | Does |
+|---|---|
+| `mute lobby 2h` | no lobby posts for 2 hours (`30m`, `2h`, `1d`, `1w`); `last lobby` shows what you missed. `mute lobby off` ends it |
+| `leave lobby` | leave. `join lobby` later catches you up on everything since you left (the newest 100, and how to get older ones) |
+| `who lobby` | who's in it: `(owner)`, `(reader)` = read only, `(away)` = the bot is holding posts for them, `(muted)` |
+
+**All the room commands for members:**
+
+| Send | Does |
+|---|---|
+| `rooms` | list rooms (`*` = you're in it) |
+| `info lobby` | about a room: description, members, locked or open, logged or not |
+| `join lobby [password]` | join |
+| `>lobby text` | post |
+| `use lobby` / `use -` / `use` | plain text posts to lobby / stop / which room |
+| `who lobby` | members |
+| `mute lobby 2h` / `mute lobby off` | pause / resume posts |
+| `last lobby 20` / `days lobby 2` / `stop` | replay / cancel a replay |
+| `leave lobby` | leave |
+| `me` | your profile, including your rooms |
+
+### Running rooms (owner)
+
+**A room for a club, with a password:**
+
+```
+You:  radd club
+Bot:  Room club created; you're its owner. Post: >club hello. Lock it: rpw club <password>, or rset club invite on
+You:  rpw club tuesday42
+Bot:  club: password set. People join with: join club <password>
+```
+
+Then tell people "DM RoboCore-One `join club tuesday42`". Give it a
+description on the Pi: `./set_config.py room:club description "Tuesday club net" --new`
+(it shows in `rooms` and `info club`).
+
+**An open room anyone you've allowed can join:** just `radd chat`.
+
+**A private room where you choose who's in:**
+
+```
+You:  radd family
+You:  rset family invite on
+Bot:  family: invite on (only the owner adds members).
+You:  member add family Bob
+Bot:  Bob added to family as member.
+You:  member add family Carol reader
+Bot:  Carol added to family as reader.
+```
+
+A **reader** gets every post but can't post. `member add family Carol member`
+lets her post; `member add family Bob owner` makes Bob a co-owner of the
+room.
+
+**An announcements room:** `radd news`, then `rset news readonly on`.
+People join and get every post; only room owners can post.
+
+**When someone causes trouble:**
+
+```
+You:  kick Bob lobby
+Bot:  Bob removed from lobby.
+```
+
+Bob can join again (with the password, if there is one). To keep him out:
+
+```
+You:  ban Bob lobby 7d spamming
+Bot:  Bob banned from lobby until 12/16 15:20 (spamming); removed from 1 channel(s)/room(s). ...
+```
+
+Leave out `7d` for a ban until you lift it. Use `30m`, `12h`, `7d` or `2w`
+for a fixed time. While banned, Bob can't post, join or replay lobby.
+`ban Bob all` bars him from every room and channel the bot runs. `bans`
+lists bans, and `unban Bob lobby` (or `unban Bob` for all of them) lifts
+them. Bans are kept in the database after they're lifted, for the record.
+
+**Closing a room:** `rdel lobby` closes it, and anything not yet sent is
+cancelled. Members, places and the last 500 posts are kept, and `radd lobby`
+reopens it. `rpw lobby -` removes a password; `rset lobby invite off` and
+`rset lobby readonly off` undo those.
+
+**All the owner room commands:**
+
+| Send | Does |
+|---|---|
+| `radd NAME` | create a room (names: a-z, 0-9, `_`, `-`, up to 20; not a channel's name); also reopens a closed one |
+| `rdel NAME` | close it (reopen with `radd`) |
+| `rpw NAME <password>` / `rpw NAME -` | set / remove the password |
+| `rset NAME invite on\|off` | invite-only |
+| `rset NAME readonly on\|off` | only room owners post |
+| `member add NAME PERSON [member\|reader\|owner]` | add someone, or change their role |
+| `member del NAME PERSON`, `kick PERSON NAME` | remove someone |
+| `ban PERSON NAME [7d] [reason]`, `unban PERSON [NAME]`, `bans` | bans |
+| `who NAME`, `last NAME N` | work in any room, even ones you're not in |
+
+### How big can a room be?
+
+Each room allows 32 members by default (`[room:*] max_members`). The real
+limit is airtime. A post to 30 people is 30 ACKed DMs, about 45 seconds of
+sending, more if some need retries. A busy room of 20–30 people is about
+what one radio can serve. Everyone in every room also counts against the
+bot's ~100 contacts.
+
+### Room settings (on the Pi)
+
+`./set_config.py room:lobby FIELD VALUE --new` for one room, or
+`./set_config.py "room:*" FIELD VALUE` for every room:
+
+| Field | Default | Means |
+|---|---|---|
+| `description` | — | one line, shown by `rooms` and `info` |
+| `logged` | yes | whether post text goes into the permanent log. Posts for catch-up and replay are kept either way (the last `keep`) |
+| `keep` | 500 | posts kept per room |
+| `catchup_max` | 100 | most posts sent to someone rejoining |
+| `ttl_days` | 15 | how long a post waits for someone who's away |
+| `max_members` | 32 | |
+| `playback` | members | `members` or `no` |
+| `summary` | held | tell the author how a post went: `held` (only when someone missed it), `all`, or `no` |
+
+---
+
+## 6. Commands
 
 **Anyone, in a channel the bot is in**
 
@@ -407,6 +643,8 @@ cd ~/RoboCore
 | `where` | your distance from RoboCore-One |
 | `advert` | flood advert now (not more than one per 5 min) |
 | `channels` | the radio's channel slots |
+| `rooms`, `join ROOM [pw]`, `>ROOM text`, `use ROOM`, `who ROOM`, `mute ROOM 2h`, `last ROOM N`, `leave ROOM` | rooms: see [section 5](#5-rooms) |
+| `radd`, `rdel`, `rpw`, `rset`, `kick`, `member add ROOM NAME [reader]` | (owner) running rooms: [section 5](#running-rooms-owner) |
 | `join <channel> [password]` | become a member (Public and hashtag channels: just join; private: the password, or `verify`) |
 | `leave <channel>` | stop being a member |
 | `verify <channel>` | the bot DMs you a code; post `!verify 1234` in that channel within 10 minutes |
@@ -489,57 +727,9 @@ everyone you `allow` can use it.
 
 Private channels are added on the Pi with `add_channel.py` (section 2).
 
-### Rooms
-
-A **room** is like a MeshCore room server, kept by RoboCore-One. Unlike a
-channel, a room doesn't need a key or a channel slot on anyone's radio:
-everything goes by DM. Every post reaches each member as its own DM,
-ACKed, in order. If someone's radio is off, their copies wait (up to 15
-days) and arrive in order when the bot next hears from them.
-
-| Send | Does |
-|---|---|
-| `rooms` | list the rooms (`*` = you're in it; pw / invite / read-only) |
-| `join lobby` / `join lobby <password>` | join a room |
-| `>lobby hello all` | post to lobby (up to ~125 characters; longer is refused, not split) |
-| `use lobby` | from now on, plain text you send posts to lobby; commands still work. `use -` stops |
-| `who lobby` | members (`away` = parked, `muted`) |
-| `mute lobby 2h` / `mute lobby off` | stop room posts for a while (`30m`, `2h`, `1d`, `1w`) |
-| `last lobby 20`, `days lobby 2` | replay recent posts (the last 500 are kept) |
-| `leave lobby` | leave; `join lobby` later catches you up on what you missed (up to 100) |
-| `info lobby` | what it is, how many members, locked or not |
-
-You get no reply to a post: the ✓ on your phone (the radio's ACK) means the
-bot has it. If someone couldn't be reached, the bot tells you, e.g.
-`lobby #42: 4/5 delivered (Carol held)`. Carol still gets it when she's back.
-
-**Owner:**
-
-| Send | Does |
-|---|---|
-| `radd lobby` | create a room (you're its owner); also reopens a closed one |
-| `rpw lobby <password>` / `rpw lobby -` | set or remove its password (stored hashed, never logged) |
-| `rset lobby invite on` | invite-only: only you add people |
-| `rset lobby readonly on` | only room owners post (announcements) |
-| `member add lobby Bob` / `member add lobby Bob reader` | add someone (a reader can read but not post); `member add lobby Bob owner` makes a co-owner |
-| `kick Bob lobby` | remove (they can rejoin; `ban Bob lobby` stops that) |
-| `ban Bob lobby 7d spam` / `unban Bob lobby` | as for channels |
-| `rdel lobby` | close it; members and posts are kept for `radd lobby` |
-
-**How many people?** Each room allows 32 members by default
-(`[room:*] max_members`). The real limit is airtime: a post to 30 people is
-30 ACKed DMs, about 45 seconds of sending. Everyone in every room also
-counts against the bot's ~100 contacts.
-
-Settings, per room or for all (`./set_config.py room:lobby description "Weekly net"`):
-`description`, `logged` (yes/no: whether post text goes in the permanent
-log; posts for catch-up are kept either way), `keep` (500), `catchup_max`
-(100), `ttl_days` (15), `max_members` (32), `playback` (members/no),
-`summary` (held: tell the author only when someone missed it; all; no).
-
 ---
 
-## 6. What gets logged
+## 7. What gets logged
 
 - **Logged channels** (all of them today, including Geeks): every message's
   text, who sent it and when, **kept forever** in the bot's log database
@@ -556,7 +746,7 @@ log; posts for catch-up are kept either way), `keep` (500), `catchup_max`
 
 ---
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 | Problem | Likely cause |
 |---|---|

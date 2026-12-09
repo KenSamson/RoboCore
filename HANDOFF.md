@@ -118,22 +118,23 @@ descriptions/roles). The bot re-reads within a minute.
 
 | Topic | Holds |
 |---|---|
-| `bot` | `allowed_senders` (owners), `report_to`, `public_commands` (`info, help`), `user_commands` (`ping, temp, status, where, channels, join, leave, verify, info, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help`), `public_cooldown_s`, `welcome_on_allow`, `tag` |
+| `bot` | `allowed_senders` (owners), `report_to`, `public_commands` (`info, help`), `user_commands` (`ping, temp, status, where, channels, join, leave, verify, info, post, rooms, who, use, mute, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help`), `public_cooldown_s`, `welcome_on_allow`, `tag` |
 | `radio`, `adverts`, `messages`, `reboot` | port/baud, advert interval/gaps, reply sizes + duplicate window, reboot delay |
-| `delivery` | the engine: `tick_ms` 1500, `max_inflight` 3, `retry_after_s`/`flood_after_s`/`park_after_s` 30, `park` yes, `stale_reply_s` 900, `late_after_s` 300 (queue time + `12/9 2:25p ` prefix on late messages), `ttl_days` 7, `keep_done_h` 48 (`airtime_s_per_10min` not used yet) |
+| `delivery` | the engine: `tick_ms` 1500, `max_inflight` 3, `retry_after_s`/`flood_after_s`/`park_after_s` 30, `park` yes, `stale_reply_s` 900, `late_after_s` 300 (queue time + `12/9 2:25p ` prefix on late messages), `ttl_days` 7 (DMs), `keep_done_h` 48 (`airtime_s_per_10min` not used yet) |
 | `logging` | `tsv`, `dms`, `unlogged` (meta/skip) |
 | `channel:*` / `channel:<name>` | `description`, `logged` (default yes), `keep` (500), `playback`, `join`, `commands`, `info_cooldown_s` |
 | `user:<key prefix>` | `commands` — that person's own list (set by `perms`) |
 | `playback` | `default_n` 10, `max_messages` 100, `max_days` 14, `per_user_per_hour` 4 (channel `keep` 500 is the hard ceiling) |
-| `users`, `user-fields`, `room:*` | for features designed but not built yet |
+| `room:*` / `room:<name>` | `description`, `logged` yes, `keep` 500, `catchup_max` 100, `ttl_days` 15, `max_members` 32, `playback` members, `summary` held (§11) |
+| `users`, `user-fields` | `user-fields`: profile fields; `users`: sign-up settings for features not built yet |
 
 ## 6. Commands (DM to RoboCore-One)
 
 | Who | Commands |
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
-| allowed users | + `join`, `leave`, `verify`, `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
-| owner | + rooms (`rooms`, `join/leave ROOM`, `>ROOM text`, `use`, `who`, `mute`, `radd`, `rdel`, `rpw`, `rset`, `kick`; not in the user list yet), `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
+| allowed users | + rooms (`rooms`, `join`/`leave ROOM`, `>ROOM text`, `use ROOM\|-`, `who ROOM`, `mute ROOM 2h\|off`, `last`/`days ROOM`), `join`, `leave`, `verify`, `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
+| owner | + room admin (`radd`, `rdel`, `rpw`, `rset`, `kick`, `member add\|del ROOM NAME [reader\|owner]`, `ban NAME ROOM`), `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 
 How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-permissions-owner).
@@ -202,8 +203,9 @@ across a reboot; radio clock after full power loss.
    there; get a second person on (§3) and try `allow` / `perms`.
 2. **Engine follow-ups:** the airtime budget (`airtime_s_per_10min`, not
    enforced yet); receipts to senders; LXMF as a second transport.
-3. **Rooms on air**, then decide whether to add `post, rooms, who, use, mute`
-   to `user_commands`. Not built yet for rooms: `describe` for rooms (use
+3. **Rooms on air** (§11): `radd lobby`, a second person joins, post both
+   ways, switch one radio off and check the held copies arrive. Not built
+   yet for rooms: `describe` for rooms (use
    set_config), federation (§7), the §15 room-server CLI (`ver`, `clock`,
    `get`/`set`, `neighbors`).
 4. **DM relay** `@name` (§8), then
@@ -251,3 +253,102 @@ tail -f logs/listener.log                     # live runtime log
 .venv/bin/rnstatus                            # Reticulum interfaces
 sudo systemctl restart robocore-listener      # after git pull (sends an advert!)
 ```
+
+## 11. Rooms: how they work
+
+How to *use* rooms (member and owner walkthroughs, every command, example
+replies): [user guide §5](docs/user-guide.md#5-rooms). This section is
+how they're built, for someone changing the code.
+
+**Idea.** A room is a group conversation the bot hosts, like a MeshCore
+room server, carried entirely by DMs: no channel key, no channel slot. A
+post goes to each member as its own ACKed DM, through the same delivery
+engine as every other DM, so people who are away (parked) get their copies
+in order when they're heard again.
+
+**A post, end to end** (`listener.cmd_post` → `rooms.post` → `engine.enqueue_room`):
+
+1. `>lobby text` (or plain text with a current room: `handle_message`
+   turns `>...` and, for users with `users.current_room_id` set, any
+   non-command word into the internal command `post`; the `post` permission
+   gates both).
+2. `rooms.post` checks: room open, sender a member (bot owners always
+   may), not banned, not a `reader`, `read_only` rooms only for room owners,
+   text ≤ `max_reply` − header − 12 bytes (room for a late prefix). Too
+   long = refused, never split.
+3. In one transaction: `rooms.next_seq` +1 → `seq`; row in `room_posts`
+   (pruned to `keep`); recipients = members not left, not muted, not the
+   author, with a pubkey, not blocked; the author's place moves to `seq`.
+4. `engine.enqueue_room`: **one** `messages` row (kind `room`, `room_id`,
+   `room_seq`, text `[lobby] Alice: text`, `expires_at` = now +
+   `ttl_days`) and **one `deliveries` row per member**. Priority 2 (after
+   replies, alongside playback).
+5. The engine sends as usual (round-robin, retries, park). Parked people
+   are skipped by `pick()` (`u.parked = 0`), so their copies wait without
+   airtime; `heard()` resumes them in order.
+6. On each ACK, `delivered()` moves that member's
+   `room_members.last_delivered_seq` to `MAX(current, seq)`.
+7. When none of the post's deliveries is queued or in flight,
+   `_room_progress` stamps `messages.reported_at` (once) and calls
+   `engine.on_room_done` → `listener.on_room_done` → `rooms.summary`: a
+   `receipt` DM to the author, `lobby #42: 4/5 delivered (Carol held)`,
+   per `[room:*] summary` (held = only if someone was held; all; no).
+8. Logged as event kind `room` (room, author, text if `logged`, info
+   `{seq, to}`); membership changes as kind `member`.
+
+**Catch-up.** `leave` sets `left_at` (the row and place stay) and cancels
+their unsent copies. `join` (or `member add`) of someone with a row brings
+them back and returns their old place; `listener.queue_catchup` queues the
+posts after it from `room_posts` (newest `catchup_max`, within
+`ttl_days`, not their own) via `enqueue_room`, which reuses the post's
+`messages` row if it still exists (unique `(room_id, room_seq)`). New
+members start at the current `seq`: no history flood; `last lobby N` for
+history.
+
+**Data** (state DB; v1 tables + v6):
+
+| Table | What |
+|---|---|
+| `rooms` | name (NOCASE), `pw_hash`/`pw_salt` (PBKDF2, shared code with `members.py`), `invite_only`, `read_only`, `max_members`, `next_seq`, `created_by`, `closed_at` (rdel; reopen with radd). `home_bot_id` NULL = hosted here (federation later) |
+| `room_members` | (room, user) → `role` owner/member/reader, `last_delivered_seq`, `muted_until`, `joined_at`, `left_at` |
+| `room_posts` (v6) | (room, seq) → author, text, ts: the last `keep` posts, logged or not; source for catch-up and `last`/`days ROOM` |
+| `users.current_room_id` (v6) | `use lobby` |
+| `messages.reported_at` (v6) | author summary sent |
+| `bans` | `scope = 'room'`, `room_id` (`members.ban(..., room=(id, name))`); `scope = 'all'` also sets `left_at` on every room |
+| `playback_requests` | `target_kind = 'room'` for room playback (rate limit, `stop`) |
+
+**Code.** `rooms.py` holds the rules and SQL (no radio). The `listener.py`
+section "Rooms" holds the commands (`cmd_post`, `cmd_rooms`, `cmd_who`,
+`cmd_use`, `cmd_mute`, `cmd_radd`, `cmd_rdel`, `cmd_rpw`, `cmd_rset`,
+`cmd_kick`, `_room_playback`, `queue_catchup`, `on_room_done`). Shared
+commands decide channel vs room by name: `join`, `leave`, `info`, `last`,
+`days`, `member add|del`, `ban`, `unban` try a channel first, then a room.
+Room names can't equal a channel's name (with or without `#`), so that's
+never ambiguous. `delivery.py` gained `enqueue_room`, `_room_progress`, the
+place update in `delivered()` and the `on_room_done` hook. `members.py`
+bans take a `room=`.
+
+**Permissions.** Members: `post, rooms, who, use, mute` (+ `join, leave,
+last, days, info`) are in `[bot] user_commands`. Owner only: `radd, rdel,
+rpw, rset, kick, member, ban, unban, bans`. Room-level `owner` role (from
+`radd`, or `member add ROOM NAME owner`) lets someone post in a read-only
+room; managing the room is still bot-owner only.
+
+**Watching it on the Pi.**
+
+```bash
+./show_queue.py                       # room copies waiting per person (kind room)
+./show_history.py -k room -d 1        # today's posts (text if the room is logged)
+./show_history.py -k member -d 1      # joins, leaves, kicks, bans, passwords set
+sqlite3 -readonly data/robocore.db "SELECT r.name, u.name, m.role, m.last_delivered_seq, m.left_at FROM room_members m JOIN rooms r ON r.id=m.room_id JOIN users u ON u.id=m.user_id"
+```
+
+**Limits / not built.** 32 members per room by default; airtime is the
+real limit (a post = one DM per member, ~1.5 s each). No federation
+(rooms on other bots), no room `describe` command (use `set_config.py
+room:NAME description ...`), no room-owner self-management, no §15
+room-server CLI (`ver`, `clock`, `get`/`set`, `neighbors`).
+
+**Tests:** `test_rooms.py` (49 cases) in the session scratchpad drove
+the listener and the real engine with a fake radio. It isn't in the repo;
+rebuild it from SESSION_NOTES if needed.

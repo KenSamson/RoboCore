@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| ~15:20 | Room commands `post, rooms, who, use, mute` added to `[bot] user_commands` (owner's request). User guide: new §5 Rooms (what a room is vs a channel, member walkthrough, owner walkthrough incl. kick/ban, limits, settings), §3 Step 6; later sections renumbered 6-8. HANDOFF §11: how rooms are built |
 | 15:08 | **Rooms** (`rooms.py`, state v6): `>room` posts fanned out per member through the engine, places moved on ACK, held for parked people, catch-up on rejoin, author summary when someone's held, `use`, `mute`, room playback, password/invite/read-only/reader, kick, room bans, close/reopen. 49 cases pass. `[room:*] ttl_days` 7 -> 15 (owner's request). **`backup_db.py`** added (owner's request); backups taken before and after the v6 migration. Deployed; room commands owner-only for now |
 | ~14:58 | `join`, `leave`, `verify` added to `[bot] user_commands` on the Pi at the owner's request; seed and docs updated |
 | 14:54 | **Channel membership** (`members.py`): `join #ch [pw]`, `leave`, `verify` (code DM'd, posted as `!verify 1234` in the channel), owner `members`, `member add/del`, `chanpw` (salted PBKDF2, 5 tries/hour), `ban NAME #ch\|all [7d] [why]`, `unban`, `bans`; bans refuse join and playback. The old radio `join/leave` became `addchan/delchan` (owner `join #new` still adds). Passwords masked before logging. 38 cases pass; deployed. Not yet in `user_commands` |
@@ -583,4 +584,5 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `70ec8f7` | Membership commands in the default user list |
 | `179ee45` | allow: send the whole command list |
 | `d869118` | Rooms; backup_db.py |
-| (this commit) | Docs: rooms, backups |
+| `d2ed439` | Docs: rooms, backups |
+| (this commit) | Room commands in the user list; rooms chapter in the guide; HANDOFF §11 |
