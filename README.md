@@ -37,8 +37,8 @@ python radio_info.py
   | `ping`   | `pong` (with SNR / hops when known)                       |
   | `temp`   | Pi CPU temperature                                        |
   | `status` | uptime, load, free memory, disk, CPU temp, throttling, radio battery, `msgs N new/M boot` (handled since the last 12-hour report / since boot) |
-  | `where`  | your location as RoboCore-One knows it: from your last advert, and from a live telemetry request (your node must allow telemetry/location for RoboCore-One), plus distance |
-  | `advert` | sends a flood advert now (next scheduled one is 12 h later) |
+  | `where`  | at once: your location from your last advert + distance; then a second message with live telemetry GPS (your node must allow telemetry/location for RoboCore-One) |
+  | `advert` | sends a flood advert now (next scheduled one is 12 h later); refused with a wait time if any advert went out in the last 5 min |
   | `reboot` | `Rebooting in 10s`, then reboots the Pi (needs the sudo rule below) |
   | `help`   | list of commands                                          |
 

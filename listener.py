@@ -7,9 +7,11 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     temp    -> Pi CPU temperature
     status  -> uptime, load, memory, disk, temp, throttling, radio battery,
                messages handled (since last report / since boot)
-    where   -> sender's location: from its last advert and a live telemetry
-               request (needs telemetry permission on the sender), + distance
-    advert  -> send a flood advert now (restarts the 12-hour timer)
+    where   -> sender's location from its last advert (immediately), then a
+               second message with live telemetry GPS (needs telemetry
+               permission on the sender), with distance from RoboCore-One
+    advert  -> send a flood advert now (restarts the 12-hour timer); refused
+               if any advert went out in the last 5 minutes
     reboot  -> reboot the Pi after 10 s (needs passwordless sudo, see README)
     help    -> list of commands
 
@@ -229,45 +231,82 @@ def gps_from_lpp(lpp) -> tuple[float, float] | None:
 
 
 async def cmd_where(mc: MeshCore, msg: dict) -> str:
-    """Where is the sender? Advert location + live telemetry GPS, and ours."""
+    """Where is the sender? Answers at once from the sender's last advert,
+    then a second message follows with the live telemetry result."""
     prefix = msg.get("pubkey_prefix", "")
     contact = await fresh_contact(mc, prefix)
     if contact is None:
         return "where: you're not in my contacts"
-    parts, theirs = [], None
 
     lat, lon = contact.get("adv_lat"), contact.get("adv_lon")
     if has_loc(lat, lon):
         heard = datetime.fromtimestamp(contact.get("last_advert", 0))
-        parts.append(f"advert {lat:.5f},{lon:.5f} @{heard:%m-%d %H:%M}")
-        theirs = (lat, lon)
+        reply = f"You (advert {heard:%m-%d %H:%M}): {lat:.5f},{lon:.5f}{distance_text(lat, lon)}"
     else:
-        parts.append("advert: no loc")
+        reply = "You: no location in your adverts"
 
+    if prefix in _telemetry_pending:
+        return reply + " | telemetry already requested"
+    _telemetry_pending.add(prefix)
+    asyncio.get_running_loop().create_task(telemetry_followup(mc, contact, prefix))
+    return reply + " | asking telemetry..."
+
+
+_telemetry_pending: set[str] = set()
+_self_info: dict = {}  # radio's own info (name, location); set on connect
+
+
+def distance_text(lat, lon) -> str:
+    me = _self_info or {}
+    if has_loc(me.get("adv_lat"), me.get("adv_lon")):
+        return f", {km_between(lat, lon, me['adv_lat'], me['adv_lon']):.2f}km from me"
+    return ""
+
+
+async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str) -> None:
+    name = contact.get("adv_name", prefix)
     try:
-        lpp = await mc.commands.req_telemetry_sync(contact, min_timeout=15)
-    except Exception as exc:
-        lpp = None
-        log(f"telemetry request failed: {exc}")
-    if lpp is None:
-        parts.append("telem: no reply")
-    else:
-        gps = gps_from_lpp(lpp)
-        if gps:
-            parts.append(f"telem {gps[0]:.5f},{gps[1]:.5f}")
-            theirs = gps
+        await asyncio.sleep(2)  # let the first reply go out first
+        try:
+            lpp = await mc.commands.req_telemetry_sync(contact, min_timeout=15)
+        except Exception as exc:
+            lpp = None
+            log(f"telemetry request failed: {exc}")
+        if lpp is None:
+            text = "Telemetry: no reply (allow telemetry/location for RoboCore-One?)"
         else:
-            parts.append("telem: no gps")
-        log(f"   telemetry from {contact.get('adv_name', prefix)}: {lpp}")
+            log(f"   telemetry from {name}: {lpp}")
+            gps = gps_from_lpp(lpp)
+            text = (f"Telemetry: {gps[0]:.5f},{gps[1]:.5f}{distance_text(*gps)}"
+                    if gps else "Telemetry: reply has no GPS")
+        await send_dm(mc, prefix, text, "reply")
+    finally:
+        _telemetry_pending.discard(prefix)
 
-    me = mc.self_info or {}
-    if theirs and has_loc(me.get("adv_lat"), me.get("adv_lon")):
-        parts.append(f"{km_between(*theirs, me['adv_lat'], me['adv_lon']):.2f}km from me")
-    return "You: " + " | ".join(parts)
+
+async def send_dm(mc: MeshCore, prefix: str, text: str, kind: str) -> bool:
+    """Send a DM to a contact (by key prefix) and log it both ways."""
+    text = text[:MAX_REPLY]
+    contact = mc.get_contact_by_key_prefix(prefix)
+    name = contact["adv_name"] if contact else prefix
+    r = await mc.commands.send_msg(contact or prefix, text)
+    failed = r.type == EventType.ERROR
+    log(f"-> {name}: {text!r}" + (f"  (send failed: {r.payload})" if failed else ""))
+    msglog("OUT", kind, name, prefix, text, f"FAILED {r.payload}" if failed else "sent")
+    return not failed
+
+
+ADVERT_MIN_GAP_S = 5 * 60  # `advert` command refuses if any advert went out sooner
 
 
 async def cmd_advert(mc: MeshCore, msg: dict) -> str:
     global _last_advert
+    if _last_advert is not None:
+        ago = time.monotonic() - _last_advert
+        if ago < ADVERT_MIN_GAP_S:
+            wait = int(ADVERT_MIN_GAP_S - ago)
+            return (f"Advert skipped: last one {int(ago)}s ago. "
+                    f"Try again in {wait // 60}m{wait % 60:02d}s")
     r = await mc.commands.send_advert(flood=True)
     if r.type == EventType.ERROR:
         msglog("OUT", "advert", "(flood)", "", "", f"FAILED {r.payload}")
@@ -454,6 +493,9 @@ async def run_once() -> None:
     mc.subscribe(EventType.CONTACT_MSG_RECV, on_msg)
     mc.subscribe(EventType.ADVERTISEMENT, on_advert)
     mc.subscribe(EventType.DISCONNECTED, on_disconnect)
+
+    global _self_info
+    _self_info = mc.self_info or {}
 
     adverts = None
     try:
