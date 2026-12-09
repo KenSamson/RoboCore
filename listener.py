@@ -63,6 +63,29 @@ def log(msg: str) -> None:
     print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}", flush=True)
 
 
+MSG_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "logs", "messages.log")
+
+
+def msglog(direction: str, kind: str, peer: str, key: str,
+           text: str, info: str = "") -> None:
+    """Append one line per message to logs/messages.log (tab-separated).
+
+    Columns: time, IN/OUT, kind, peer name, peer key prefix, text, info
+    kind: cmd | reply | report | reboot-notice | advert | ignored
+    """
+    clean = lambda s: str(s).replace("\t", " ").replace("\n", " ")
+    line = "\t".join(clean(x) for x in (
+        f"{datetime.now():%Y-%m-%d %H:%M:%S}", direction, kind,
+        peer, key, text, info))
+    try:
+        os.makedirs(os.path.dirname(MSG_LOG), exist_ok=True)
+        with open(MSG_LOG, "a") as f:
+            f.write(line + "\n")
+    except OSError as exc:
+        log(f"message log write failed: {exc}")
+
+
 # ---------- Pi readings ----------
 
 def cpu_temp_c() -> float:
@@ -202,7 +225,9 @@ async def advert_loop(mc: MeshCore) -> None:
             r = await mc.commands.send_advert(flood=True)
             if r.type == EventType.ERROR:
                 log(f"flood advert failed: {r.payload}")
+                msglog("OUT", "advert", "(flood)", "", "", f"FAILED {r.payload}")
             else:
+                msglog("OUT", "advert", "(flood)", "", "", "sent")
                 _last_advert = time.monotonic()
                 log(f"flood advert sent; next in {ADVERT_EVERY_S // 3600}h")
                 await send_report(mc)
@@ -243,7 +268,9 @@ async def send_reboot_notice(mc: MeshCore) -> None:
     r = await mc.commands.send_msg(contact or REPORT_TO, text)
     if r.type == EventType.ERROR:
         log(f"reboot notice to {name} failed: {r.payload}")
+        msglog("OUT", "reboot-notice", name, REPORT_TO, text, f"FAILED {r.payload}")
         return  # try again on the next connect
+    msglog("OUT", "reboot-notice", name, REPORT_TO, text, "sent")
     os.makedirs(os.path.dirname(BOOT_ID_FILE), exist_ok=True)
     with open(BOOT_ID_FILE, "w") as f:
         f.write(current)
@@ -259,7 +286,9 @@ async def send_report(mc: MeshCore) -> None:
     r = await mc.commands.send_msg(contact or REPORT_TO, text)
     if r.type == EventType.ERROR:
         log(f"report to {name} failed: {r.payload}")
+        msglog("OUT", "report", name, REPORT_TO, text, f"FAILED {r.payload}")
         return
+    msglog("OUT", "report", name, REPORT_TO, text, "sent")
     _msgs_since_report = 0
     log(f"-> {name}: {text!r}")
 
@@ -271,10 +300,14 @@ async def handle_message(mc: MeshCore, event) -> None:
     contact = mc.get_contact_by_key_prefix(prefix)
     name = contact["adv_name"] if contact else prefix
     log(f"<- {name}: {text!r}")
+    info = f"snr={msg.get('SNR')} path_len={msg.get('path_len')} " \
+           f"sent_at={msg.get('sender_timestamp')}"
 
     if ALLOWED_SENDERS and prefix not in ALLOWED_SENDERS:
         log(f"   ignored: {prefix} not in ALLOWED_SENDERS")
+        msglog("IN", "ignored", name, prefix, text, info)
         return
+    msglog("IN", "cmd", name, prefix, text, info)
 
     global _msgs_since_boot, _msgs_since_report
     _msgs_since_boot += 1
@@ -290,8 +323,11 @@ async def handle_message(mc: MeshCore, event) -> None:
     reply = reply[:MAX_REPLY]
 
     r = await mc.commands.send_msg(contact or prefix, reply)
+    failed = r.type == EventType.ERROR
     log(f"-> {name}: {reply!r}" +
-        (f"  (send failed: {r.payload})" if r.type == EventType.ERROR else ""))
+        (f"  (send failed: {r.payload})" if failed else ""))
+    msglog("OUT", "reply", name, prefix, reply,
+           f"FAILED {r.payload}" if failed else "sent")
 
 
 async def run_once() -> None:

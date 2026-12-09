@@ -80,6 +80,22 @@ cd ~/RoboCore && nohup .venv/bin/python listener.py >> logs/listener.log 2>&1 &
 
 Watch it live with `tail -f ~/RoboCore/logs/listener.log`.
 
+### Message log
+
+Every message in and out (commands, replies, reports, reboot notices,
+ignored senders, flood adverts) is appended to `~/RoboCore/logs/messages.log`,
+one tab-separated line each:
+
+```
+time  IN/OUT  kind  peer  key-prefix  text  info
+```
+
+`kind` is `cmd`, `reply`, `report`, `reboot-notice`, `advert` or `ignored`.
+For incoming messages `info` has SNR, path length and the sender's own
+timestamp; for outgoing it says `sent` or `FAILED …` ("sent" means the radio
+accepted it, not that it was acknowledged). View it with
+`column -t -s $'\t' ~/RoboCore/logs/messages.log | less -S`.
+
 ## Handy Pi commands
 
 - `vcgencmd get_throttled` — `0x0` means never throttled
