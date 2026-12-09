@@ -47,6 +47,14 @@ MAX_REPLY = 150  # MeshCore direct messages are limited to ~160 bytes
 ADVERT_EVERY_S = 12 * 3600  # flood advert interval; the first goes out at startup
 _last_advert: float | None = None  # monotonic time of last advert, survives reconnects
 
+# Who gets the status report sent with each flood advert.
+REPORT_TO = "0ef56ae89e98"  # RadioManAlpha
+
+# Messages handled (received from allowed senders and answered).
+# "since boot" is really since the listener started, which is at boot via cron.
+_msgs_since_boot = 0
+_msgs_since_report = 0
+
 
 def log(msg: str) -> None:
     print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}", flush=True)
@@ -112,6 +120,10 @@ async def cmd_temp(mc: MeshCore, msg: dict) -> str:
 
 
 async def cmd_status(mc: MeshCore, msg: dict) -> str:
+    return await status_text(mc)
+
+
+async def status_text(mc: MeshCore) -> str:
     parts = [
         f"up {uptime_text()}",
         f"load {load_1m()}",
@@ -163,7 +175,23 @@ async def advert_loop(mc: MeshCore) -> None:
             else:
                 _last_advert = time.monotonic()
                 log(f"flood advert sent; next in {ADVERT_EVERY_S // 3600}h")
+                await send_report(mc)
         await asyncio.sleep(60)
+
+
+async def send_report(mc: MeshCore) -> None:
+    """DM the status report (with message counts) to REPORT_TO."""
+    global _msgs_since_report
+    text = (f"Report: {await status_text(mc)} | msgs "
+            f"{_msgs_since_report} new, {_msgs_since_boot} since boot")[:MAX_REPLY]
+    contact = mc.get_contact_by_key_prefix(REPORT_TO)
+    name = contact["adv_name"] if contact else REPORT_TO
+    r = await mc.commands.send_msg(contact or REPORT_TO, text)
+    if r.type == EventType.ERROR:
+        log(f"report to {name} failed: {r.payload}")
+        return
+    _msgs_since_report = 0
+    log(f"-> {name}: {text!r}")
 
 
 async def handle_message(mc: MeshCore, event) -> None:
@@ -177,6 +205,10 @@ async def handle_message(mc: MeshCore, event) -> None:
     if ALLOWED_SENDERS and prefix not in ALLOWED_SENDERS:
         log(f"   ignored: {prefix} not in ALLOWED_SENDERS")
         return
+
+    global _msgs_since_boot, _msgs_since_report
+    _msgs_since_boot += 1
+    _msgs_since_report += 1
 
     word = text.split()[0].lower() if text else ""
     handler = COMMANDS.get(word)

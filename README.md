@@ -41,7 +41,9 @@ python radio_info.py
 
   On startup it also sets the radio's clock from the Pi, so it replaces the
   separate `sync_radio_time.py` boot job. It sends a flood advert at startup
-  and every 12 hours after that (`ADVERT_EVERY_S`).
+  and every 12 hours after that (`ADVERT_EVERY_S`). With each advert it DMs a
+  report to `REPORT_TO` (RadioManAlpha): the `status` line plus messages
+  handled since the last report and since boot (i.e. since the listener started).
 
 ### Running the listener at boot
 
