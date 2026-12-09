@@ -18,6 +18,7 @@ along the way. See [README.md](README.md) for day-to-day usage.
 | Remote reboot | `reboot` over the mesh tested ✅ (23:36:56 request → back up and reporting 23:38:08) |
 | Boot behaviour | Tested ✅ (3 reboots under cron, 1 under systemd at 23:53): listener starts, waits for NTP (~40 s), sets radio clock, sends reboot notice + flood advert + report |
 | Message log | `logs/messages.log` verified ✅ for IN (`cmd`) and OUT (`reply`, `reboot-notice`, `advert`, `report`) |
+| Log rotation | `/etc/logrotate.d/robocore` installed ✅; forced rotation at 23:58 produced dated copies, and new lines (ping at 23:59:38) landed cleanly in the emptied logs |
 
 ## What's in the repo
 
@@ -27,7 +28,8 @@ along the way. See [README.md](README.md) for day-to-day usage.
 | `radio_info.py` | One-shot: print radio settings, battery, contacts (stop the listener first) |
 | `sync_radio_time.py` | One-shot: wait for NTP, set radio clock (stop the listener first). Its `wait_for_ntp`/`ntp_synced` are reused by the listener |
 | `systemd/robocore-listener.service` | systemd unit: runs the listener as `radiomanalpha`, `Restart=always`, `RestartSec=10`, logs appended to `logs/listener.log` |
-| `systemd/install_service.sh` | One-time `sudo` installer: removes cron entry, stops stray listener, installs unit + sudo rule, enables and starts |
+| `systemd/install_service.sh` | `sudo` installer (safe to re-run): removes cron entry, stops a non-systemd listener, installs unit + sudo rule + logrotate config, enables and starts |
+| `logrotate/robocore` | logrotate rules: `listener.log` weekly ×8, `messages.log` monthly ×24, both early at 5 MB; `copytruncate`, gzip, dated names |
 | `.gitattributes` | Forces LF line endings for `.sh`, `.service`, `.py` (repo is edited on Windows) |
 | `requirements.txt` | `meshcore` (2.3.24 installed on the Pi) |
 | `README.md` | Setup, commands, boot entry, sudo rule, message log format |
@@ -70,7 +72,8 @@ along the way. See [README.md](README.md) for day-to-day usage.
 | Reboot permission | `/etc/sudoers.d/robocore-reboot`: `radiomanalpha ALL=(root) NOPASSWD: /usr/sbin/reboot` (only reboot, nothing else) |
 | Service permission | `/etc/sudoers.d/robocore-listener`: passwordless `systemctl start/stop/restart robocore-listener` only |
 | SSH | Enabled at boot; this Windows PC's ed25519 key is in `~/.ssh/authorized_keys` (passwordless from the PC) |
-| Logs | `~/RoboCore/logs/listener.log` (everything), `~/RoboCore/logs/messages.log` (messages only, TSV), `~/RoboCore/logs/last_boot_id` |
+| Logs | `~/RoboCore/logs/listener.log` (everything), `~/RoboCore/logs/messages.log` (messages only, TSV), `~/RoboCore/logs/last_boot_id`; rotated copies alongside as `*.log-YYYYMMDD[.gz]` |
+| Log rotation | `/etc/logrotate.d/robocore`, run daily by Debian's `logrotate.timer` |
 | User groups | `radiomanalpha` already in `dialout` (serial access) |
 
 Pi health at last check: never throttled (`0x0`), ~36–42 °C, ~230 MB RAM free
@@ -109,6 +112,10 @@ of 415 MB, 4% of 117 GB SD used.
   Pi we use SSH with a key from this PC instead.
 - **`gh` (GitHub CLI)** was installed during the session; it is on the
   PowerShell PATH but not Git Bash's.
+- **logrotate lives in `/usr/sbin`**, which isn't on the normal user's PATH
+  (`logrotate: command not found` doesn't mean it's missing).
+- **Rotate with `copytruncate`** because systemd holds `listener.log` open in
+  append mode; a rename-style rotation would keep writing to the old file.
 - **The repo is public** — don't commit secrets, Wi-Fi details, or exact
   home coordinates.
 
@@ -119,8 +126,6 @@ of 415 MB, 4% of 117 GB SD used.
 - **No SNR on incoming DMs:** the radio reports `snr=None` for direct
   messages, so `ping` only says `pong`. Signal info would need another source
   (e.g. the radio's RX log / stats).
-- **Log growth:** logs grow forever; add logrotate (or size-based rotation)
-  at some point.
 - **Acks:** "sent" in the message log means the radio accepted it, not that
   RadioManAlpha acknowledged it.
 - **Counters across restarts:** could persist the counters to disk.
@@ -162,3 +167,5 @@ vcgencmd get_throttled; vcgencmd measure_temp                       # health
 | `3ae2d0e` | `logs/messages.log` for every message in/out |
 | `205cddc` | This file |
 | `b9b59d7` | systemd service + installer (replaces cron) |
+| `f3b1d28` | logrotate config |
+| `fbf99c5` | Installer leaves a running service alone; README log rotation |
