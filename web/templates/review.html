@@ -20,6 +20,23 @@
     <button class="btn">Show</button>
   </form>
 </section>
+{% if unverified %}
+<section class="card">
+  <h2>🌐 Web, not verified</h2>
+  <p class="muted">Sent from the web without signing in, under a typed name. Once you know who it is, link
+     the name to them: their reports move to that person.</p>
+  {% for wid, wname, n in unverified %}
+  <form method="post" action="{{ url_for('link_web', web_uid=wid) }}" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <b>"{{ wname }}"</b> <span class="muted small">{{ n }} report(s)</span> is
+    <select name="to" required><option value="">pick a person…</option>
+      {% for tid, tname in targets %}<option value="{{ tid }}">{{ tname }}</option>{% endfor %}</select>
+    <button class="btn small">Link</button>
+    <a class="small" href="{{ url_for('review', person=wid, days=3650) }}">see them</a>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
 {% for r in rows %}
 <section class="card report {{ r.overall|lower }}">
   <div class="report-head">

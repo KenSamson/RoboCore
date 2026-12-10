@@ -134,7 +134,8 @@ def find_users(db, arg: str) -> list[tuple[int, str, str]]:
     arg = arg.strip()
     if not arg or db.state is None:
         return []
-    q = "SELECT id, name, COALESCE(addr, '') FROM users WHERE "
+    # names typed on the web STATREP form (remote_id web:N) aren't people to pick
+    q = "SELECT id, name, COALESCE(addr, '') FROM users WHERE COALESCE(remote_id, '') NOT LIKE 'web:%' AND "
     low = arg.lower()
     if low.startswith("lxmf:"):
         low = low[5:]

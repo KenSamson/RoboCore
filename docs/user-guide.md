@@ -993,7 +993,7 @@ tick sharing). Fields marked *web only* (phone, email, street address,
 medical needs, emergency contact) can only be set here, so they never go
 over the air. Leave a field empty to remove it.
 
-**📝 STATREP** (top of every page once signed in): pick 🟢 Green, 🟡
+**📝 STATREP** (top of every page): pick 🟢 Green, 🟡
 Yellow or 🔴 Red and type a few words; that's a whole report. **More
 detail** opens the optional questions (power, water, roads, ...: answer
 any, skip the rest). *Start from it* fills the form with your last
@@ -1001,6 +1001,12 @@ report; *Same as last time* sends it again with a new time. **My
 STATREPs** lists every report you've sent (from the radio, Sideband or
 the web), newest first. When an owner has opened a STATREP call, a
 yellow note at the top asks for yours until you've sent it.
+
+**Without signing in** the form also asks for your name or callsign. If
+the bot already knows that name, it asks you to sign in (or send it from
+your radio or Sideband: `st g a few words`), so nobody can report under
+someone else's name. Any other name is saved and marked *web, not
+verified* until an owner links it to a person (on Review).
 
 **🟢 Board** (anyone, no sign-in): everyone's current colour and few
 words, red first, with counts. The details stay with the owners and

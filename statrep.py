@@ -259,7 +259,7 @@ def matrix(db, area: str = "", tag: str = "", bad_only: bool = False, since_call
         prof = _profile(db, d["user_id"])
         loc = db.state.execute("SELECT loc FROM statreps WHERE id = ?", (d["id"],)).fetchone()[0]
         d = dict(d, loc=loc or prof.get("loc") or "", county=prof.get("county") or "",
-                 tags=sorted(tags_of(db, d["user_id"])))
+                 tags=sorted(tags_of(db, d["user_id"])), web=is_web(db, d["user_id"]))
         if area and area.lower() not in f"{d['loc']} {d['county']}".lower():
             continue
         if tag and tag.lower() not in d["tags"]:
@@ -335,6 +335,90 @@ def csv_rows(db, rows: list[dict]) -> list[list]:
         out.append([d["label"], d["overall"], d["text"], time.strftime("%Y-%m-%d %H:%M", time.localtime(d["at"])),
                     d["loc"], d["county"]] + [vals.get(q["field"], "") for q in qs if not q["required"]])
     return out
+
+
+# ---------- STATREPs from the web without signing in (spec 22.9b) ----------
+
+WEB_PREFIX = "web:"   # users.remote_id of a person who only typed a name on the web form
+
+
+def is_web(db, uid: int) -> bool:
+    r = db.state.execute("SELECT remote_id FROM users WHERE id = ?", (uid,)).fetchone()
+    return bool(r and r[0] and r[0].startswith(WEB_PREFIX))
+
+
+def known_person(db, name: str) -> tuple[int, str] | None:
+    """Someone the bot already knows by this name, alias, callsign or web
+    username (they should sign in, or use the mesh)."""
+    n = " ".join(name.split())
+    if not n:
+        return None
+    row = db.state.execute(
+        "SELECT u.id, u.name FROM users u WHERE u.kind IN ('meshcore', 'lxmf') AND (u.name = ?1 COLLATE NOCASE"
+        " OR u.alias = ?1 COLLATE NOCASE"
+        " OR EXISTS (SELECT 1 FROM user_info i WHERE i.user_id = u.id AND i.field = 'call' AND i.value = ?1 COLLATE NOCASE)"
+        " OR EXISTS (SELECT 1 FROM web_accounts a WHERE a.user_id = u.id AND a.username = ?1 COLLATE NOCASE))"
+        " ORDER BY u.last_heard DESC LIMIT 1", (n,)).fetchone()
+    return (row[0], row[1]) if row else None
+
+
+def web_person(db, name: str) -> int:
+    """The web-only person row for this typed name (made the first time)."""
+    n = " ".join(name.split())
+    row = db.state.execute("SELECT id FROM users WHERE kind = 'remote' AND remote_id LIKE 'web:%'"
+                           " AND name = ? COLLATE NOCASE", (n,)).fetchone()
+    if row:
+        return row[0]
+    nxt = db.state.execute("SELECT COUNT(*) FROM users WHERE remote_id LIKE 'web:%'").fetchone()[0] + 1
+    while db.state.execute("SELECT 1 FROM users WHERE remote_id = ?", (f"{WEB_PREFIX}{nxt}",)).fetchone():
+        nxt += 1
+    return db.state.execute("INSERT INTO users (kind, remote_id, name, role, last_heard) VALUES"
+                            " ('remote', ?, ?, 'guest', unixepoch())", (f"{WEB_PREFIX}{nxt}", n)).lastrowid
+
+
+def save_anonymous(db, name: str, form: dict) -> tuple[int | None, dict, tuple | None]:
+    """A STATREP from someone not signed in: (report id, errors, known person).
+    A name the bot already knows isn't saved: they're asked to sign in."""
+    n = " ".join((name or "").split())
+    errors = {}
+    if not 2 <= len(n) <= 40:
+        errors["who"] = "Your name or callsign, please (2-40 characters)."
+    vals, errs = from_form(db, form)
+    errors.update(errs)
+    if errors:
+        return None, errors, None
+    known = known_person(db, n)
+    if known:
+        return None, {}, known
+    uid = web_person(db, n)
+    rid = save(db, uid, vals, "web")
+    return rid, {}, None
+
+
+def unverified(db) -> list[tuple[int, str, int]]:
+    """Web-only people with reports: (id, name, how many)."""
+    return db.state.execute(
+        "SELECT u.id, u.name, (SELECT count(*) FROM statreps s WHERE s.user_id = u.id) FROM users u"
+        " WHERE u.kind = 'remote' AND u.remote_id LIKE 'web:%' ORDER BY u.name COLLATE NOCASE").fetchall()
+
+
+def link(db, web_uid: int, to_uid: int, by: str) -> str:
+    """An owner says who a web-only person really is: their reports move to
+    that person and the web-only row goes."""
+    if not is_web(db, web_uid):
+        return "That isn't a web-only name."
+    to = db.state.execute("SELECT name, kind FROM users WHERE id = ?", (to_uid,)).fetchone()
+    if not to or to[1] not in ("meshcore", "lxmf"):
+        return "Pick someone the bot knows."
+    name = db.state.execute("SELECT name FROM users WHERE id = ?", (web_uid,)).fetchone()[0]
+    n = db.state.execute("UPDATE statreps SET user_id = ?, entered_by = COALESCE(entered_by, ?) WHERE user_id = ?",
+                         (to_uid, f"web, as {name}", web_uid)).rowcount
+    db.state.execute("DELETE FROM users WHERE id = ?", (web_uid,))
+    ev = getattr(db, "event", None)
+    if ev:
+        ev("statrep", "sys", peer_name=to[0], text=f"linked {n} web report(s) typed as '{name}' to {to[0]}",
+           transport="web", info={"by": by})
+    return f"{n} report(s) from '{name}' are now {to[0]}'s."
 
 
 def _update(db, rid: int, field: str, value) -> None:
@@ -520,8 +604,11 @@ def tag_list(db) -> list[str]:
 
 def _label(db, uid: int) -> str:
     row = db.state.execute("SELECT u.name, u.role, (SELECT value FROM user_info WHERE user_id = u.id"
-                           " AND field = 'call') FROM users u WHERE u.id = ?", (uid,)).fetchone()
-    name, role, call = row
+                           " AND field = 'call'), COALESCE(u.remote_id, '') FROM users u WHERE u.id = ?",
+                           (uid,)).fetchone()
+    name, role, call, rid = row
+    if rid.startswith(WEB_PREFIX):
+        return name + " (web, not verified)"
     return name + (f" {call}" if call and call.lower() not in name.lower() else "") + \
         (" (guest)" if role == "guest" else "")
 
@@ -560,6 +647,7 @@ def expected(db) -> list[int]:
     return [u for (u,) in db.state.execute(
         "SELECT id FROM users u WHERE (role IN ('user', 'admin', 'owner')"
         " OR EXISTS (SELECT 1 FROM statreps s WHERE s.user_id = u.id))"
+        " AND COALESCE(remote_id, '') NOT LIKE 'web:%'"
         " AND NOT EXISTS (SELECT 1 FROM statrep_expect e WHERE e.user_id = u.id AND e.expected = 0)"
         " ORDER BY name COLLATE NOCASE")]
 

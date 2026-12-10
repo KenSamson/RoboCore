@@ -2,6 +2,17 @@
 {% block title %}{{ 'STATREP for ' ~ for_whom.name if for_whom else 'Send a STATREP' }}{% endblock %}
 {% block body %}
 {% include "_call.html" %}
+{% if known %}
+<section class="card known">
+  <h2>👋 Please sign in</h2>
+  <p>The bot already knows <b>{{ values.get('who') }}</b>, so a report under that name has to come from you:
+     sign in, or send it from your radio or Sideband.</p>
+  <p><a class="btn" href="{{ url_for('login') }}">🔑 Sign in</a>
+     <span class="muted">No web account? DM the bot <code>st g a few words</code> (or <code>statrep</code> for more),
+     or ask an owner for a <code>webinvite</code>.</span></p>
+  <p class="muted small">Not you? Put your own name or callsign below and send again. Nothing was saved.</p>
+</section>
+{% endif %}
 <form method="post" class="statrep">
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   {% set req = qs | selectattr('required') | list %}
@@ -11,6 +22,16 @@
     <h1>✍️ STATREP for {{ for_whom.name }}</h1>
     <p class="muted">A report taken for them (e.g. by voice on a net). It's marked as entered by you.
       {% if last %}Their last one: <span class="ball {{ last.overall|lower }}"></span> "{{ last.status_text }}", {{ ago(last.created_at) }}.{% endif %}</p>
+    {% elif anonymous %}
+    <h1>📝 Send a STATREP</h1>
+    <p class="muted">How are things at your place? Your name and the first two are all that's needed.
+      Have a web account? <a href="{{ url_for('login') }}">Sign in</a> and it's simply yours.</p>
+    <label class="q{% if errors.who %} has-error{% endif %}">Your name or callsign
+      <input type="text" name="who" value="{{ values.get('who', '') }}" maxlength="40" required autocomplete="name"
+             placeholder="e.g. Pat Smith or KA0XYZ">
+      <small>Without signing in it's marked <i>web, not verified</i> until an owner checks who sent it.</small>
+      {% if errors.who %}<div class="err">{{ errors.who }}</div>{% endif %}
+    </label>
     {% else %}
     <h1>📝 Send a STATREP</h1>
     <p class="muted">How are things at your place? The first two are all that's needed.
@@ -69,6 +90,7 @@
   <div class="sticky-save">
     <button class="btn">📤 Send it</button>
     {% if for_whom %}<a class="btn ghost" href="{{ url_for('reports_in') }}">Cancel</a>
+    {% elif anonymous %}<a class="btn ghost" href="{{ url_for('board') }}">Status board</a>
     {% else %}<a class="btn ghost" href="{{ url_for('statrep_history') }}">My history</a>{% endif %}
   </div>
 </form>

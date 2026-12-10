@@ -289,7 +289,7 @@ async def main():
     v, e = SR.from_form(db, {"power": "Y"}); ok("overall" in e and "status_text" in e, "STATREP form: the two required ones", e)
     v, e = SR.from_form(db, {"overall": "y", "status_text": "x", "can_help": "maybe", "power": "Q"})
     ok(set(e) == {"can_help", "power"} and v["overall"] == "Y", "STATREP form: bad choices reported, case doesn't matter", e)
-    ok(app.test_client().get("/statrep").status_code == 302, "the STATREP pages need signing in (for now)")
+    ok(app.test_client().get("/statrep/history").status_code == 302, "my STATREP history needs signing in")
     P.save_form(db, uid(ANN), {"loc": ("Lawrence KS", None), "latlon": ("39.0, -95.2", None)}, "t")
     page = cl2.get("/statrep").get_data(as_text=True)
     ok('name="overall" value="G"' in page and "More detail" in page and "⚡" in page and "Same as last time" in page,
@@ -507,6 +507,57 @@ async def main():
     ok("current_days" in page and "RadioManAlpha (web)" in page and "fields" in page, "audit: settings and fields changes, by whom")
     ok(all(r_["kind"] == "role" for r_ in WS.audit(db, "role")) and WS.audit(db, "role"), "audit: filter by kind")
     ok(not re.search(r"code:? \d{6}", page), "no codes in the audit page")
+
+    # --- STATREP without signing in (spec 22.9b) ---
+    import web.app as WAPP
+    WAPP._anon_sent.clear()
+    cla = app.test_client()
+    page = cla.get("/statrep").get_data(as_text=True)
+    ok('name="who"' in page and "not verified" in page and 'name="overall"' in page, "the STATREP form without signing in asks for a name")
+    ok("Send a STATREP" in cla.get("/").get_data(as_text=True), "...and home offers it")
+    n0 = db.state.execute("SELECT count(*) FROM statreps").fetchone()[0]
+    for who in ("Ann", "ann", "KA0XYZ", "bob", "RadioManAlpha"):
+        r = cla.post("/statrep", data={"csrf": csrf_of(page), "who": who, "overall": "R", "status_text": "help"})
+        body = r.get_data(as_text=True)
+        ok(r.status_code == 409 and "Please sign in" in body and 'value="R" checked' in body
+           and (who.lower() == "ann" or ">Ann<" not in body),
+           f"a name the bot knows ({who}: name, callsign or web username) is asked to sign in")
+    ok(db.state.execute("SELECT count(*) FROM statreps").fetchone()[0] == n0, "...and nothing was saved")
+    r = cla.post("/statrep", data={"csrf": csrf_of(page), "who": "", "overall": "G", "status_text": "ok"})
+    ok(r.status_code == 400 and "Your name" in r.get_data(as_text=True), "no name: not saved")
+    r = cla.post("/statrep", data={"csrf": csrf_of(page), "who": "Pat  Neighbor", "overall": "Y", "status_text": "tree down",
+                                   "roads": "R"})
+    row = db.state.execute("SELECT s.via, s.overall, s.roads, u.kind, u.remote_id, u.role, u.name FROM statreps s"
+                           " JOIN users u ON u.id = s.user_id ORDER BY s.id DESC LIMIT 1").fetchone()
+    ok(r.status_code == 200 and "not verified" in r.get_data(as_text=True)
+       and row[:4] == ("web", "Y", "R", "remote") and row[4].startswith("web:") and row[5:] == ("guest", "Pat Neighbor"),
+       "a new name: saved, web, not verified, on a web-only person", row)
+    pat = db.state.execute("SELECT id FROM users WHERE name = 'Pat Neighbor'").fetchone()[0]
+    cla.post("/statrep", data={"csrf": csrf_of(page), "who": "pat neighbor", "overall": "G", "status_text": "cleared"})
+    ok(db.state.execute("SELECT count(*) FROM statreps WHERE user_id = ?", (pat,)).fetchone()[0] == 2,
+       "the same name again: the same web-only person")
+    ok("Pat Neighbor (web, not verified)" in app.test_client().get("/board").get_data(as_text=True),
+       "the board shows it, marked not verified")
+    ok(pat not in SR.expected(db), "web-only names aren't counted on Reports in")
+    import profiles as P3
+    ok(all(h[0] != pat for h in P3.find_users(db, "Pat")), "...nor found by mesh commands (whois, allow, webinvite)")
+    for i in range(6):
+        r = cla.post("/statrep", data={"csrf": csrf_of(page), "who": f"Spam {i}", "overall": "G", "status_text": "x"})
+    ok(r.status_code == 429 and "Too many" in r.get_data(as_text=True), "at most 6 an hour from one device")
+    WAPP._anon_sent.clear()
+    page = clo.get("/statreps/review?days=1").get_data(as_text=True)
+    ok("Web, not verified" in page and '"Pat Neighbor"' in page, "review lists web names to link")
+    page_m = clo.get("/statreps").get_data(as_text=True)
+    ok(f"/statreps/review?person={pat}" in page_m, "matrix: a web name links to its reports, not a person page")
+    ok(SR.link(db, uid(BOB), uid(ANN), "t").startswith("That isn't"), "only web names can be linked")
+    r = clo.post(f"/statreps/link/{pat}", data={"csrf": csrf_of(page), "to": uid(GUS)})
+    n_gus = db.state.execute("SELECT count(*) FROM statreps WHERE user_id = ? AND via = 'web'", (uid(GUS),)).fetchone()[0]
+    ok(r.status_code == 302 and n_gus >= 2 and not db.state.execute("SELECT 1 FROM users WHERE id = ?", (pat,)).fetchone(),
+       "link: the reports move to the person, the web name goes")
+    ok(db.logdb.execute("SELECT count(*) FROM events WHERE kind = 'statrep' AND text LIKE 'linked%'").fetchone()[0] == 1,
+       "...logged")
+    ok(cl2.post(f"/statreps/link/{pat}", data={"csrf": csrf_of(cl2.get('/me').get_data(as_text=True)), "to": 1}).status_code == 403,
+       "linking is for owners and the statrep tag")
 
     texts = [t for (t,) in db.logdb.execute("SELECT text FROM events WHERE kind = 'web'")]
     ok(texts and not any(PW in (t or "") or NEW in (t or "") for t in texts), "web events never hold a password", texts[-4:])

@@ -274,7 +274,9 @@ def create_app() -> Flask:
 
     @app.route("/statrep", methods=["GET", "POST"])
     def statrep_form():
-        s = need_sign_in()
+        if not g.sess:
+            return statrep_anonymous()
+        s = g.sess
         uid = s["user_id"]
         qs = statrep.web_questions(g.db)
         errors: dict = {}
@@ -290,6 +292,41 @@ def create_app() -> Flask:
         last = statrep.history(g.db, uid, 1)
         return render_template("statrep.html", s=s, qs=qs, values=values, errors=errors,
                                last=last[0] if last else None, call=call_info(uid)), (400 if errors else 200)
+
+    def statrep_anonymous():
+        """Not signed in (spec 22.9b): a name or callsign plus the form. A name
+        the bot knows is asked to sign in; others are saved 'not verified'."""
+        qs = statrep.web_questions(g.db)
+        errors: dict = {}
+        values: dict = {}
+        if request.method == "POST":
+            values = dict(request.form.items())
+            if too_many_anonymous(request.remote_addr or ""):
+                flash("Too many reports from this device in the last hour. Try again later, or sign in.", "bad")
+                return render_template("statrep.html", s=None, qs=qs, values=values, errors={},
+                                       anonymous=True, last=None, call=None), 429
+            rid, errors, known = statrep.save_anonymous(g.db, request.form.get("who", ""), request.form)
+            if known:
+                weblog(f"anonymous STATREP refused: '{request.form.get('who', '')[:40]}' is a known name")
+                return render_template("statrep.html", s=None, qs=qs, values=values, errors={}, anonymous=True,
+                                       known=known, last=None, call=None), 409
+            if rid:
+                _anon_sent.setdefault(request.remote_addr or "", []).append(time.time())
+                weblog(f"anonymous STATREP #{rid} from {request.remote_addr}")
+                return render_template("message.html", title="Thanks",
+                                       text=f"STATREP #{rid} saved, marked \"web, not verified\" until an owner "
+                                            "checks who it's from. It shows on the status board now."), 200
+            flash("Not saved yet: " + "; ".join(
+                f"{'Your name' if f == 'who' else _label(qs, f)}: {e}" for f, e in errors.items()), "bad")
+        return render_template("statrep.html", s=None, qs=qs, values=values, errors=errors, anonymous=True,
+                               last=None, call=call_info(None)), (400 if errors else 200)
+
+    @app.post("/statreps/link/<int:web_uid>")
+    def link_web(web_uid: int):
+        s = need_detail()
+        to = request.form.get("to", type=int)
+        flash(statrep.link(g.db, web_uid, to or 0, f"{s['name']} (web)"), "good")
+        return redirect(url_for("review"))
 
     @app.post("/statrep/same")
     def statrep_same():
@@ -400,7 +437,12 @@ def create_app() -> Flask:
         qs = statrep.web_questions(g.db)
         people = g.db.state.execute("SELECT DISTINCT u.id, u.name FROM statreps r JOIN users u ON u.id = r.user_id"
                                     " ORDER BY u.name COLLATE NOCASE").fetchall()
-        return render_template("review.html", s=s, rows=rows, qs=qs, f=a, people=people)
+        for r in rows:
+            r["web"] = statrep.is_web(g.db, r["user_id"])
+        targets = g.db.state.execute("SELECT id, name FROM users WHERE kind IN ('meshcore', 'lxmf')"
+                                     " ORDER BY name COLLATE NOCASE").fetchall()
+        return render_template("review.html", s=s, rows=rows, qs=qs, f=a, people=people,
+                               unverified=statrep.unverified(g.db), targets=targets)
 
     # ---------- W6: people and fields (owners) ----------
 
@@ -673,11 +715,26 @@ def _label(qs: list[dict], field: str) -> str:
     return next((q["label"] for q in qs if q["field"] == field), field)
 
 
-def call_info(uid: int) -> dict | None:
+_anon_sent: dict[str, list[float]] = {}   # STATREPs without signing in, by IP (one worker)
+ANON_PER_HOUR = 6
+
+
+def too_many_anonymous(ip: str) -> bool:
+    now = time.time()
+    for k in list(_anon_sent):
+        _anon_sent[k] = [t for t in _anon_sent[k] if now - t < 3600]
+        if not _anon_sent[k]:
+            del _anon_sent[k]
+    return len(_anon_sent.get(ip, [])) >= ANON_PER_HOUR
+
+
+def call_info(uid: int | None) -> dict | None:
     """An open STATREP call: when it opened and whether this person has reported since."""
     at = statrep.call_open(g.db)
     if not at:
         return None
+    if uid is None:
+        return {"at": at, "done": False}
     done = g.db.state.execute("SELECT 1 FROM statreps WHERE user_id = ? AND created_at >= ?", (uid, at)).fetchone()
     return {"at": at, "done": bool(done)}
 

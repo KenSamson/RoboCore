@@ -25,6 +25,7 @@
         <button class="link">Sign out</button>
       </form>
     {% else %}
+      <a href="{{ url_for('statrep_form') }}">📝 STATREP</a>
       <a href="{{ url_for('login') }}">Sign in</a>
     {% endif %}
   </nav>

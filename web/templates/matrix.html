@@ -37,7 +37,7 @@
   <tbody>
   {% for d in rows %}
   <tr class="{{ d.overall|lower }}">
-    <td><a href="{{ url_for('person', uid=d.user_id) if s.role == 'owner' else url_for('review', person=d.user_id) }}"><b>{{ d.label }}</b></a>
+    <td><a href="{{ url_for('person', uid=d.user_id) if s.role == 'owner' and not d.web else url_for('review', person=d.user_id, days=3650) }}"><b>{{ d.label }}</b></a>
       <div class="muted small">{{ ago(d.at) }}{% if d.where %} · 📍 {{ d.where }}{% elif d.county %} · {{ d.county }}{% endif %}</div></td>
     <td><span class="ball {{ d.overall|lower }}"></span> {{ d.text }}</td>
     {% for q in cats %}

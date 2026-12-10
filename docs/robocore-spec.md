@@ -1265,6 +1265,16 @@ real person later (the report moves to them; the web row is dropped).
 Optional: the form can ask for a one-time code DMed to their mesh name,
 which links it at once.
 
+**Built 2026-12-10** (owner: "if they type in a user that exists, we
+should tell them to log in"): a name the bot already knows (a mesh name,
+alias, callsign or web username) isn't saved; the page asks them to sign
+in or use the mesh, without saying whose name it is. Any other name gets
+a web-only person (`users` kind `remote`, `remote_id 'web:<n>'`, role
+guest; the same name again reuses it), shown as *(web, not verified)*,
+left out of Reports in and of mesh name lookups. At most 6 from one
+device an hour. Owners and the `statrep` tag link a web name to a person
+on Review (the reports move, the web row goes, logged). No mesh code step.
+
 ### 22.10 Owner's answers (2026-12-10) and what's still open
 
 | Question | Answer |
@@ -1302,9 +1312,9 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 | W2 | `st` (the required two in one DM, 22.5a), **the STATREP conversation** with `stop` after the required two (22.6), `statreps` / `statrep NAME` / `statreps missing`, tags (`tag`, `untag`, `tags`), the 24 h reminder, and **`show_statreps.py` on the Pi** | no |
 | W3 | web skeleton: `robocore-web` service (HTTP), LAN-only check, accounts by owner invite (`webinvite`), `web` / `web reset` / mesh login codes, trusted browsers, sessions — **built 2026-12-10** (state DB v12; `webauth.py`, `web/`; pages Home, Sign in, Code, Setup, Reset, Me) | yes |
 | W4 | My profile, Account — **built 2026-12-10**: Me shows the profile by section (each field's visibility), rooms, channels, current STATREP and the account; Profile edits every field (web-only ones too), who sees each, and sharing. Private values aren't written to the log | yes |
-| W5 | STATREP form (required two on top, optional below) and my history — **built 2026-12-10**: big G/Y/R buttons and the few words on top, the optional questions folded below, start from the last one, same as last time; My STATREPs shows every report (how it came, answers, where from, exact spot on the web only); an open STATREP call shows on Me, the form and history. Signing in is needed for now (no anonymous STATREP) | yes |
+| W5 | STATREP form (required two on top, optional below) and my history — **built 2026-12-10**: big G/Y/R buttons and the few words on top, the optional questions folded below, start from the last one, same as last time; My STATREPs shows every report (how it came, answers, where from, exact spot on the web only); an open STATREP call shows on Me, the form and history. Without signing in: see 22.9b (built later the same day) | yes |
 | W5a | public pages: Home, **Send a STATREP** (anyone, 22.9b), status board (short form) | yes |
-| W6 | owners/`statrep` tag: **STATREP matrix**, **STATREP review**, **Reports in**, enter for someone; Person, People (tags, invite), Fields — **built 2026-12-10**: plus the short-form Board for anyone and counts on Home. Not built: linking unverified web reports (none exist until anonymous web STATREPs, 22.9b); Fields rewords/reorders/retires but doesn't add fields or choices (a STATREP question is a column) | yes |
+| W6 | owners/`statrep` tag: **STATREP matrix**, **STATREP review**, **Reports in**, enter for someone; Person, People (tags, invite), Fields — **built 2026-12-10**: plus the short-form Board for anyone and counts on Home. Linking unverified web reports: built with 22.9b; Fields rewords/reorders/retires but doesn't add fields or choices (a STATREP question is a column) | yes |
 | W6a | data capture for stats (22.9a): `info.cmd`, delivery-settled events, `stats_daily` counters — **built 2026-12-10** (log DB v3) | no |
 | W7 | owners: **Seen**, **Traffic and usage**, Channels and rooms, System, Settings, Audit; `check_live.sh` and `check_setup.sh` learn about `robocore-web` — **built 2026-12-10** (with an Owner hub page; System shows `check_live.sh` as tiles; Settings can't change the owners) | yes |
 

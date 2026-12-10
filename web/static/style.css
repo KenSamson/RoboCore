@@ -243,3 +243,4 @@ table.audit td { vertical-align: top; }
 figure.chart .tick.end { text-anchor: end; }
 td.hbar { width: 60%; }
 td.hbar svg { width: 100%; height: .8rem; display: block; }
+.card.known { border-left: 6px solid var(--accent); }
