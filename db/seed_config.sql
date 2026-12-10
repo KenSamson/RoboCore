@@ -90,6 +90,15 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('relay', 'per_hour',    '100', 'most relays one person may send per hour; 0 = no limit (owners: never limited)', 'seed'),
 ('relay', 'held_notice', 'yes', 'tell the sender when the recipient is away (once per person per hour)', 'seed'),
 
+-- [contacts]  keeping room on the radio's contact list (contacts.py)
+('contacts', 'free',     '10',  'slots kept empty so new people can be added; the least-needed contacts are dropped first', 'seed'),
+('contacts', 'tidy_min', '10',  'how often (minutes) to check; 0 = never automatically', 'seed'),
+('contacts', 'max_drop', '20',  'most contacts dropped in one go', 'seed'),
+('contacts', 'readd',    'yes', 'put someone back on the radio when the bot needs to message them', 'seed'),
+('contacts', 'add_new',  'yes', 'when the radio is full, make room for a new person who adverts', 'seed'),
+('contacts', 'keep',     '',    'names or key prefixes never dropped (contacts keep NAME)', 'seed'),
+('contacts', 'max',      '100', 'radio capacity if the radio does not say', 'seed'),
+
 -- [room:*]  defaults for every bot-hosted room
 ('room:*', 'description', '(no description yet)', 'one line, shown by info', 'seed'),
 ('room:*', 'logged',      'yes',  'yes/no, as for channels', 'seed'),

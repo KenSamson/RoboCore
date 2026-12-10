@@ -29,6 +29,8 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     >room text, rooms, who ROOM, use ROOM|-, mute ROOM 2h|off, join/leave ROOM
             -> bot-hosted rooms (rooms.py); owner: radd, rdel, rpw, rset, kick
     queue   -> what's waiting to be sent, per person (owner)
+    contacts -> the radio's contact list: count, who's kept, who goes next;
+               contacts tidy|drop NAME|add NAME|keep NAME|keep -NAME (owner)
     unpark NAME -> resume a parked person's messages now (owner)
     allow/deny/block NAME, users -> who may use the bot (owner):
                allowed users get [bot] user_commands, guests only
@@ -83,6 +85,7 @@ from datetime import datetime
 
 from meshcore import EventType, MeshCore
 
+import contacts
 import members
 import relay
 import rooms
@@ -619,6 +622,7 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "describe": "describe #ch text", "allow": "allow/deny/block name",
     "perms": "perms name cmd,cmd", "user": "user name",
     "setinfo": "setinfo name field value", "unpark": "unpark name",
+    "contacts": "contacts [tidy|drop|add|keep name]",
 }
 
 
@@ -1102,7 +1106,8 @@ async def _relay_to(mc: MeshCore, msg: dict, to: tuple, text: str) -> str | list
     uid = sender_uid(mc, msg)
     if uid is None:
         return "Relays need the database and your full contact (send an advert)."
-    has_contact = mc.get_contact_by_key_prefix((to[2] or "")[:12]) is not None
+    has_contact = (mc.get_contact_by_key_prefix((to[2] or "")[:12]) is not None
+                   or contacts.known(db, to[2] or ""))  # re-added when it's sent
     err, out = relay.check(db, uid, msg.get("_role", "user"), to, text, MAX_REPLY, has_contact)
     if err:
         return err
@@ -1529,6 +1534,70 @@ async def cmd_unpark(mc: MeshCore, msg: dict) -> str:
     return f"{name} resumed: {n} message(s) to send"
 
 
+def owner_keys() -> set[str]:
+    return {k for k in ALLOWED_SENDERS if k != "*"}
+
+
+async def cmd_contacts(mc: MeshCore, msg: dict) -> str | list[str]:
+    """contacts               -> count, kept, who'd be dropped next
+       contacts tidy          -> make room now (keeps [contacts] free empty)
+       contacts drop NAME     -> off the radio (still in the DB; put back when needed)
+       contacts add NAME      -> back on the radio from the DB
+       contacts keep NAME     -> never drop them; keep -NAME to undo; keep = list"""
+    parts = (msg.get("text") or "").split(maxsplit=2)
+    sub = parts[1].lower() if len(parts) > 1 else ""
+    if db.state is None:
+        return "Contacts need the database."
+    cs = mc.contacts or {}
+    limit = await contacts.max_contacts(mc, db)
+    if sub == "":
+        return contacts.summary(db, cs, limit, owner_keys())
+    if sub == "tidy":
+        gone = await contacts.tidy(mc, db, owner_keys(), log=log)
+        now = f"Now {len(mc.contacts or {})}/{limit}."
+        return pack(gone, f"Dropped {len(gone)}: ", ". " + now) if gone else f"Nothing to drop. {now}"
+    if sub == "keep":
+        pins = contacts.kept_names(db)
+        if len(parts) < 3:
+            return pack(pins, "Kept by you: ") if pins else "Nobody pinned. contacts keep NAME"
+        arg = parts[2].strip()
+        if arg.startswith("-"):
+            low = arg[1:].lower()
+            left = [p for p in pins if p.lower() != low]
+            if len(left) == len(pins):
+                return f"'{arg[1:][:20]}' isn't pinned."
+            db.set("contacts", "keep", ", ".join(left), msg.get("_sender_name", "owner"))
+            return f"{arg[1:]} unpinned (can be dropped again)."
+        if arg.lower() in (p.lower() for p in pins):
+            return f"{arg} is already pinned."
+        db.set("contacts", "keep", ", ".join(pins + [arg]), msg.get("_sender_name", "owner"))
+        return f"{arg} pinned: never dropped from the radio."
+    if sub not in ("drop", "add") or len(parts) < 3:
+        return "Usage: contacts [tidy | drop NAME | add NAME | keep NAME | keep -NAME]"
+    hits = contacts.find(db, cs, parts[2])
+    if sub == "drop":
+        hits = [h for h in hits if h[2]]
+    if not hits:
+        return f"No contact '{parts[2][:20]}'" + (" on the radio." if sub == "drop" else " known.")
+    if len(hits) > 1:
+        return fit("More than one: " + ", ".join(f"{n} {k[:8]}" for k, n, _ in hits), MAX_REPLY)
+    key, name, on = hits[0]
+    if sub == "drop":
+        kept, _ = contacts.plan(db, {key: cs[key]}, owner_keys())
+        ok = await contacts.drop(mc, db, key, name, f"by {msg.get('_sender_name', 'owner')}")
+        if not ok:
+            return f"Couldn't drop {name} (see listener.log)."
+        note = f" Note: {kept[key]}, so it comes back when I message them." if key in kept else ""
+        return fit(f"{name} dropped from the radio.{note}", MAX_REPLY)
+    if on:
+        return f"{name} is already on the radio."
+    rec = contacts._record(db, key)
+    if rec is None or not await contacts.add(mc, db, rec, owner_keys(),
+                                             f"by {msg.get('_sender_name', 'owner')}", log):
+        return f"Couldn't add {name} (see listener.log)."
+    return f"{name} is back on the radio ({len(mc.contacts or {})}/{limit})."
+
+
 COMMANDS = {
     "ping": cmd_ping,
     "temp": cmd_temp,
@@ -1579,6 +1648,7 @@ COMMANDS = {
     "user": cmd_user,
     "setinfo": cmd_setinfo,
     "queue": cmd_queue,
+    "contacts": cmd_contacts,
     "last": cmd_last,
     "days": cmd_days,
     "stop": cmd_stop,
@@ -1600,6 +1670,22 @@ async def set_radio_clock(mc: MeshCore) -> None:
         log("radio clock set from Pi")
 
 
+_contacts_at = 0.0
+
+
+async def contacts_tick(mc: MeshCore) -> None:
+    """Every [contacts] tidy_min minutes: keep free slots on the radio."""
+    global _contacts_at
+    every = db.get_int("contacts", "tidy_min", 10) * 60
+    if every <= 0 or db.state is None or time.monotonic() - _contacts_at < every:
+        return
+    _contacts_at = time.monotonic()
+    try:
+        await contacts.tidy(mc, db, owner_keys(), log=log)
+    except Exception as exc:
+        log(f"contacts tidy error: {exc}")
+
+
 async def advert_loop(mc: MeshCore) -> None:
     """Send a flood advert at startup and then every ADVERT_EVERY_S.
     Also re-reads the settings every minute."""
@@ -1609,6 +1695,7 @@ async def advert_loop(mc: MeshCore) -> None:
         load_settings()
         if settings_text() != before:
             log(f"settings changed: {settings_text()}")
+        await contacts_tick(mc)
         due = _last_advert is None or time.monotonic() - _last_advert >= ADVERT_EVERY_S
         if due:
             r = await mc.commands.send_advert(flood=True)
@@ -1804,6 +1891,25 @@ async def run_once() -> None:
         except Exception as exc:
             log(f"advert handler error: {exc}")
 
+    async def on_new_contact(event):
+        """An advert the radio heard but didn't store: it's full (or set to
+        add contacts manually). When full, make room and add the person."""
+        try:
+            c = dict(event.payload or {})
+            key, name = c.get("public_key", ""), c.get("adv_name") or "?"
+            if len(key) != 64:
+                return
+            db.contact_heard(c, on_radio=0)
+            limit = await contacts.max_contacts(mc, db)
+            full = len(mc.contacts or {}) >= limit
+            want = str(db.get("contacts", "add_new", "yes")).strip().lower() in YES
+            log(f"advert heard from {name} (not stored by the radio{', full' if full else ''})")
+            if full and want and (c.get("type") or 1) == contacts.CHAT:
+                await contacts.add(mc, db, c, owner_keys(), "new, radio was full", log)
+            engine.heard(key)
+        except Exception as exc:
+            log(f"new contact handler error: {exc}")
+
     async def on_channel_msg(event):
         """Log channel (group) messages. They never run commands."""
         try:
@@ -1848,6 +1954,24 @@ async def run_once() -> None:
     mc.subscribe(EventType.CONTACT_MSG_RECV, on_msg)
     mc.subscribe(EventType.CHANNEL_MSG_RECV, on_channel_msg)
     mc.subscribe(EventType.ADVERTISEMENT, on_advert)
+    mc.subscribe(EventType.NEW_CONTACT, on_new_contact)
+
+    async def on_contacts_full(event):
+        log("radio says its contact list is full")
+        try:
+            await contacts.tidy(mc, db, owner_keys(), need=1, log=log)
+        except Exception as exc:
+            log(f"contacts tidy error: {exc}")
+
+    async def on_contact_deleted(event):
+        k = (event.payload or {}).get("pubkey", "")
+        if len(k) == 64:
+            contacts.removed(mc, db, k)
+            log(f"radio overwrote contact {k[:12]}")
+
+    for name, fn in (("CONTACTS_FULL", on_contacts_full), ("CONTACT_DELETED", on_contact_deleted)):
+        if hasattr(EventType, name):  # meshcore_py 2.3+
+            mc.subscribe(getattr(EventType, name), fn)
     mc.subscribe(EventType.DISCONNECTED, on_disconnect)
 
     global _self_info
@@ -1857,6 +1981,9 @@ async def run_once() -> None:
     adverts = sender = None
     try:
         await mc.ensure_contacts()
+        contacts.sync(db, mc.contacts or {})
+        engine.ensure_contact = lambda k: contacts.ensure(mc, db, k, owner_keys(), log)
+        log(f"contacts on radio: {len(mc.contacts or {})}/{await contacts.max_contacts(mc, db)}")
         await set_radio_clock(mc)
         await load_channels(mc)
         await mc.start_auto_message_fetching()

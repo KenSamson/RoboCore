@@ -323,8 +323,9 @@ class RoboDB:
             self._fail("users", exc)
             return []
 
-    def contact_heard(self, c: dict) -> None:
-        """An advert from a contact (contact dict from the radio)."""
+    def contact_heard(self, c: dict, on_radio: int = 1) -> None:
+        """An advert from a contact (contact dict from the radio). on_radio=0
+        for one the radio heard but couldn't store (contacts full)."""
         key = c.get("public_key", "")
         if self.state is None or self.radio_id is None or len(key) != 64:
             return
@@ -335,13 +336,13 @@ class RoboDB:
             self.state.execute(
                 "INSERT INTO contacts_seen (radio_id, pubkey, name, type, last_advert,"
                 " lat, lon, path_len, on_radio, user_id, updated_at)"
-                " VALUES (?,?,?,?,?,?,?,?,1,(SELECT id FROM users WHERE pubkey = ?),?)"
+                " VALUES (?,?,?,?,?,?,?,?,?,(SELECT id FROM users WHERE pubkey = ?),?)"
                 " ON CONFLICT(radio_id, pubkey) DO UPDATE SET name = excluded.name,"
                 "  type = excluded.type, last_advert = excluded.last_advert,"
                 "  lat = excluded.lat, lon = excluded.lon, path_len = excluded.path_len,"
-                "  on_radio = 1, user_id = excluded.user_id, updated_at = excluded.updated_at",
+                "  on_radio = excluded.on_radio, user_id = excluded.user_id, updated_at = excluded.updated_at",
                 (self.radio_id, key, c.get("adv_name"), c.get("type"),
-                 c.get("last_advert"), lat, lon, c.get("out_path_len"), key,
+                 c.get("last_advert"), lat, lon, c.get("out_path_len"), on_radio, key,
                  int(time.time())))
         except Exception as exc:
             self._fail("contact", exc)

@@ -93,6 +93,7 @@ class DeliveryEngine:
         self.wake: asyncio.Event | None = None
         self.on_room_done = None       # callback(message_id) when a room post has settled
         self.on_relay = None           # callback(delivery row, 'held'|'acked') for relays
+        self.ensure_contact = None     # async (pubkey) -> bool: put them on the radio if missing
         self.load_settings()
 
     # ---------- settings ----------
@@ -365,6 +366,12 @@ class DeliveryEngine:
         n = d["attempts"]
         prefix = d["pubkey"][:12]
         contact = mc.get_contact_by_key_prefix(prefix)
+        if contact is None and self.ensure_contact is not None:
+            try:  # dropped from the radio to make room: put them back
+                if await self.ensure_contact(d["pubkey"]):
+                    contact = mc.get_contact_by_key_prefix(prefix)
+            except Exception as exc:
+                self.log(f"-> {d['name']}: couldn't put back on the radio: {exc}")
         name = contact["adv_name"] if contact else d["name"]
         now = time.time()
         late = (self.late_after_s > 0 and d["kind"] not in NO_LATE_PREFIX

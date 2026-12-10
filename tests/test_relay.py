@@ -53,7 +53,7 @@ async def main():
     for f, v in [("tick_ms", "50"), ("retry_after_s", "1"), ("flood_after_s", "1"), ("park_after_s", "1")]:
         L.db.set("delivery", f, v, "t")
     L.db.set("bot", "user_commands", "ping, info, help, me, relay, re, receipts", "t")
-    L.db.set("relay", "per_hour", "6", "t")
+    L.db.set("relay", "per_hour", "7", "t")
     L.load_settings(); L.engine.load_settings(); L.db.sync_radio("RoboCore-One", "/dev/x", {})
     await L.load_channels(mc)
     CONTACTS[KEYS["Bob"]]["adv_name"] = "Bob Smith"; NAME[KEYS["Bob"]] = "Bob"
@@ -72,7 +72,8 @@ async def main():
     r, _ = await dm("Carol", "@Bob"); ok("Nothing to send" in r, "empty text", r)
     r, _ = await dm("Carol", "@Dave " + "x" * 140); ok("Too long" in r and "Not sent" in r, "too long refused", r)
     del CONTACTS[KEYS["Frank"]]; L.db.user_heard(KEYS["Frank"], "Frank")
-    r, _ = await dm("Carol", "@Frank hi"); ok("not in my contacts" in r, "no radio contact: refused", r)
+    r, _ = await dm("Carol", "@Frank hi"); ok(r == "", "off the radio but known: accepted (put back when sent)", r)
+    await settle(); ok(got("Frank")[-1:] == ["[Carol] hi"], "and Frank gets it", R.sent[-2:])
     r, m = await dm("Carol", "@Eve hello guest"); ok(got("Eve", m) == ["[Carol] hello guest"], "guests can receive", R.sent[m:])
     r, _ = await dm("Eve", "@Carol hi back"); ok(r == "", "guests can't send (ignored)", r)
     # away -> held note -> delivered note
@@ -92,8 +93,8 @@ async def main():
     r, _ = await dm("Bob", "receipts on"); ok("Receipts on" in r, "receipts on", r)
     r, m = await dm("Bob", "@Carol with receipt"); await settle(); await asyncio.sleep(0.3)
     ok(any(t.startswith("Delivered to Carol") and "with receipt" in t for t in got("Bob", m)), "receipt for an ordinary delivery", got("Bob", m))
-    # rate limit (6/hour for the test); Carol has sent 6
-    r, _ = await dm("Carol", "@Bob one more"); ok("relays this hour (limit 6)" in r, "per-hour limit", r)
+    # rate limit (7/hour for the test); Carol has sent 7
+    r, _ = await dm("Carol", "@Bob one more"); ok("relays this hour (limit 7)" in r, "per-hour limit", r)
     r, m = await dm("Owner", "@Bob owner unlimited"); ok(got("Bob", m) == ["[Owner] owner unlimited"], "owner not limited", R.sent[m:])
     # blocked + ban all
     L.db.set_role(KEYS["Dave"], "Dave", "blocked", "t")
