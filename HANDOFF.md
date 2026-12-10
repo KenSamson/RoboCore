@@ -341,7 +341,7 @@ open questions.
    the listener; LXMF people are users (`kind = 'lxmf'`, `users.addr`),
    go through the same command handler and the delivery engine; dedup by
    LXMF message hash. Long relays and room posts are split into numbered
-   parts (§12, §13; spec question 8 answered). Still to test on air: a
+   parts (§11, §12; spec question 8 answered). Still to test on air: a
    long Sideband relay and room post (owner-tests.md §2, §3), and
    one side offline for a long time (parking over LXMF is covered by tests).
 2. **Phase 4, federation (bot ↔ bot over LXMF).** Needs a **second
@@ -423,6 +423,12 @@ sudo systemctl restart robocore-listener      # after git pull (sends an advert!
 ```
 
 ## 11. Rooms: how they work
+
+**Long posts** (21:40, `338485e`): a post too long for one MeshCore DM
+becomes up to `[room:*] max_parts` (4) posts of its own, text ending
+`(i/n)` (`relay.split_text`), consecutive seq numbers, so catch-up and
+playback need nothing new; `rooms.summary` answers only for the last part.
+Split in every room, even all-LXMF ones (harmless). Not yet tested on air.
 
 How to *use* rooms (member and owner walkthroughs, every command, example
 replies): [user guide §6](docs/user-guide.md#6-rooms). This section is
