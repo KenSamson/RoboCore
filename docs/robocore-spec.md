@@ -709,7 +709,7 @@ text) so a copy of it alone is enough for searches and recaps.
 | 4 | Federation: peers, roster, cross-bot DMs, federated rooms | **built 2026-12-09** (M1–M4, [federation-build.md](federation-build.md)); peering and heartbeats verified on air; relay and room tests pending |
 | 5 | Private channel links | two bots on different meshes |
 | 6 | Second radio | second companion radio on the hub |
-| 7 | Web screens, bigger profiles, STATREP (mesh conversation + web form, history kept) — **design in §22, waiting for the owner's field lists** | W1–W7 in §22.11 |
+| 7 | Web screens, bigger profiles, STATREP (one report: 2 required fields + optional details; mesh conversation + web form, history kept) — **design in §22, fields approved 2026-12-10, not built** | W1–W7 in §22.11 |
 
 A **fake transport** (in-memory radio and LXMF) is built in phase 0b so
 every phase can be tested without airtime, the way the retry ladder was
@@ -749,8 +749,9 @@ Home network only. Username + password, plus a one-time code sent by
 mesh DM (two-factor, mesh style). Stay on the Pi Zero 2 W; a Pi 5 is the
 fallback if it gets too heavy.
 
-**Status: design only. Nothing is coded until the owner has gone over
-the field lists in 22.4 and 22.5** (getting them right first saves
+**Status: design only, field lists approved by the owner 2026-12-10;
+ready to build (W1 first, 22.11).** It was held until the owner had gone over
+the field lists in 22.4 and 22.5 (getting them right first saves
 rework and re-testing). Mark fields to drop, add your own, and answer
 22.10.
 
@@ -831,60 +832,68 @@ bot, `whois`), **S** shared (peer bots too, if they `share on`).
 | 11 | `county` | County | text 30 | L | yes | |
 | 12 | `grid` | Grid square | grid (4–6 chars) | L | yes | e.g. EM28 |
 | 13 | `address` | Street address | text 80 | P | no | for welfare checks; optional |
+| 14 | `w3w` | what3words address (e.g. `///filled.count.soap`) | text 60 | P | yes | optional; exact spot, so private by default |
+| 15 | `latlon` | Latitude, longitude (e.g. `39.0, -95.2`) | text 40 | P | yes | optional; kept as text as given; exact spot, so private by default |
 | **Radio and power** |
-| 14 | `gear` | Radio / node / antenna | text 60 | L | yes | exists |
-| 15 | `bands` | Bands and modes I can use | multi: HF, 6m, 2m, 70cm, GMRS, FRS, MeshCore, Meshtastic, Reticulum, Winlink, APRS | L | yes | |
-| 16 | `backup_power` | Backup power | multi: none, battery, solar, generator, vehicle | L | yes | |
-| 17 | `power_hours` | Hours I can run without grid power | number | L | yes | |
+| 16 | `gear` | Radio / node / antenna | text 60 | L | yes | exists |
+| 17 | `bands` | Bands and modes I can use | multi: HF, 6m, 2m, 70cm, GMRS, FRS, MeshCore, Meshtastic, Reticulum, Winlink, APRS | L | yes | |
+| 18 | `backup_power` | Backup power | multi: none, battery, solar, generator, vehicle | L | yes | |
+| 19 | `power_hours` | Hours I can run without grid power | number | L | yes | |
 | **Skills and groups** |
-| 18 | `groups` | Groups | multi: ARES, RACES, CERT, Skywarn, club, other | L | yes | |
-| 19 | `skills` | Skills | multi: first aid, CPR, EMT/medic, nurse/doctor, net control, digital modes, mechanic, electrician, chainsaw, languages, other | L | yes | |
-| 20 | `languages` | Languages | text 40 | L | yes | |
+| 20 | `groups` | Groups | multi: ARES, RACES, CERT, Skywarn, club, other | L | yes | |
+| 21 | `skills` | Skills | multi: first aid, CPR, EMT/medic, nurse/doctor, net control, digital modes, mechanic, electrician, chainsaw, languages, other | L | yes | |
+| 22 | `languages` | Languages | text 40 | L | yes | |
 | **Household (for STATREP context)** |
-| 21 | `household` | People in household | number | P | yes | |
-| 22 | `pets` | Pets | text 40 | P | yes | |
-| 23 | `medical_needs` | Medical or mobility needs (power-dependent equipment etc.) | text 80 | P | no | sensitive: web only |
-| 24 | `emerg_contact` | Emergency contact (name, phone) | text 80 | P | no | sensitive: web only |
+| 23 | `household` | People in household | number | P | yes | |
+| 24 | `pets` | Pets | text 40 | P | yes | |
+| 25 | `medical_needs` | Medical or mobility needs (power-dependent equipment etc.) | text 80 | P | no | sensitive: web only |
+| 26 | `emerg_contact` | Emergency contact (name, phone) | text 80 | P | no | sensitive: web only |
 | **Other** |
-| 25 | `note` | Anything else | text 60 | L | yes | exists |
+| 27 | `note` | Anything else | text 60 | L | yes | exists |
 
 Fields marked *Mesh `set` = no* are set on the web only, so personal
-details don't travel over the air. **Owner: add, drop or change rows here
-first.**
+details don't travel over the air. Every profile field is optional.
+**Approved by the owner 2026-12-10** ("looks good for now"), with
+what3words and lat/long added (14, 15).
 
-### 22.5a Two levels: a short status and a detailed STATREP (owner, 2026-12-10)
+### 22.5a One STATREP: two required fields, the rest optional (owner, 2026-12-10)
 
-The owner wants to see at a glance who is red, yellow or green, with
-their short text, so there are **two distinct kinds of report**, kept in
-the same history:
+There is **one kind of report**, kept in one table. Only two fields are
+required; everything else in 22.5 is optional and can be left out:
 
-| | **Short status** | **Detailed STATREP** |
+| | Fields | Required |
 |---|---|---|
-| What | one colour + one short line: "how am I right now" | the full list of questions in 22.5 |
-| Fields | `overall` (G/Y/R) and `status_text` (≤ 60 bytes, e.g. "power out, on generator, all fine") | `overall` and `status_text` first (the same two), then the category questions |
-| Mesh | **one DM**: `st g power out, on generator` (see the name question below) | the step-by-step conversation (22.6) |
-| Airtime | 1 DM in, 1 confirmation out | ~2 DMs per question |
-| When | often: during an event, every few hours | now and then: at the start of an event, when things change, or when asked |
+| **Required** | `overall` (G/Y/R) and `status_text` (a few words, ≤ 60 bytes, e.g. "power out, on generator, all fine") | yes |
+| **Optional details** | `people`, `power`, `water`, `food`, `shelter`, `phone`, `internet`, `roads`, `fuel`, `medical`, `needs`, `can_help`, `note` | no; any, all or none |
 
-Because the detailed STATREP starts with the same two fields, **every
-report of either kind has a colour and a short line**, so the summary
-always has something to show. A person's **current status** is their
-newest report of either kind; their **current details** are from their
-newest detailed STATREP (shown with its age, since it may be older than
-the short status).
+So every report has a colour and a short line, and the summary always has
+something to show. A quick report is just the required part; a fuller one
+is the same report with more of the optional fields filled in. (This
+replaces the earlier "short status vs detailed STATREP" split.)
 
-**The short command is `st`** (owner, 2026-12-10; `status` is already the
-bot's own status): `st g all fine`, `st y power out`, `st r need help,
-tree on house`; `st` alone shows your current one. `ok` is a one-word
-shortcut for `st g` (proposal; easy to drop).
+Ways to send one:
+
+- **`st g power out, on generator`**: the two required fields in one DM,
+  saved at once. `st` alone shows your current one. (`status` is already
+  the bot's own status command, so the name is `st`.) `ok` as a shortcut
+  for `st g` is still a proposal.
+- **`statrep`**: the step-by-step conversation (22.6). The two required
+  questions come first; after them the bot says you can **`stop`** to
+  save, or carry on through the optional ones (each can be skipped).
+- **The web form** (22.9): one page, the two required fields at the top,
+  the optional ones below.
+
+A person's **current status** is their newest report. The views show
+each optional category from the newest report that answered it, with its
+age, so a later quick `st` doesn't hide yesterday's "power R".
 
 **Summary and status views** (the owner's "who is red, yellow, green"):
 
 - **On the Pi** (a shell tool like `show_history.py`, read-only):
   `./show_statreps.py` prints everyone's current status grouped **RED,
   YELLOW, GREEN, no report**, each line: name, call, colour, age of the
-  report, short text, and the categories that were Y/R in their latest
-  detailed STATREP:
+  report, short text, and the optional categories currently Y/R (from
+  each category's newest answer):
 
   ```
   RED (1)
@@ -898,27 +907,27 @@ shortcut for `st g` (proposal; easy to drop).
   NO REPORT (3)  Eve, Frank, Gina (allowed users who haven't reported)
   ```
 
-  Options: `./show_statreps.py NAME` (that person's current status, their
-  latest details in full and their history), `--since 6h` (only reports
+  Options: `./show_statreps.py NAME` (that person's current status, every
+  category's newest answer and their history), `--since 6h` (only reports
   in the last 6 hours count as current), `--area Lawrence` (by profile
   `loc`/`county`), `--csv` (everything, for a spreadsheet).
 - **Over the mesh** (anyone, short form only; 22.5b): `statreps` → the counts and the reds and yellows, packed
   into as few DMs as possible, e.g. `R1 Y2 G5 none3 | R Bob: tree on
   house, need help | Y Ann: power out, on generator | Y Carol: no water`;
   `statreps all` adds the greens; `statrep NAME` → that person's status,
-  plus their latest details for owners and the `statrep` tag.
+  plus the optional details for owners and the `statrep` tag.
 - **On the web:** the status board (22.9) shows the same thing, with
   colours.
 
 ### 22.5b Who may send and see STATREPs; reminders (owner, 2026-12-10)
 
-- **Anyone may send** a short status or a detailed STATREP, guests
+- **Anyone may send** a STATREP, guests
   included (useful in an emergency). Guests' reports are marked as
   guests in the views.
 - **Anyone may see the short form**: each person's colour, the report's
-  age and their short line (`st`'s text). Over the mesh: `statreps` for
+  age and their short line (the two required fields). Over the mesh: `statreps` for
   everyone. On the web: the board without details.
-- **The details** (all the category answers, history, the private
+- **The details** (the optional answers, history, the private
   profile fields beside them) are for bot owners and people with a new
   **tag**, `statrep` ("can see full STATREPs", e.g. net control).
   - Tags are a new, general way to put people in groups: a `user_tags`
@@ -959,77 +968,92 @@ the usual **Green / Yellow / Red** scale (G = normal, Y = degraded, R =
 out / urgent; `-` = skip / don't know), so each mesh answer is one letter
 and the reports are easy to scan and count.
 
-Like profiles, the questions are rows in a table (`statrep_fields`), so
-adding or rewording one is data, not code: `field`, `label`, `ask` (the
+The answers are columns of `statreps` (22.7); the wording and order of
+the questions are rows in `statrep_fields`, so rewording or reordering is
+data. Adding a question later is one new column (`ALTER TABLE statreps
+ADD COLUMN`, a one-line migration) plus its `statrep_fields` row.
+`statrep_fields` columns: `field`, `label`, `ask` (the
 mesh question, ≤ 110 bytes so the step counter and choices fit in one
 DM), `type` (gyr / choice / number / text / yesno), `choices` with their
 meanings, `required`, `sort`, `mesh` (asked over the mesh), `web`,
 `active`.
 
-**Proposed questions**, in the order the mesh walks through them:
+**The questions**, in the order the mesh walks through them. **Req** =
+required (only the first two, 22.5a); everything else is optional.
 
-| # | Field | Mesh question (short) | Answers | G / Y / R meaning |
-|---|---|---|---|---|
-| 1 | `overall` | Overall, how are you? | G Y R | G all OK · Y managing, some problems · R need help |
-| 1a | `status_text` | In a few words? (≤ 60 bytes, or `-`) | text 60 | the short line shown in summaries; same field as the short status (22.5a) |
-| 2 | `people` | Everyone in the household OK? | G Y R | G all OK · Y minor injuries/illness · R someone hurt or missing |
-| 3 | `power` | Grid power? | G Y R | G on · Y out, on backup · R out, no backup |
-| 4 | `water` | Water? | G Y R | G normal · Y boil order / stored water · R none |
-| 5 | `food` | Food and supplies? | G Y R | G 7+ days · Y 2–7 days · R under 2 days |
-| 6 | `shelter` | Your home? | G Y R | G no damage · Y damaged, livable · R not livable |
-| 7 | `phone` | Phone / cell service? | G Y R | G working · Y patchy · R down |
-| 8 | `internet` | Internet? | G Y R | G working · Y patchy · R down |
-| 9 | `roads` | Roads near you? | G Y R | G passable · Y slow / some blocked · R impassable |
-| 10 | `fuel` | Fuel (vehicle, generator)? | G Y R | G enough · Y low · R none |
-| 11 | `medical` | Medical needs met? | G Y R | G yes · Y concern soon (meds, power for equipment) · R urgent |
-| 12 | `needs` | Anything you need? (short text, or `none`) | text 100 | |
-| 13 | `can_help` | Can you help others? | choice: no, local (neighbors), area (can travel), radio relay | |
-| 14 | `note` | Anything else? (short text, or `none`) | text 100 | |
+| # | Field | Req | Mesh question (short) | Answers | G / Y / R meaning |
+|---|---|---|---|---|---|
+| 1 | `overall` | **yes** | Overall, how are you? | G Y R | G all OK · Y managing, some problems · R need help |
+| 2 | `status_text` | **yes** | In a few words? (≤ 60 bytes) | text 60 | the short line shown in summaries |
+| 3 | `people` | no | Everyone in the household OK? | G Y R | G all OK · Y minor injuries/illness · R someone hurt or missing |
+| 4 | `power` | no | Grid power? | G Y R | G on · Y out, on backup · R out, no backup |
+| 5 | `water` | no | Water? | G Y R | G normal · Y boil order / stored water · R none |
+| 6 | `food` | no | Food and supplies? | G Y R | G 7+ days · Y 2–7 days · R under 2 days |
+| 7 | `shelter` | no | Your home? | G Y R | G no damage · Y damaged, livable · R not livable |
+| 8 | `phone` | no | Phone / cell service? | G Y R | G working · Y patchy · R down |
+| 9 | `internet` | no | Internet? | G Y R | G working · Y patchy · R down |
+| 10 | `roads` | no | Roads near you? | G Y R | G passable · Y slow / some blocked · R impassable |
+| 11 | `fuel` | no | Fuel (vehicle, generator)? | G Y R | G enough · Y low · R none |
+| 12 | `medical` | no | Medical needs met? | G Y R | G yes · Y concern soon (meds, power for equipment) · R urgent |
+| 13 | `needs` | no | Anything you need? (short text, or `none`) | text 100 | |
+| 14 | `can_help` | no | Can you help others? | choice: no, local (neighbors), area (can travel), radio relay | |
+| 15 | `note` | no | Anything else? (short text, or `none`) | text 100 | |
 
 Also stored with each report (not asked): who, when, how (mesh / LXMF /
 web / entered by an owner for someone), the location (their profile
-`loc`/`grid` at that time, or a one-off override on the web), and
-whether it was completed or left part-way.
+`loc`/`grid`/`latlon` at that time, or a one-off override on the web).
+There is no "partial" state: once the two required fields are in, the
+report is complete, however many optional ones were answered.
 
-**Owner: add, drop or reword questions here first.** Each mesh question
-is two DMs of airtime (question + answer), so ~10–14 questions is about
-the limit for one sitting.
+Each mesh question is two DMs of airtime (question + answer); the
+`stop` after the required two keeps a quick report to ~4 DMs.
+**Field list approved by the owner 2026-12-10** ("looks good for now").
 
 ### 22.6 STATREP over the mesh: a step-by-step conversation
 
 ```
 you:  statrep
-bot:  STATREP 1/14. Overall, how are you? G=all OK Y=problems R=need help
-      (- skip, back, stop)
+bot:  STATREP 1/2 (required). Overall, how are you? G=all OK Y=problems
+      R=need help
+you:  y
+bot:  2/2 (required). In a few words?
+you:  power out, on generator
+bot:  Saved STATREP #57: Y "power out, on generator". More detail? Next:
+      3/15 Household OK? G=all OK Y=minor R=hurt/missing. stop to finish
 you:  g
-bot:  2/14. Everyone in the household OK? G=all OK Y=minor R=hurt/missing
-you:  g
-bot:  3/14. Grid power? G=on Y=out, on backup R=out, no backup
+bot:  4/15. Grid power? G=on Y=out, on backup R=out, no backup
+you:  y
 ...
-you:  none
-bot:  Saved STATREP #57 (all G, power Y). Thanks. statrep me to see it.
+you:  stop
+bot:  Done: STATREP #57 with 4 of 15 answered. statrep me to see it.
 ```
 
-- **One question per DM**; the answer is one letter (or short text for the
-  text questions). `-` skips, `back` goes back one, `stop` ends and keeps
-  what's answered so far as a **partial** report.
-- **Shortcuts:** `statrep same` (repeat your last report with a new time,
-  after a one-line confirm), `statrep all g` (all categories green, then
-  only the text questions), `statrep 1g 3y 4g` (answer by number in one
-  go, for people who know the list).
-- **Timeouts:** an unanswered question waits 30 minutes, then the report
-  is saved as partial. The conversation lives in a `statrep_sessions`
-  table, so a listener restart doesn't lose it.
+- **The two required questions come first.** As soon as both are
+  answered the report is **saved** (it already counts in the summary);
+  the bot then offers the optional questions, and **`stop`** (or `done`)
+  at any point finishes. Nothing answered is lost.
+- `stop` during the two required questions cancels without saving
+  (nothing to save yet).
+- **One question per DM**; the answer is one letter (or short text for
+  the text questions). `-` skips one, `back` goes back one.
+- **Shortcuts:** `st y power out, on generator` (the required two in one
+  DM, no questions), `statrep same` (repeat your last report with a new
+  time, after a one-line confirm), `statrep 1y 3g 4y` (answer by number
+  in one go, for people who know the list; text fields still need
+  `statrep 2 a few words` or the conversation).
+- **Timeouts:** an unanswered optional question waits 30 minutes, then
+  the conversation ends (the report is already saved). An unanswered
+  required question ends it without saving. The conversation lives in a
+  `statrep_sessions` table, so a listener restart doesn't lose it.
 - While a STATREP is in progress, other commands still work; anything
   that isn't an answer is treated as a normal command (and the next
   answer continues the STATREP).
 - Works over LXMF too; over LXMF the bot may send all questions in one
-  message and accept answers as `1g 2g 3y ...`.
+  message and accept answers as `1y 3g 4y ...`.
 - Delivery: the questions are replies, so the 24 h radio rule and parking
   apply as usual.
-- **Owner/admin over the mesh:** `statreps` (summary: how many G/Y/R per
-  category from the latest report of each person, who's red),
-  `statrep NAME` (their latest), `statrep NAME 3` (their last three).
+- **Views over the mesh** (22.5a, 22.5b): `statreps`, `statrep NAME`,
+  `statrep NAME 3` (their last three), `statreps missing` (owners).
 
 ### 22.7 Tables (new, state DB)
 
@@ -1037,9 +1061,8 @@ bot:  Saved STATREP #57 (all G, power Y). Thanks. statrep me to see it.
 |---|---|---|
 | `profile_fields` | field definitions (22.4) | `field` PK, `label`, `help`, `type`, `choices`, `max_len`, `default_vis`, `required`, `grp`, `sort`, `mesh`, `active` |
 | `user_info` | profile values (exists) | unchanged |
-| `statrep_fields` | question definitions (22.5) | `field` PK, `label`, `ask`, `type`, `choices`, `required`, `sort`, `mesh`, `web`, `active` |
-| `statreps` | one row per report, **never updated after saving; a correction is a new report** | `id`, `user_id`, `kind` (**short** / **full**, 22.5a), `created_at`, `via` (mesh/lxmf/web/owner), `entered_by`, `state` (complete/partial), `loc`, `grid`, `overall` and `status_text` (on the row itself, so the summary is one fast query) |
-| `statrep_values` | the answers | `statrep_id`, `field`, `value`, `note`; PK (`statrep_id`, `field`) |
+| `statrep_fields` | question wording and order (22.5): what the mesh asks and the web shows | `field` PK, `label`, `ask`, `type`, `choices`, `required`, `sort`, `mesh`, `web`, `active` |
+| `statreps` | **one table for every report** (owner, 2026-12-10): one row per report, one column per field. `overall` and `status_text` are `NOT NULL` (required); every optional field is a nullable column (NULL = not answered). **A row is never changed after the conversation or form that made it ends; a correction is a new report** | `id`, `user_id`, `created_at`, `via` (mesh/lxmf/web/owner), `entered_by`, `loc`, `grid`, `latlon`, **`overall`**, **`status_text`**, `people`, `power`, `water`, `food`, `shelter`, `phone`, `internet`, `roads`, `fuel`, `medical`, `needs`, `can_help`, `note`; indexes on (`user_id`, `created_at`) and (`created_at`) |
 | `statrep_sessions` | mesh conversations in progress | `user_id` PK, `statrep_id` (the draft), `step`, `started_at`, `last_at` |
 | `user_tags` | groups of people (22.5b; first tag `statrep`) | `user_id`, `tag`, `set_by`, `set_at`; PK (`user_id`, `tag`) |
 | `statrep_expect` | owner's "not expected to report" ticks, and reminder times | `user_id` PK, `expected` (yes/no), `last_reminded_at` |
@@ -1116,7 +1139,7 @@ person's web sessions end.
 
 | Screen | Does |
 |---|---|
-| Home | my current status and latest STATREP (with colours), a reminder banner if I have none in 24 h, "short status" and "full STATREP" buttons, my rooms, anything waiting for me |
+| Home | my current status and latest STATREP (with colours), a reminder banner if I have none in 24 h, a "send a STATREP" button (quick: the two required fields; or more), my rooms, anything waiting for me |
 | Status board (short form) | everyone's colour, age and short line (anyone may see this, 22.5b) |
 | My profile | the 22.4 fields by section, each with its visibility (private / local / shared) |
 | STATREP | the 22.5 form, the answers from my last report filled in, one "save" |
@@ -1158,6 +1181,11 @@ person's web sessions end.
    later collect them on one bot): not in the first build.
 3. `ok` as a shortcut for `st g`: keep or drop?
 
+Owner, 2026-12-10, later: **one combined STATREP** (one table, two
+required fields, the rest optional, `stop` on the mesh after the required
+ones; 22.5a, 22.6) and two new optional profile fields, what3words and
+lat/long (22.4). Field lists: "looks good for now".
+
 ### 22.11 Build order (after the owner signs off the fields)
 
 Each step is tested on the PC with fake radios before going on the Pi,
@@ -1166,10 +1194,10 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 | Step | Delivers | Needs the web? |
 |---|---|---|
 | W1 | schema: `profile_fields` (seeded from 22.4; `[user-fields]` moved over), `statrep_*` tables; `fields` / `set` use the new definitions | no |
-| W2 | **short status** (`st`, 22.5a), **STATREP over the mesh** (22.6), `statreps` / `statrep NAME` / `statreps missing`, tags (`tag`, `untag`, `tags`), the 24 h reminder, and **`show_statreps.py` on the Pi** | no |
+| W2 | `st` (the required two in one DM, 22.5a), **the STATREP conversation** with `stop` after the required two (22.6), `statreps` / `statrep NAME` / `statreps missing`, tags (`tag`, `untag`, `tags`), the 24 h reminder, and **`show_statreps.py` on the Pi** | no |
 | W3 | web skeleton: `robocore-web` service (HTTP), LAN-only check, accounts by owner invite (`webinvite`), `web` / `web reset` / mesh login codes, trusted browsers, sessions | yes |
 | W4 | My profile, Account | yes |
-| W5 | STATREP form and my history | yes |
+| W5 | STATREP form (required two on top, optional below) and my history | yes |
 | W6 | admin: status board, **reports in**, person (tags, invite), people, enter for someone, fields | yes |
 | W7 | admin: rooms/channels, settings, system; `check_live.sh` and `check_setup.sh` learn about `robocore-web` | yes |
 
