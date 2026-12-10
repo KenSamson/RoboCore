@@ -1176,13 +1176,17 @@ async def _relay_to(mc: MeshCore, msg: dict, to: tuple, text: str) -> str | list
         fed.send_dm(peer, key, to[1], outs, "relay", author_key=me[0], author_name=me[1],
                     receipts=bool(me[2]))
         db.event("relay", "sys", peer_name=msg.get("_sender_name"), peer_key=msg.get("pubkey_prefix"),
-                 info={"to": to[1], "to_key": key[:12], "via": peer["tag"]})
+                 info={"to": to[1], "to_key": key[:12], "via": peer["tag"], "parts": len(outs),
+                       "from_t": "lxmf" if msg.get("_lxmf") else "meshcore",
+                       "to_t": "lxmf" if key.startswith(LXMF_PREFIX) else "meshcore"})
         log(f"   relay {msg.get('_sender_name')} -> {to[1]} via {peer['tag']}")
         return []
     if engine.enqueue_many(to[2], to[1], outs, "relay", author_id=uid) != len(outs):
         return "Couldn't queue it (database problem, see listener.log)"
     db.event("relay", "sys", peer_name=msg.get("_sender_name"), peer_key=msg.get("pubkey_prefix"),
-             info={"to": to[1], "to_key": to[2][:12]})
+             info={"to": to[1], "to_key": to[2][:12], "parts": len(outs),
+                   "from_t": "lxmf" if msg.get("_lxmf") else "meshcore",
+                   "to_t": "lxmf" if (to[2] or "").startswith(LXMF_PREFIX) else "meshcore"})
     log(f"   relay {msg.get('_sender_name')} -> {to[1]}"
         + (f" in {len(outs)} parts" if len(outs) > 1 else ""))
     return []  # the radio's ACK says the bot has it; notes follow if Bob is away

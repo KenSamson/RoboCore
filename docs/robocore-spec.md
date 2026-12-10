@@ -709,7 +709,7 @@ text) so a copy of it alone is enough for searches and recaps.
 | 4 | Federation: peers, roster, cross-bot DMs, federated rooms | **built 2026-12-09** (M1–M4, [federation-build.md](federation-build.md)); peering and heartbeats verified on air; relay and room tests pending |
 | 5 | Private channel links | two bots on different meshes |
 | 6 | Second radio | second companion radio on the hub |
-| 7 | Web screens, bigger profiles, STATREP (one report: 2 required fields + optional details; mesh conversation + web form, history kept) — **design in §22, fields approved 2026-12-10, not built** | W1–W7 in §22.11 |
+| 7 | Web screens, bigger profiles, STATREP — **W1 + W2 built 2026-12-10** (v10, `st`/`statrep` over the mesh, views, tags, STATREP call, `show_statreps.py`); web pages designed (§22.9), not built | W1–W7 in §22.11 |
 
 A **fake transport** (in-memory radio and LXMF) is built in phase 0b so
 every phase can be tested without airtime, the way the retry ladder was
@@ -749,8 +749,10 @@ Home network only. Username + password, plus a one-time code sent by
 mesh DM (two-factor, mesh style). Stay on the Pi Zero 2 W; a Pi 5 is the
 fallback if it gets too heavy.
 
-**Status: design only, field lists approved by the owner 2026-12-10;
-ready to build (W1 first, 22.11).** It was held until the owner had gone over
+**Status: W1 and W2 built 2026-12-10 10:52 (`fdee1b5`, `f9c47e1`): state
+DB v10, profile field definitions, STATREP over the mesh (`st`, `ok`,
+`statrep`, views, tags, the owner's STATREP call), `show_statreps.py`.
+The web (W3 on) is designed (22.9), not built.** It was held until the owner had gone over
 the field lists in 22.4 and 22.5 (getting them right first saves
 rework and re-testing). Mark fields to drop, add your own, and answer
 22.10.
@@ -940,13 +942,15 @@ age, so a later quick `st` doesn't hide yesterday's "power R".
 - **Old reports drop out of the summary after 7 days** (`[statrep]
   current_days 7`): after that, the person shows under NO REPORT (their
   history keeps everything).
-- **Reminders when someone has no report in the last 24 hours**
-  (`[statrep] remind_h 24`, 0 = off):
-  - **Mesh:** when someone with no report in 24 h DMs the bot anything,
+- **Reminders only during a STATREP call** (owner, 2026-12-10): an owner
+  opens a call with `statrep call` (`statrep call new` restarts it,
+  `statrep call off` ends it). It lasts `[statrep] remind_h` (24) hours,
+  then lapses for everyone, reported or not. While it's open:
+  - **Mesh:** when someone (owners too) with no report since the call DMs the bot anything,
     the bot answers as usual and then adds **one** reminder DM: `No STATREP
     from you today: st g|y|r <a few words>, or statrep for the full one.`
-    At most once per person per 24 h (`last_reminded_at`), so it costs one
-    DM a day per active person, never to people who aren't talking to the
+    At most once per person per call (`last_reminded_at`), so it costs one
+    DM per active person per call, never to people who aren't talking to the
     bot. Not sent while a STATREP conversation is going on.
   - **Web:** a banner on the home page with a "send a STATREP" button.
   - Nothing is ever broadcast: reminders only answer people who already
@@ -1133,32 +1137,98 @@ person's web sessions end.
 - The backups already copy `robocore.db` (so the hashes) to RoboCore-Two;
   the future Mega copy is encrypted (cloud-backup-plan.md).
 
-### 22.9 Screens
+### 22.9 Pages (owner's layout, 2026-12-10; design, not built)
 
-**Everyone signed in:**
+**Look and feel** (owner: "keep the web simple, but make the pages look
+really nice, not plain text on white"):
 
-| Screen | Does |
+- One hand-made stylesheet (no CDN, works offline on the LAN), a calm
+  dark-blue header with the bot's name and a small radio-tower logo
+  (inline SVG), cards with soft shadows and rounded corners, readable on a
+  phone first. Light and dark themes follow the device setting.
+- **Colour balls** for G/Y/R everywhere: 🟢 🟡 🔴 (CSS circles with the
+  emoji as a fallback; ⚪ = no answer, ⚫ = no report). Each category has
+  an emoji: 👪 household · ⚡ power · 💧 water · 🍞 food · 🏠 home ·
+  📱 phone · 🌐 internet · 🛣️ roads · ⛽ fuel · 🩺 medical.
+- Transports get badges: 📻 MeshCore, 🌐 Sideband/LXMF, 🔗 via another bot.
+- Small charts drawn as inline SVG on the Pi (bars and sparklines, no
+  JavaScript libraries). A few lines of plain JavaScript at most (e.g.
+  refresh the board every minute).
+- Pages are plain server-made HTML forms; everything works without
+  JavaScript.
+
+**For everyone (no sign-in):**
+
+| Page | What's on it |
 |---|---|
-| Home | my current status and latest STATREP (with colours), a reminder banner if I have none in 24 h, a "send a STATREP" button (quick: the two required fields; or more), my rooms, anything waiting for me |
-| Status board (short form) | everyone's colour, age and short line (anyone may see this, 22.5b) |
-| My profile | the 22.4 fields by section, each with its visibility (private / local / shared) |
-| STATREP | the 22.5 form, the answers from my last report filled in, one "save" |
-| My STATREP history | all my reports, newest first; open one to see it whole |
-| Account | change password, list and end my signed-in browsers, trusted browsers |
+| 🏠 **Home** | the bot's name and what it is, 🟢🟡🔴 counts of current STATREPs, whether a STATREP call is open (and since when), big buttons: *Send a STATREP*, *Sign in* |
+| 📝 **Send a STATREP** (anyone, guests too) | the form: the two required fields on top (three big 🟢🟡🔴 buttons + "a few words"), the optional ones folded below, with their emojis. Without signing in you give your name or callsign (and optionally your mesh name); the report is marked *🌐 web, not verified* until an owner links it to a person. Signed in, it's simply yours |
+| 🟢 **Status board (short form)** | the **matrix**: one row per person, a ball for overall and their few words, newest first; red at the top. Everyone may see this (22.5b) |
 
-**Bot owners/admins:**
+**For signed-in people:**
 
-| Screen | Does |
+| Page | What's on it |
 |---|---|
-| Status board | everyone's current status (last 7 days) grouped red / yellow / green / no report, with the short line; with the `statrep` tag or as owner also the categories as a G/Y/R grid; filter by area or tag; CSV export |
-| Reports in | who has and hasn't reported (24 h / 1–7 days / not in 7 days / never), expected-or-not ticks, "enter a report for them" (22.5b) |
-| Person | profile (private fields too), role, rooms, channel memberships, STATREP history, last heard (and by which bot), web account (disable, force reset) |
-| People | list/search; allow, deny, block, perms (the mesh commands, as buttons) |
-| Enter a STATREP for someone | for a report taken by voice on a net (`via owner`, `entered_by`) |
-| Fields | edit `profile_fields` and `statrep_fields` (add, reword, reorder, retire; retired fields stay in old reports) |
-| Rooms and channels | list, members, settings, federate yes/no |
-| Settings | the `config` table, grouped by topic, each with its note (changes logged as with `set_config.py`) |
-| System | the `check_live.sh` items, the delivery queue, peers up/down, recent errors, last backup |
+| 👤 **Me** | my current status (balls), my STATREP history, my profile by section (22.4) with each field's visibility, my rooms and channels, change password, signed-in browsers |
+
+**For owners and the `statrep` tag:**
+
+| Page | What's on it |
+|---|---|
+| 🧮 **STATREP matrix (full)** | people × categories: a 🟢🟡🔴⚪ ball per cell, the overall ball and few words first, the age of each answer on hover (and small text on phones). Filters: area (loc/county), tag, red/yellow only, "since the call". Click a person for their page. CSV export and a **printable** version (for handing to an EOC) |
+| 📋 **STATREP review** | every report as a card, newest first, all fields; filter by person, colour, category, time; "not verified" web reports with a button to link them to a person |
+| 📣 **Reports in** (the current call) | during a STATREP call: a progress bar (*14 of 22 reported*), then **who has NOT reported** first, with name, call, area, last heard and by which bot/transport, and a button *Enter for them* (a report taken by voice on a net, marked `via owner`); then who has. Buttons: open a call, extend, end. With no call open: the same against the last 24 h |
+| ✍️ **Enter a STATREP for someone** | the same form, for a chosen person, marked `via owner` and `entered_by` |
+
+**For owners:**
+
+| Page | What's on it |
+|---|---|
+| 📡 **Seen** | everyone the bot knows of, in one list with badges: 📻 heard on MeshCore (adverts: from `contacts_seen`, with type chat/repeater/room/sensor, hops, last advert), 🌐 came over LXMF (`lxmf` people, last announce/message), 🔗 heard by another bot (`fed_heard`), and who has DMed the bot. Columns: name, call, role, tags, first seen, last heard, how. Filters: transport, role, "heard in the last 24 h / 7 days", "never DMed". Repeaters and room servers in their own section |
+| 👥 **People** | the directory: search; role, tags, perms as buttons (allow, deny, block, tag); web account (invite, disable, force reset) |
+| 👤 **Person** | everything about one person: profile (private fields too), role, tags, rooms, channels, STATREP history, where they were last heard (which radio/bot, SNR, hops), their traffic (below), web account |
+| 📊 **Traffic and usage** | messages per day (in/out, by transport) as small bar charts; **LXMF ↔ MeshCore**: relays from Sideband to radio people and back, per day and per person; commands used (top 10); channel traffic per channel; room posts per room and delivery (delivered / held / parked); ACK rate and retries; busiest hours |
+| 💬 **Channels and rooms** | each channel: members, logged or not, traffic; each room: members, posts, federated or local, last posts, summary setting |
+| 🛰️ **System** | the `check_live.sh` items as coloured tiles (services, radio, peers up/down, queue, errors, backups, disk, power), the delivery queue and parked people, federation peers |
+| ⚙️ **Settings** | the `config` table by topic with each note; changes logged as with `set_config.py` |
+| 🧾 **Audit** | who changed what: settings, roles, tags, perms, web logins and failures, STATREP calls |
+| 🗂️ **Fields** | the profile fields and STATREP questions (add, reword, reorder, retire) |
+
+**Other pages suggested** (later, if wanted): ❓ *Help* (the mesh
+commands, with examples, for people learning the bot; anyone);
+🗺️ *Area board* (STATREPs grouped by town/county; a real map needs map
+tiles from the internet, so it's later and optional); 📤 *Exports* (CSV of
+STATREPs, people, traffic, for a spreadsheet).
+
+### 22.9a What the pages need from the data (and what to add)
+
+Most of it is already recorded; a few things need more capture before
+the pages can show them well.
+
+| Page / number | Source today | Enough? |
+|---|---|---|
+| Seen: MeshCore nodes heard | `contacts_seen` (adverts: name, type, last advert, hops, position) | yes |
+| Seen: people who DMed | `users` (`first_seen`, `last_heard`, kind meshcore/lxmf) | yes |
+| Seen: LXMF people | `users` kind lxmf, `lxmf_queue` in rows, log events `lxmf in` | yes; *announces heard* aren't logged one by one, only the latest (`last_heard`) |
+| Seen: heard by another bot | `fed_heard` | yes |
+| Messages per day, by transport | log `events` (kind, direction, transport, ts; kept forever) | yes |
+| Commands used | log `events` kind `cmd` / `lxmf in`: the command is the first word of `text` | yes, but **add** `info.cmd` so it doesn't depend on parsing text (passwords are already redacted) |
+| LXMF ↔ MeshCore relays | log `events` kind `relay` | **added 2026-12-10:** `info.from_t` / `to_t` (meshcore/lxmf) and `parts`. Older relay events don't have them |
+| Room posts and delivery | `room_posts`, log `events` room in/out; deliveries | posts yes; **delivery results** are in `deliveries`, which are tidied after 48 h (`keep_done_h`), so long-term delivery stats need a log event when a delivery settles (acked / held / parked / expired), with its transport and attempts |
+| Channel traffic | log `events` kind `chan`, **only for logged channels**; unlogged channels are in RAM only | **add** a small `stats_daily` table (day, what, name, count): counts only, no text, for every channel (logged or not), room, transport and command, so the charts are cheap and unlogged channels still get counted |
+| ACK rate, retries | log `events` ack / retry / noack | yes |
+| STATREPs | `statreps` | yes |
+| Web activity | — | **add** log events for web sign-ins, failures, invites, page errors (W3) |
+
+### 22.9b Web STATREPs from people without an account
+
+`statreps.user_id` must point at a person. A web report from someone not
+signed in gets a person row of its own, `users` kind `remote` with
+`remote_id 'web:<n>'` and the name/call they typed (fits the current
+table; no rebuild), marked not verified. An owner can **link** it to the
+real person later (the report moves to them; the web row is dropped).
+Optional: the form can ask for a one-time code DMed to their mesh name,
+which links it at once.
 
 ### 22.10 Owner's answers (2026-12-10) and what's still open
 
@@ -1198,8 +1268,10 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 | W3 | web skeleton: `robocore-web` service (HTTP), LAN-only check, accounts by owner invite (`webinvite`), `web` / `web reset` / mesh login codes, trusted browsers, sessions | yes |
 | W4 | My profile, Account | yes |
 | W5 | STATREP form (required two on top, optional below) and my history | yes |
-| W6 | admin: status board, **reports in**, person (tags, invite), people, enter for someone, fields | yes |
-| W7 | admin: rooms/channels, settings, system; `check_live.sh` and `check_setup.sh` learn about `robocore-web` | yes |
+| W5a | public pages: Home, **Send a STATREP** (anyone, 22.9b), status board (short form) | yes |
+| W6 | owners/`statrep` tag: **STATREP matrix**, **STATREP review**, **Reports in**, enter for someone; Person, People (tags, invite), Fields | yes |
+| W6a | data capture for stats (22.9a): `info.cmd`, delivery-settled events, `stats_daily` counters | no |
+| W7 | owners: **Seen**, **Traffic and usage**, Channels and rooms, System, Settings, Audit; `check_live.sh` and `check_setup.sh` learn about `robocore-web` | yes |
 
 W1 and W2 are useful on their own (STATREPs over the mesh, no web at
 all), so they come first.

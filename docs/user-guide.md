@@ -878,6 +878,97 @@ send or `re`.
 
 ---
 
+## 7a. STATREP: telling the bot how you're doing
+
+A STATREP is a short status report from home: one colour and a few
+words, plus as much detail as you want to give. Anyone can send one,
+guests too, and anyone can see everyone's colour and few words.
+
+**The colours:** **G** green = all OK, **Y** yellow = some problems,
+**R** red = need help.
+
+### The quick way: one DM
+
+```
+st y power out, on generator
+st g all fine
+ok                      (the same as: st g)
+st                      shows your current one
+```
+
+### More detail: step by step
+
+Send `statrep`. The bot asks the two required questions first:
+
+```
+you:  statrep
+bot:  STATREP 1/2 (required). Overall, how are you? G=all OK Y=problems R=need help
+you:  y
+bot:  STATREP 2/2 (required). In a few words?
+you:  power out, on generator
+bot:  Saved STATREP #57: Y "power out, on generator". More detail next; stop to finish...
+      3/15. Everyone in the household OK? G=all OK Y=minor injury/illness R=hurt/missing
+```
+
+Your report is **saved as soon as the first two are answered**. Then the
+optional questions come one at a time (household, power, water, food,
+home, phone, internet, roads, fuel, medical, needs, can you help, notes):
+
+- answer with one letter (G, Y or R), or a few words where it asks for them;
+- `-` skips a question, `back` goes back one;
+- **`stop`** finishes at any point, and everything you answered is kept.
+
+If you don't answer for 30 minutes, the bot stops asking (what you
+answered is kept). Other commands still work in the middle.
+
+**Shortcuts:** `statrep same` (send your last report again, with the time
+now); `statrep 1y 4r 5g` (answers by question number: 1 overall, 4 power,
+5 water...).
+
+### Looking at STATREPs
+
+| Send | You get |
+|---|---|
+| `statreps` | how many are red, yellow, green, and who's red or yellow, with their few words |
+| `statreps all` | the greens listed too |
+| `statrep NAME` | that person's current status |
+| `statrep me` | yours, with all your details |
+
+Reports older than 7 days drop out of these lists.
+
+Owners and people with the **`statrep` tag** also see everyone's details
+(`statrep NAME` shows the category answers) and `statreps missing` (who
+hasn't reported).
+
+### A STATREP call (owner)
+
+`statrep call` opens a **STATREP call** for 24 hours. While it's open,
+anyone (owners too) who DMs the bot and hasn't reported since the call
+gets one reminder: *STATREP call: please send yours...* After 24 hours
+the call lapses by itself and the reminders stop, for everyone, reported
+or not. Nothing is sent to people who don't message the bot.
+
+| Owner sends | Does |
+|---|---|
+| `statrep call` | open a call (or, if one is open: how it's going) |
+| `statrep call new` | start a fresh call now |
+| `statrep call off` | end it |
+| `statreps missing` | who hasn't reported since the call |
+| `tag NAME statrep` / `untag NAME statrep` / `tags` | let someone see full STATREPs (e.g. net control) |
+
+On the Pi, `./show_statreps.py` shows everyone grouped RED, YELLOW, GREEN
+and NO REPORT (see the README).
+
+### Your profile has more fields now
+
+`fields` lists them by section; `fields bands` says what one takes. New
+fields include tactical call, license class, county, grid square,
+what3words, latitude/longitude, bands, backup power, groups, skills,
+household. Some (phone, email, street address, medical needs, emergency
+contact) are **web only** so they never go over the air; `fields` marks
+them with `*`. Exact-location fields (what3words, lat/long) are private
+by default.
+
 ## 8. Commands
 
 **Anyone, in a channel the bot is in**

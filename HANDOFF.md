@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (376 cases in
+**Test without airtime first: `python tests/run_tests.py`** (444 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -106,7 +106,9 @@ tested).
 | `rooms.py` | bot-hosted rooms: create/close, passwords, invite-only/read-only, join/leave/kick, `>room` posts numbered per room in `room_posts` (last `keep`), fan-out through the engine (`enqueue_room`: one message, a delivery per member), each member's place `last_delivered_seq` moved on ACK (engine), catch-up on rejoin, author summary (`on_room_done`), mute, `use` (current room: plain text posts), playback from `room_posts` |
 | `backup_db.py` | online backup of both DBs to `backups/<date-time>/`, integrity check, keeps 10 (cron runs it nightly with `--keep 30`) |
 | `members.py` | channel membership: join policy (`[channel:*] join`), passwords (salted PBKDF2, 5 tries/hour), verify codes (`!verify 1234` in the channel, 10 min, single use), owner add/remove, bans (channel or all, expiry, history); logged as kind `member`. The listener masks passwords (`redact()`) before any log |
-| `profiles.py` | profile commands: fields from `[user-fields]`, `user_info` rows with visibility, `whois` (private hidden except to owner/self), `forget me` (keeps role), owner `user`/`setinfo`; changes logged as kind `profile` |
+| `statrep.py` | STATREP (spec §22.5a–22.6): `st`/`ok`, the step-by-step conversation (`statrep_sessions`), `same`, by number, views (`current`, `summary`, `missing`, `detail`), tags (`user_tags`; `statrep` = sees details), the owner's STATREP call (`[statrep] call_at`, 24 h) and its reminders (`statrep_expect`). Listener: `cmd_st/ok/statrep/statreps/tag/untag/tags`, answers routed by `statrep_answering()` before the guest gate (no cooldown, no room fallback), reminder appended by `statrep_reminder()` |
+| `show_statreps.py` | Pi tool, read-only: RED/YELLOW/GREEN/NO REPORT, `NAME`, `--missing`, `--since`, `--area`, `--csv` |
+| `profiles.py` | profile commands: fields from `profile_fields` (v10: type, max_len, default visibility, `mesh` = settable over the air; plus any `[user-fields]`), `user_info` rows with visibility, `whois` (private hidden except to owner/self), `forget me` (keeps role), owner `user`/`setinfo`; changes logged as kind `profile` |
 | `playback.py` | `last`/`days` planning: parse, rights (channel `playback` setting, members for private), rate limit, fetch (log DB or RAM ring), `12/9 2:25p Name: text` lines packed into ≤150-byte DMs, `playback_requests` rows. Queued through the engine as kind `playback` (priority 2); `stop` = `engine.cancel()` |
 | `delivery.py` | `DeliveryEngine`: the DM queue (`messages`/`deliveries`) for MeshCore **and LXMF** (`lxmf_step`, §14), round-robin tick, retry ladder, ACK matching (incl. early/late ACKs and after a restart), parking/resume, expiry, `queue`/`unpark` data |
 | `robodb.py` | all database access for the bot: `get/set/unset` settings, `chan()` lookup with `channel:*` fallback, `event()` log writes, radios/channels/users/contacts, roles, RAM ring for unlogged channels. Never raises — DB trouble is logged and the bot keeps going |
@@ -278,7 +280,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 376 cases in 9 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 444 cases in 10 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -359,19 +361,16 @@ open questions.
    §15). **Next:** the owner's on-air tests (relay via Two; a federated
    room; mute/last/catch-up/admin from Two). Real `ROOM_DELIVER` and
    handover to a peer's MeshCore people need RoboCore-Two's radio.
-3. **Web screens, bigger profiles, STATREP (design 2026-12-10, not built):**
-   [spec §22](docs/robocore-spec.md) — Flask + Gunicorn (plain HTTP for
-   now, LAN only) as `robocore-web` on One; owners invite people to web
-   accounts; username + password (scrypt) + a login code by mesh DM
-   (trusted browser 30 days skips it). **One STATREP table**: `overall`
-   (G/Y/R) and `status_text` required, every other field optional; `st g
-   text` sends just the required two, `statrep` asks them first, then
-   optional questions until `stop`. Anyone sees the short form, details
-   for owners + the `statrep` tag; summary drops after 7 days; a 24 h
-   reminder; owner "Reports in" screen; `show_statreps.py` on the Pi.
-   Profile: 27 optional fields incl. what3words and lat/long. **Field
-   lists approved by the owner; next: build W1 (tables), W2 (`st`,
-   STATREP conversation, views, tags, reminders).**
+3. **Web screens, bigger profiles, STATREP** ([spec §22](docs/robocore-spec.md)):
+   **W1 + W2 built and deployed 2026-12-10 10:52** (both Pis on state DB
+   v10; `fdee1b5`, `f9c47e1`): 27 profile fields (`profile_fields`), one
+   STATREP table (`overall` + `status_text` required), `st`/`ok`/`statrep`
+   over the mesh (anyone, guests too), `statreps`, `statrep NAME`,
+   `statreps missing`, tags (`statrep` sees details), the owner's 24 h
+   **STATREP call** with reminders, `show_statreps.py`. Not yet tried on
+   air. **Next:** the web (W3–W7), pages laid out in spec §22.9 with the
+   data gaps in §22.9a (W6a: `info.cmd`, delivery-settled events,
+   `stats_daily`). Relay events carry `from_t`/`to_t` since 2026-12-10.
 3a. **Cloud backups to Mega (future work, owner's choice 2026-12-09):**
    plan and design in [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md)
    (rclone + crypt, nightly 03:45 on both Pis, keep 30, restore test).
