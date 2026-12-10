@@ -529,6 +529,9 @@ channel slot on anyone's radio.
 Use a channel for open chatter that anyone nearby may hear. Use a room
 when people should get every message even if they were away.
 
+**Short version:** [docs/rooms-quick-guide.md](rooms-quick-guide.md), one
+page on `rooms`, `join`, `use` and shared rooms (`lxtest@Two`).
+
 ### Using a room, step by step
 
 You need to be allowed to use the bot first: guests can't use rooms, so

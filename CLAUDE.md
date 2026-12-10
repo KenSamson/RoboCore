@@ -4,7 +4,7 @@ Read this first, then [HANDOFF.md](HANDOFF.md) (current state, code map,
 settings, what's verified, what's next). [SESSION_NOTES.md](SESSION_NOTES.md)
 is the full history (timeline, learnings, commits) — search it as needed.
 [README.md](README.md) is usage; [docs/user-guide.md](docs/user-guide.md)
-is for the people using the bot; [docs/robocore-spec.md](docs/robocore-spec.md)
+is for the people using the bot ([docs/rooms-quick-guide.md](docs/rooms-quick-guide.md) is the one-page rooms version); [docs/robocore-spec.md](docs/robocore-spec.md)
 is the design for what's not built yet.
 [docs/testing-guide.md](docs/testing-guide.md) is how the owner runs all
 the tests and health checks themselves (PC and Pis).
