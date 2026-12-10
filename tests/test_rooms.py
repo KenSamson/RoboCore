@@ -90,7 +90,14 @@ async def main():
     r, _ = await dm("Carol", "ping"); ok(r.startswith("pong"), "commands still commands", r)
     r, _ = await dm("Carol", "use -"); ok("commands again" in r, "use - stops", r)
     r, _ = await dm("Carol", "blah"); ok("Unknown" in r, "plain text is a command again", r)
-    r, _ = await dm("Bob", ">lobby " + "x" * 140); ok("Too long for lobby" in r and "Not sent" in r, "too long refused, not split", r)
+    r, m = await dm("Bob", ">lobby " + " ".join(f"w{i:03d}" for i in range(40)))
+    parts = [t for t in got("Carol", m) if t.startswith("[lobby] Bob:")]
+    ok(len(parts) == 2 and parts[0].endswith("(1/2)") and parts[1].endswith("(2/2)") and all(len(t.encode()) <= 138 for t in parts)
+       and " ".join(t.split(": ", 1)[1].rsplit(" (", 1)[0] for t in parts) == " ".join(f"w{i:03d}" for i in range(40)),
+       "too long for one DM: two numbered posts, in order, nothing lost", parts)
+    seqs = [q for (q,) in L.db.state.execute("SELECT seq FROM room_posts p JOIN rooms r ON r.id=p.room_id WHERE r.name='lobby' AND p.text LIKE '% (_/2)' ORDER BY seq")]
+    ok(len(seqs) == 2 and seqs[1] == seqs[0] + 1, "each part is a post of its own (next numbers)", seqs)
+    r, _ = await dm("Bob", ">lobby " + "word " * 120); ok("Too long for lobby" in r and "at most 4 parts" in r, "more than max_parts: refused", r)
     r, _ = await dm("Eve", ">lobby hi"); ok("not in lobby" in r, "non-member can't post", r)
     # password, invite, reader
     r, _ = await dm("Owner", "rpw lobby s3cret"); ok("password set" in r, "rpw", r)
@@ -130,7 +137,7 @@ async def main():
     r, _ = await dm("Dave", ">lobby hello?"); ok("No room lobby" in r, "closed room refuses posts", r)
     r, _ = await dm("Owner", "radd lobby"); ok("reopened (4 members)" in r, "reopen keeps members", r)
     # restart-safe: deliveries/posts are in the DB
-    ok(L.db.state.execute("SELECT count(*) FROM room_posts").fetchone()[0] == 7, "posts kept in room_posts")
+    ok(L.db.state.execute("SELECT count(*) FROM room_posts").fetchone()[0] == 9, "posts kept in room_posts (2 are the parts of a split post)")
     logtext = LOGBUF.getvalue()
     ok("s3cret" not in logtext, "room password never logged")
     task.cancel()

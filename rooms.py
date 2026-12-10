@@ -14,9 +14,14 @@ only whether the text goes in the permanent event log.
 Roles in a room: owner (post, even in a read-only room), member (post and
 read), reader (read only). Bot owners can do anything.
 
+A post too long for one MeshCore DM (e.g. typed in Sideband) becomes up
+to `max_parts` posts of its own, each ending `(i/n)`: numbered in order,
+caught up and played back like any post; the author's summary comes after
+the last part only.
+
 Settings `[room:<name>]` / `[room:*]`: description, logged, playback
 (members/no), ttl_days, max_members, keep, catchup_max, summary
-(all/held/no: tell the author how their post went).
+(all/held/no: tell the author how their post went), max_parts (4).
 """
 from __future__ import annotations
 
@@ -26,6 +31,7 @@ import time
 
 import members
 from delivery import fit, short_time
+from relay import PART_RE, split_text
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,19}$")
 COLS = "id, name, pw_hash, pw_salt, invite_only, read_only, max_members, next_seq"
@@ -293,8 +299,10 @@ def header(room: str, author: str) -> str:
 
 def post(db, uid: int, author: str, bot_role: str, name: str, text: str,
          max_bytes: int) -> tuple[str | None, dict | None]:
-    """Store a post. Returns (error, None) or (None, plan) where plan has
-    room_id, seq, text (as delivered), recipients, ttl_s."""
+    """Store a post (several numbered ones if it's too long for one MeshCore
+    DM). Returns (error, None) or (None, plan) where plan has room_id,
+    room, posts [(seq, text as delivered)], recipients, ttl_s; seq and
+    text are the first post's."""
     r = row(db, name)
     if r is None:
         return f"No room {name[:20]}. Try: rooms", None
@@ -316,15 +324,23 @@ def post(db, uid: int, author: str, bot_role: str, name: str, text: str,
         return f"Nothing to post. >{rname} your text", None
     head = header(rname, author)
     room_for = max_bytes - len(head.encode("utf-8")) - 12  # 12: a late "12/9 2:25p "
+    pieces = [text]
     if len(text.encode("utf-8")) > room_for:
-        return (f"Too long for {rname}: {len(text.encode('utf-8'))} bytes, "
-                f"{room_for} max. Not sent.", None)
+        most = max(1, setting_int(db, rname, "max_parts", 4))
+        pieces = split_text(text, room_for - len(f" ({most}/{most})"))
+        if len(pieces) > most:
+            return (f"Too long for {rname}: {len(text.encode('utf-8'))} bytes; at most {most} "
+                    f"parts of ~{room_for} bytes. Not sent.", None)
+        pieces = [f"{p} ({i}/{len(pieces)})" for i, p in enumerate(pieces, 1)]
+    posts = []
     db.state.execute("BEGIN")
     try:
-        seq = db.state.execute("UPDATE rooms SET next_seq = next_seq + 1 WHERE id = ?"
-                               " RETURNING next_seq - 1", (r["id"],)).fetchone()[0]
-        db.state.execute("INSERT INTO room_posts (room_id, seq, author_id, author_label, text)"
-                         " VALUES (?, ?, ?, ?, ?)", (r["id"], seq, uid, author, text))
+        for piece in pieces:
+            seq = db.state.execute("UPDATE rooms SET next_seq = next_seq + 1 WHERE id = ?"
+                                   " RETURNING next_seq - 1", (r["id"],)).fetchone()[0]
+            db.state.execute("INSERT INTO room_posts (room_id, seq, author_id, author_label, text)"
+                             " VALUES (?, ?, ?, ?, ?)", (r["id"], seq, uid, author, piece))
+            posts.append((seq, piece))
         keep = setting_int(db, rname, "keep", 500)
         db.state.execute("DELETE FROM room_posts WHERE room_id = ? AND seq <= ?",
                          (r["id"], seq - keep))
@@ -343,8 +359,9 @@ def post(db, uid: int, author: str, bot_role: str, name: str, text: str,
         raise
     logged = str(setting(db, rname, "logged", "yes")).strip().lower() in ("yes", "on", "1", "true")
     db.event("room", "in", room=rname, peer_name=author, text=text if logged else None,
-             info={"seq": seq, "to": len(to)})
-    return None, {"room_id": r["id"], "room": rname, "seq": seq, "text": head + text,
+             info={"seq": posts[0][0], "to": len(to), **({"parts": len(posts)} if len(posts) > 1 else {})})
+    return None, {"room_id": r["id"], "room": rname, "seq": posts[0][0], "text": head + posts[0][1],
+                  "posts": [(s, head + t) for s, t in posts],
                   "recipients": to, "ttl_s": setting_int(db, rname, "ttl_days", 15) * 86400}
 
 
@@ -371,6 +388,10 @@ def summary(db, message_id: str) -> tuple[str, str] | None:
     if not m or not m[2]:
         return None
     rname, seq, pubkey = m
+    part = PART_RE.search(db.state.execute("SELECT text FROM messages WHERE id = ?",
+                                           (message_id,)).fetchone()[0] or "")
+    if part and part.group(1) != part.group(2):
+        return None  # a split post: one summary, after its last part
     mode = str(setting(db, rname, "summary", "held")).strip().lower()
     if mode not in ("all", "held"):
         return None

@@ -1220,11 +1220,14 @@ async def cmd_post(mc: MeshCore, msg: dict) -> str | list[str]:
                            name, body, MAX_REPLY)
     if err:
         return err
-    n = engine.enqueue_room(plan["room_id"], plan["seq"], plan["text"], uid,
-                            msg.get("_sender_name", "?"), plan["recipients"], plan["ttl_s"])
-    log(f"   {plan['room']} #{plan['seq']} from {msg.get('_sender_name')}: queued to {n}")
+    n = 0
+    for seq, text in plan["posts"]:  # parts in order: the engine keeps it per person
+        n = engine.enqueue_room(plan["room_id"], seq, text, uid,
+                                msg.get("_sender_name", "?"), plan["recipients"], plan["ttl_s"])
+    parts = f" in {len(plan['posts'])} parts" if len(plan["posts"]) > 1 else ""
+    log(f"   {plan['room']} #{plan['seq']} from {msg.get('_sender_name')}{parts}: queued to {n}")
     if not plan["recipients"]:
-        return f"{plan['room']} #{plan['seq']} kept; nobody else is in {plan['room']} yet."
+        return f"{plan['room']} #{plan['seq']}{parts} kept; nobody else is in {plan['room']} yet."
     return []  # the radio's ACK is the receipt; a summary follows if someone's held
 
 
