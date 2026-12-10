@@ -147,7 +147,7 @@ scp -r radiomanalpha@RoboCore-One.local:RoboCore/secrets $HOME\RoboCore-secrets
 ## Tests
 
 ```bash
-python tests/run_tests.py          # all suites (297 cases, ~2 min), fake radio, throwaway data
+python tests/run_tests.py          # all suites (299 cases, ~2 min), fake radio, throwaway data
 python tests/run_tests.py rooms -v # one suite, every line
 ```
 
@@ -181,7 +181,9 @@ it receives messages (direct and from the propagation node in `[lxmf]`),
 passes them to the listener as commands (same roles and commands as
 MeshCore; the delivery engine sends playback, room posts and relays over
 LXMF too, so rooms and `@name` work across both networks), sends them, and
-announces regularly; log `logs/lxmf.log`. `lxmf_send.py` sends one
+announces regularly; it sends direct only (someone it can't reach is
+parked until they message the bot or their app announces); log
+`logs/lxmf.log`. `lxmf_send.py` sends one
 message (stop the service first). The MeshCore⇄Reticulum relay
 is designed ([docs/reticulum-relay.md](docs/reticulum-relay.md),
 [docs/robocore-spec.md](docs/robocore-spec.md)) but not built.

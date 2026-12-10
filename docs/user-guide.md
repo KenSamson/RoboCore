@@ -1018,8 +1018,9 @@ Rooms and relays work across both: a room can have MeshCore and Sideband
 members, and `@name text` reaches someone on the other network
 (`[Ann] text`). To the bot your Sideband identity and your MeshCore radio
 are two different people, each with their own rights, rooms and
-`use` room. If you're out of reach, messages wait for you like on
-MeshCore and go when you next message the bot.
+`use` room. If you're out of reach, messages wait for you at the bot
+(never at a propagation node) and go when you next message the bot or
+your app announces itself.
 
 Not over LXMF: `where` and `verify`. If the bot's main program is down
 you get "can't run commands right now" after about 20 seconds.

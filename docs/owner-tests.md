@@ -76,6 +76,7 @@ passes the fake-radio tests, not yet seen on air):
 | [ ] | you, in Sideband | `receipts on`, then another long `@RadioManAlpha ...` | Sideband gets **one** `Delivered to RadioManAlpha ... (N parts): <start of the message>` |
 | [ ] | you, in Sideband | `@RadioManAlpha` + ~700 characters | `Too long: ... at most 4 parts ... Not sent.` |
 | [ ] | you, MeshCore | `@RadioManAlpha_p` + a full-length DM | arrives in Sideband as **one** message (no parts to LXMF people) |
+| [ ] | you | Sideband **off** (or out of reach), then `@RadioManAlpha_p hi` from MeshCore; wait ~2 min; Sideband on, let it announce | after the announce, Sideband gets `12/9 ... [RadioManAlpha] hi`; you get the held/delivered notes (direct only, nothing via the node) |
 | [ ] | you, in Sideband | `>lxtest` + 3–4 sentences (room with your MeshCore radio in it) | MeshCore radio: `[lxtest] RadioManAlpha_p: ... (1/3)` … `(3/3)` in order; `last lxtest 5` shows them as separate posts |
 
 ## 3. Rooms

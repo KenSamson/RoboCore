@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 21:54 | **LXMF direct only** (`bf12297`, listener + robocore-lxmf restarted on both Pis): no propagation node for sends; a failed send parks; an announce from a parked person resumes them. Owner's federation rules written to spec §10.1 (`00661f7`). Tests 299/299. Not yet seen on air: a park and an announce-resume |
 | 21:40 | **Long room posts split** (`338485e`, both listeners restarted): numbered posts of their own, up to `[room:*] max_parts` 4; one summary after the last. Tests 297/297. **Not tested on air yet** (owner-tests.md §2) |
 | 21:33 | Owner tried `use lxtest` then `-` / `- - -` to stop: those were posted to the room (the stop is `use -`); user guide now says so. Long-relay test postponed by the owner (owner-tests.md §2, "to test later") |
 | 21:30 | **Long relays split** (`e08198e`, both listeners restarted; One's restart also made `223f999` live): to MeshCore people, `[Ann] ... (i/n)` parts up to `[relay] max_parts` 4; to LXMF people whole; one receipt per split relay. Tests 295/295. **Not tested on air yet** |
@@ -488,6 +489,8 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
     before `lxmf_send.py`.
   - A reply left at the propagation node only reaches the phone if
     Sideband syncs from that node; reply direct first.
+  - `sudo -n systemctl restart a b` (two units) needs a password: the
+    sudo rules allow one unit per command. Restart them one at a time.
   - `deliveries.route` has a CHECK (direct/flood): LXMF deliveries leave it
     NULL. A CHECK can't be changed with ALTER; a computed column can be
     added (`users.addr`, VIRTUAL, indexed), which saved touching every
@@ -673,4 +676,7 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `e08198e` | Relay: long messages split into numbered parts |
 | `26c08ff` | Docs: long relays, `use -`, test-later list |
 | `338485e` | Rooms: long posts split into numbered posts |
-| (this commit) | Docs: long room posts |
+| `0f322e2` `1fbd507` | Docs: long room posts |
+| `00661f7` | Spec §10.1: federation rules |
+| `bf12297` | LXMF direct only; announces resume parked people |
+| (this commit) | Docs: LXMF direct only |

@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (297 cases in
+**Test without airtime first: `python tests/run_tests.py`** (299 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -270,7 +270,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 297 cases in 8 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 299 cases in 8 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -638,8 +638,10 @@ phone <--LXMF (direct, else node)-- lxmf_bot.py <--(lxmf_queue 'out')----+ COMMA
 - **Two processes, one table.** `lxmf_bot.py` owns Reticulum; the listener
   owns commands, roles, the radio and the delivery engine. They meet in
   `lxmf_queue` (state v7): `in` rows `new` → `taken` → `done` (or
-  `timeout`); `out` rows `new` → `sending` → `delivered` / `node` /
-  `failed`. Each row is claimed with `UPDATE ... WHERE state = 'new'`, so
+  `timeout`); `out` rows `new` → `sending` → `delivered` / `failed`
+  (`node` only on rows from before 21:54: sends are **direct only** since
+  `bf12297`, nothing is left at the propagation node, spec §10.1; the node
+  is still asked for incoming messages). Each row is claimed with `UPDATE ... WHERE state = 'new'`, so
   nothing is handled twice. Finished rows are pruned after 7 days; the log
   DB keeps the text (kind `lxmf`).
 - **The listener's `lxmf_loop`** (every second) runs whether or not the
@@ -670,7 +672,10 @@ phone <--LXMF (direct, else node)-- lxmf_bot.py <--(lxmf_queue 'out')----+ COMMA
     `12/9 2:25p ` prefix like on MeshCore. `deliveries.route` stays NULL
     (it only allows direct/flood).
   - Parked LXMF people resume when they next message the bot
-    (`engine.heard('lxmf:...')` in `handle_lxmf`), or `unpark`.
+    (`engine.heard('lxmf:...')` in `handle_lxmf`), when their app
+    **announces** (lxmf_bot's announce handler sets `users.last_heard` for
+    known LXMF people; `engine.lxmf_wake`, every 5 s, resumes anyone heard
+    after `deliveries.next_try_at`, which is the park time), or `unpark`.
   - The MeshCore loop (`run`/`step`/`pick`/`timed_out`) only touches
     `transport = 'meshcore'`. While the radio is away `lxmf_step` also does
     the housekeeping (expiry, cleanup).
@@ -683,7 +688,7 @@ phone <--LXMF (direct, else node)-- lxmf_bot.py <--(lxmf_queue 'out')----+ COMMA
 - **Nobody listening** (RoboCore-Two, or the listener restarting): after
   `[lxmf] answer_s` (20 s) `lxmf_bot` answers "can't run commands right
   now" and marks the message `timeout`; the listener never runs it late.
-- **Tests:** `tests/test_lxmf.py` (63 cases, no Reticulum needed).
+- **Tests:** `tests/test_lxmf.py` (65 cases, no Reticulum needed).
 - **Verified on air** 21:14–21:19 (RoboCore-One): `last #test 5` from
   Sideband (one message), Sideband → `@RadioManAlpha` (MeshCore, 0.6 s),
   MeshCore → `@RadioManAlpha_p` (LXMF, 1.4 s), room `lxtest` made over
