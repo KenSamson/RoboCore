@@ -847,6 +847,65 @@ Fields marked *Mesh `set` = no* are set on the web only, so personal
 details don't travel over the air. **Owner: add, drop or change rows here
 first.**
 
+### 22.5a Two levels: a short status and a detailed STATREP (owner, 2026-12-10)
+
+The owner wants to see at a glance who is red, yellow or green, with
+their short text, so there are **two distinct kinds of report**, kept in
+the same history:
+
+| | **Short status** | **Detailed STATREP** |
+|---|---|---|
+| What | one colour + one short line: "how am I right now" | the full list of questions in 22.5 |
+| Fields | `overall` (G/Y/R) and `status_text` (≤ 60 bytes, e.g. "power out, on generator, all fine") | `overall` and `status_text` first (the same two), then the category questions |
+| Mesh | **one DM**: `st g power out, on generator` (see the name question below) | the step-by-step conversation (22.6) |
+| Airtime | 1 DM in, 1 confirmation out | ~2 DMs per question |
+| When | often: during an event, every few hours | now and then: at the start of an event, when things change, or when asked |
+
+Because the detailed STATREP starts with the same two fields, **every
+report of either kind has a colour and a short line**, so the summary
+always has something to show. A person's **current status** is their
+newest report of either kind; their **current details** are from their
+newest detailed STATREP (shown with its age, since it may be older than
+the short status).
+
+**Name of the short command:** `status` is already taken (the bot's own
+status for owners), so the proposal is **`st`** (`st g all fine`,
+`st y power out`, `st` alone shows your current one), with `ok` as a
+one-word shortcut for `st g`. Owner: pick the name.
+
+**Summary and status views** (the owner's "who is red, yellow, green"):
+
+- **On the Pi** (a shell tool like `show_history.py`, read-only):
+  `./show_statreps.py` prints everyone's current status grouped **RED,
+  YELLOW, GREEN, no report**, each line: name, call, colour, age of the
+  report, short text, and the categories that were Y/R in their latest
+  detailed STATREP:
+
+  ```
+  RED (1)
+    Bob KA0BBB    R  25m  "tree on house, need help"    shelter R, power R
+  YELLOW (2)
+    Ann KA0AAA    Y  2h   "power out, on generator"     power Y, fuel Y (detail 5h)
+    Carol         Y  40m  "no water"                    -
+  GREEN (5)
+    Dan KA0DDD    G  1h   "all fine"
+    ...
+  NO REPORT (3)  Eve, Frank, Gina (allowed users who haven't reported)
+  ```
+
+  Options: `./show_statreps.py NAME` (that person's current status, their
+  latest details in full and their history), `--since 6h` (only reports
+  in the last 6 hours count as current), `--area Lawrence` (by profile
+  `loc`/`county`), `--csv` (everything, for a spreadsheet).
+- **Over the mesh** (owners/admins, or the "net control" role if there is
+  one, 22.10): `statreps` → the counts and the reds and yellows, packed
+  into as few DMs as possible, e.g. `R1 Y2 G5 none3 | R Bob: tree on
+  house, need help | Y Ann: power out, on generator | Y Carol: no water`;
+  `statreps all` adds the greens; `statrep NAME` → that person's status
+  and latest details.
+- **On the web:** the status board (22.9) shows the same thing, with
+  colours.
+
 ### 22.5 STATREP fields (owner: review and add to)
 
 A STATREP is one report from one person at one time. The categories use
@@ -866,6 +925,7 @@ meanings, `required`, `sort`, `mesh` (asked over the mesh), `web`,
 | # | Field | Mesh question (short) | Answers | G / Y / R meaning |
 |---|---|---|---|---|
 | 1 | `overall` | Overall, how are you? | G Y R | G all OK · Y managing, some problems · R need help |
+| 1a | `status_text` | In a few words? (≤ 60 bytes, or `-`) | text 60 | the short line shown in summaries; same field as the short status (22.5a) |
 | 2 | `people` | Everyone in the household OK? | G Y R | G all OK · Y minor injuries/illness · R someone hurt or missing |
 | 3 | `power` | Grid power? | G Y R | G on · Y out, on backup · R out, no backup |
 | 4 | `water` | Water? | G Y R | G normal · Y boil order / stored water · R none |
@@ -932,7 +992,7 @@ bot:  Saved STATREP #57 (all G, power Y). Thanks. statrep me to see it.
 | `profile_fields` | field definitions (22.4) | `field` PK, `label`, `help`, `type`, `choices`, `max_len`, `default_vis`, `required`, `grp`, `sort`, `mesh`, `active` |
 | `user_info` | profile values (exists) | unchanged |
 | `statrep_fields` | question definitions (22.5) | `field` PK, `label`, `ask`, `type`, `choices`, `required`, `sort`, `mesh`, `web`, `active` |
-| `statreps` | one row per report, **never updated after saving; a correction is a new report** | `id`, `user_id`, `created_at`, `via` (mesh/lxmf/web/owner), `entered_by`, `state` (complete/partial), `loc`, `grid`, `overall` (copied for fast lists) |
+| `statreps` | one row per report, **never updated after saving; a correction is a new report** | `id`, `user_id`, `kind` (**short** / **full**, 22.5a), `created_at`, `via` (mesh/lxmf/web/owner), `entered_by`, `state` (complete/partial), `loc`, `grid`, `overall` and `status_text` (on the row itself, so the summary is one fast query) |
 | `statrep_values` | the answers | `statrep_id`, `field`, `value`, `note`; PK (`statrep_id`, `field`) |
 | `statrep_sessions` | mesh conversations in progress | `user_id` PK, `statrep_id` (the draft), `step`, `started_at`, `last_at` |
 | `web_accounts` | web logins | `user_id` PK (the person's radio/LXMF identity in `users`), `username` UNIQUE, `pw_hash`, `pw_set_at`, `created_at`, `last_login`, `fails`, `locked_until`, `state` (active/disabled) |
@@ -1039,7 +1099,10 @@ person's web sessions end.
    device), or plain HTTP on the home network?
 7. **"Trust this browser for 30 days"** for the mesh code: yes, or always
    ask for the code?
-8. **A STATREP request:** should an owner be able to ask everyone for a
+8. **Short status command name:** `st` (+ `ok` for "st g"), or something
+   else? And should a short status older than N hours drop to "no
+   report" in the summary (`--since` default)?
+9. **A STATREP request:** should an owner be able to ask everyone for a
    STATREP at once (e.g. `statrep ask`, a DM to every allowed user, or a
    post in a channel)? Mind the airtime.
 
@@ -1051,7 +1114,7 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 | Step | Delivers | Needs the web? |
 |---|---|---|
 | W1 | schema: `profile_fields` (seeded from 22.4; `[user-fields]` moved over), `statrep_*` tables; `fields` / `set` use the new definitions | no |
-| W2 | **STATREP over the mesh** (22.6) and the owner's `statreps` / `statrep NAME` | no |
+| W2 | **short status** (`st`, 22.5a), **STATREP over the mesh** (22.6), the owner's `statreps` / `statrep NAME`, and **`show_statreps.py` on the Pi** | no |
 | W3 | web skeleton: `robocore-web` service, HTTPS, LAN-only check, accounts, `web` / `web reset` / mesh login codes, sessions | yes |
 | W4 | My profile, Account | yes |
 | W5 | STATREP form and my history | yes |
