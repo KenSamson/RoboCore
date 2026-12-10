@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}My STATREPs{% endblock %}
+{% block body %}
+{% include "_call.html" %}
+<section class="card">
+  <div class="card-head">
+    <h1>🗂️ My STATREPs</h1>
+    <a class="btn" href="{{ url_for('statrep_form') }}">📝 Send one</a>
+  </div>
+  <p class="muted">Every report you've sent, newest first. A report is never changed afterwards: a
+     correction is a new one.</p>
+</section>
+{% set cats = qs | selectattr('type', 'equalto', 'gyr') | rejectattr('required') | list %}
+{% set texts = qs | rejectattr('type', 'equalto', 'gyr') | rejectattr('required') | list %}
+{% for r in rows %}
+<section class="card report {{ r.overall|lower }}">
+  <div class="report-head">
+    <span class="ball big {{ r.overall|lower }}"></span>
+    <div>
+      <b>{{ {'G': 'All OK', 'Y': 'Some problems', 'R': 'Need help'}[r.overall] }}</b> "{{ r.status_text }}"
+      <div class="muted">#{{ r.id }} · {{ when(r.created_at) }} ({{ ago(r.created_at) }}) ·
+        {{ {'mesh': '📻 MeshCore', 'lxmf': '🌐 Sideband', 'web': '💻 web', 'owner': '✍️ entered by ' ~ (r.entered_by or 'an owner')}[r.via] }}
+        {% if r.where %}· 📍 {{ r.where }}{% endif %}</div>
+    </div>
+  </div>
+  <div class="chips">
+    {% for q in cats if r[q.field] %}
+      <span class="chip"><span class="ball {{ r[q.field]|lower }}"></span> {{ q.icon }} {{ q.label }}</span>
+    {% endfor %}
+  </div>
+  {% for q in texts if r[q.field] %}
+    <p class="extra">{{ q.icon }} <b>{{ q.label }}:</b> {{ r[q.field] }}</p>
+  {% endfor %}
+</section>
+{% else %}
+<section class="card"><p>No STATREPs yet. <a href="{{ url_for('statrep_form') }}">Send your first one</a>, or on the
+  mesh: <code>st g all fine</code>.</p></section>
+{% endfor %}
+{% if more %}<p><a class="btn ghost" href="{{ url_for('statrep_history', before=next_before) }}">Older ones</a></p>{% endif %}
+{% endblock %}

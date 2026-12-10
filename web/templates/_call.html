@@ -1,0 +1,7 @@
+{% if call %}
+<div class="flash {{ 'good' if call.done else 'call' }}">
+  📣 <b>A STATREP call is open</b> (since {{ when(call.at) }}).
+  {% if call.done %}You've reported since then: thanks.
+  {% else %}Please send yours: <a href="{{ url_for('statrep_form') }}">Send a STATREP</a>.{% endif %}
+</div>
+{% endif %}

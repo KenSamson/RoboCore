@@ -2,6 +2,8 @@
 with a mesh code, account setup from an owner's invite, password reset,
 "Me" (account and signed-in browsers), sign out. W4: my profile on Me,
 and /profile to edit it (every field, by section, with who may see it).
+W5: /statrep (send one: the required two on top, the rest folded below),
+/statrep/same, /statrep/history (my reports, every answer, where from).
 
 Runs as its own service (robocore-web: Gunicorn, 1 worker, 4 threads; see
 web/gunicorn_conf.py), next to the listener, on the same robocore.db. It
@@ -71,7 +73,7 @@ def create_app() -> Flask:
     app.config.update(SESSION_COOKIE_NAME="rc_form", SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=3600,
                       MAX_CONTENT_LENGTH=64 * 1024)
-    app.jinja_env.globals.update(bot_name=socket.gethostname(), csrf=csrf_token, ago=ago)
+    app.jinja_env.globals.update(bot_name=socket.gethostname(), csrf=csrf_token, ago=ago, when=when)
 
     @app.before_request
     def before():
@@ -209,7 +211,8 @@ def create_app() -> Flask:
         share = g.db.state.execute("SELECT share FROM users WHERE id = ?", (uid,)).fetchone()[0]
         return render_template("me.html", s=s, a=a, browsers=webauth.browsers(g.db, uid),
                                sections=profiles.by_section(g.db, uid), rooms=rooms.rooms_of(g.db, uid),
-                               channels=profiles.channels_of(g.db, uid), sr=sr, share=share)
+                               channels=profiles.channels_of(g.db, uid), sr=sr, share=share,
+                               call=call_info(uid))
 
     @app.route("/profile", methods=["GET", "POST"])
     def profile():
@@ -250,6 +253,46 @@ def create_app() -> Flask:
         share = g.db.state.execute("SELECT share FROM users WHERE id = ?", (uid,)).fetchone()[0]
         return render_template("profile.html", s=s, groups=list(groups.items()), share=share), \
             (400 if errors else 200)
+
+    @app.route("/statrep", methods=["GET", "POST"])
+    def statrep_form():
+        s = need_sign_in()
+        uid = s["user_id"]
+        qs = statrep.web_questions(g.db)
+        errors: dict = {}
+        if request.method == "POST":
+            rid, errors = statrep.save_web(g.db, uid, request.form)
+            if rid:
+                flash(f"Saved STATREP #{rid}. Thanks.", "good")
+                return redirect(url_for("statrep_history"))
+            flash("Not saved yet: " + "; ".join(f"{_label(qs, f)}: {e}" for f, e in errors.items()), "bad")
+            values = {k: v for k, v in request.form.items()}
+        else:
+            values = statrep.last_values(g.db, uid) if request.args.get("start") == "last" else {}
+        last = statrep.history(g.db, uid, 1)
+        return render_template("statrep.html", s=s, qs=qs, values=values, errors=errors,
+                               last=last[0] if last else None, call=call_info(uid)), (400 if errors else 200)
+
+    @app.post("/statrep/same")
+    def statrep_same():
+        s = need_sign_in()
+        text = statrep.same(g.db, s["user_id"], "web")
+        flash(text, "good" if text.startswith("Saved") else "bad")
+        return redirect(url_for("statrep_history"))
+
+    @app.get("/statrep/history")
+    def statrep_history():
+        s = need_sign_in()
+        uid = s["user_id"]
+        before = request.args.get("before", type=int)
+        rows = statrep.history(g.db, uid, 21, before)
+        more = len(rows) > 20
+        rows = rows[:20]
+        qs = statrep.web_questions(g.db)
+        for r in rows:
+            r["where"] = statrep.where(g.db, r["id"], exact=True).removeprefix("Where: ")
+        return render_template("statrep_history.html", s=s, rows=rows, qs=qs, more=more,
+                               next_before=rows[-1]["id"] if rows else None, call=call_info(uid))
 
     @app.post("/me/password")
     def me_password():
@@ -335,6 +378,14 @@ def ago(ts) -> str:
     return "just now"
 
 
+def when(ts) -> str:
+    """'Thu Dec 10 13:42' in the Pi's time."""
+    if not ts:
+        return ""
+    d = datetime.fromtimestamp(int(ts))
+    return f"{d:%a %b} {d.day} {d:%H:%M}"
+
+
 def need_sign_in() -> dict:
     if not g.sess:
         abort(redirect(url_for("login")))
@@ -346,6 +397,19 @@ def pending_uid() -> int | None:
     if uid is None or time.time() - at > PENDING_S:
         return None
     return int(uid)
+
+
+def _label(qs: list[dict], field: str) -> str:
+    return next((q["label"] for q in qs if q["field"] == field), field)
+
+
+def call_info(uid: int) -> dict | None:
+    """An open STATREP call: when it opened and whether this person has reported since."""
+    at = statrep.call_open(g.db)
+    if not at:
+        return None
+    done = g.db.state.execute("SELECT 1 FROM statreps WHERE user_id = ? AND created_at >= ?", (uid, at)).fetchone()
+    return {"at": at, "done": bool(done)}
 
 
 def send_login_code(uid: int):

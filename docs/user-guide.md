@@ -991,7 +991,16 @@ Location, ...), each with who may see it (🔒 private: you and the owners;
 👥 local: anyone on this bot; 🔗 shared: the other RoboCores too, if you
 tick sharing). Fields marked *web only* (phone, email, street address,
 medical needs, emergency contact) can only be set here, so they never go
-over the air. Leave a field empty to remove it. STATREP pages come next.
+over the air. Leave a field empty to remove it.
+
+**📝 STATREP** (top of every page once signed in): pick 🟢 Green, 🟡
+Yellow or 🔴 Red and type a few words; that's a whole report. **More
+detail** opens the optional questions (power, water, roads, ...: answer
+any, skip the rest). *Start from it* fills the form with your last
+report; *Same as last time* sends it again with a new time. **My
+STATREPs** lists every report you've sent (from the radio, Sideband or
+the web), newest first. When an owner has opened a STATREP call, a
+yellow note at the top asks for yours until you've sent it.
 
 **Getting an account.** Nobody signs themselves up: an owner sends
 `webinvite YOURNAME`. The bot DMs you (radio or Sideband) a setup code,

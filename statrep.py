@@ -141,9 +141,92 @@ def _event(db, uid: int, text: str, via: str) -> None:
     row = db.state.execute("SELECT name, COALESCE(addr, '') FROM users WHERE id = ?", (uid,)).fetchone()
     try:
         ev("statrep", "in", peer_name=row[0] if row else None, peer_key=(row[1] if row else "")[:12],
-           text=text, transport="lxmf" if via == "lxmf" else "meshcore")
+           text=text, transport={"lxmf": "lxmf", "web": "web", "owner": "web"}.get(via, "meshcore"))
     except Exception:
         pass
+
+
+# ---------- the web form (W5) ----------
+
+ICONS = {"overall": "", "people": "👪", "power": "⚡", "water": "💧", "food": "🍞", "shelter": "🏠",
+         "phone": "📱", "internet": "🌐", "roads": "🛣️", "fuel": "⛽", "medical": "🩺",
+         "needs": "📦", "can_help": "🤝", "note": "📝"}
+
+
+def web_questions(db) -> list[dict]:
+    """The questions the web form shows, in order, each with its options."""
+    cur = db.state.execute(
+        "SELECT field, label, ask, type, choices, max_len, required FROM statrep_fields"
+        " WHERE active = 1 AND web = 1 ORDER BY sort, field")
+    cols = [c[0] for c in cur.description]
+    out = []
+    for r in cur.fetchall():
+        q = dict(zip(cols, r))
+        if q["type"] == "gyr":
+            opts = dict(p.split("=", 1) for p in q["choices"].split("|") if "=" in p)
+            q["options"] = [(c, opts.get(c, c).strip()) for c in GYR]
+        elif q["type"] == "choice":
+            q["options"] = [(c.strip(), c.strip()) for c in q["choices"].split(",") if c.strip()]
+        else:
+            q["options"] = []
+        q["icon"] = ICONS.get(q["field"], "")
+        out.append(q)
+    return out
+
+
+def from_form(db, form: dict) -> tuple[dict, dict]:
+    """Check a web form: (values to save, {field: error}). Empty = not answered."""
+    vals, errors = {}, {}
+    for q in web_questions(db):
+        t = " ".join(str(form.get(q["field"]) or "").split())
+        if not t:
+            if q["required"]:
+                errors[q["field"]] = ("Pick one." if q["type"] == "gyr" else "A few words, please.")
+            continue
+        if q["type"] in ("gyr", "choice"):
+            hit = [c for c, _ in q["options"] if c.lower() == t.lower()]
+            if not hit:
+                errors[q["field"]] = "Pick one of the choices."
+                continue
+            vals[q["field"]] = hit[0]
+        elif q["type"] == "number":
+            if not re.fullmatch(r"\d+", t):
+                errors[q["field"]] = "A whole number."
+                continue
+            vals[q["field"]] = t
+        else:
+            if len(t.encode("utf-8")) > q["max_len"]:
+                errors[q["field"]] = f"Too long: {q['max_len']} characters at most."
+                continue
+            vals[q["field"]] = t
+    return vals, errors
+
+
+def save_web(db, uid: int, form: dict, via: str = "web", entered_by: str | None = None) -> tuple[int | None, dict]:
+    """A STATREP from the web form: (report id, {}) or (None, errors)."""
+    vals, errors = from_form(db, form)
+    if errors:
+        return None, errors
+    end_session(db, uid)  # a mesh conversation in progress is replaced by this report
+    return save(db, uid, vals, via, entered_by), {}
+
+
+def last_values(db, uid: int) -> dict:
+    """The newest report's answers (to start the form from), or {}."""
+    cols = [q["field"] for q in web_questions(db)]
+    cur = db.state.execute(f"SELECT {', '.join(cols)} FROM statreps WHERE user_id = ?"
+                           " ORDER BY created_at DESC, id DESC LIMIT 1", (uid,))
+    row = cur.fetchone()
+    return {k: v for k, v in zip(cols, row) if v is not None} if row else {}
+
+
+def history(db, uid: int, limit: int = 20, before: int | None = None) -> list[dict]:
+    """A person's reports, newest first, every field, for their history page."""
+    cur = db.state.execute(
+        "SELECT * FROM statreps WHERE user_id = ?" + (" AND id < ?" if before else "")
+        + " ORDER BY created_at DESC, id DESC LIMIT ?", (uid, before, limit) if before else (uid, limit))
+    cols = [c[0] for c in cur.description]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
 def _update(db, rid: int, field: str, value) -> None:

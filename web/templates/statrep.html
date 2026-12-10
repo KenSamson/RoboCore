@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Send a STATREP{% endblock %}
+{% block body %}
+{% include "_call.html" %}
+<form method="post" class="statrep">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  {% set req = qs | selectattr('required') | list %}
+  {% set opt = qs | rejectattr('required') | list %}
+  <section class="card">
+    <h1>📝 Send a STATREP</h1>
+    <p class="muted">How are things at your place? The first two are all that's needed.
+      {% if last %}Your last one: <span class="ball {{ last.overall|lower }}"></span> "{{ last.status_text }}", {{ ago(last.created_at) }}.
+      <a href="{{ url_for('statrep_form', start='last') }}">Start from it</a>{% endif %}</p>
+
+    {% for q in req %}
+      {% if q.type == 'gyr' %}
+      <fieldset class="q{% if errors[q.field] %} has-error{% endif %}">
+        <legend>{{ q.ask }}</legend>
+        <div class="gyr-big">
+          {% for c, label in q.options %}
+          <label class="pick {{ c|lower }}"><input type="radio" name="{{ q.field }}" value="{{ c }}" {{ 'checked' if values.get(q.field) == c }} required>
+            <span class="ball {{ c|lower }}"></span> <b>{{ {'G': 'Green', 'Y': 'Yellow', 'R': 'Red'}[c] }}</b> <small>{{ label }}</small></label>
+          {% endfor %}
+        </div>
+        {% if errors[q.field] %}<div class="err">{{ errors[q.field] }}</div>{% endif %}
+      </fieldset>
+      {% else %}
+      <label class="q{% if errors[q.field] %} has-error{% endif %}">{{ q.ask }}
+        <input type="text" name="{{ q.field }}" value="{{ values.get(q.field, '') }}" maxlength="{{ q.max_len }}" required
+               placeholder="e.g. power out, on generator">
+        {% if errors[q.field] %}<div class="err">{{ errors[q.field] }}</div>{% endif %}
+      </label>
+      {% endif %}
+    {% endfor %}
+  </section>
+
+  <details class="card more" {{ 'open' if values and (opt | map(attribute='field') | select('in', values) | list) }}>
+    <summary><h2>More detail <small>(optional: answer any, skip the rest)</small></h2></summary>
+    {% for q in opt %}
+    <div class="q row{% if errors[q.field] %} has-error{% endif %}">
+      <div class="q-label">{{ q.icon }} {{ q.label }} <small>{{ q.ask }}</small></div>
+      {% if q.type == 'gyr' %}
+        <div class="gyr-small">
+          {% for c, label in q.options %}
+          <label class="pick {{ c|lower }}" title="{{ label }}"><input type="radio" name="{{ q.field }}" value="{{ c }}" {{ 'checked' if values.get(q.field) == c }}>
+            <span class="ball {{ c|lower }}"></span> {{ label }}</label>
+          {% endfor %}
+          <label class="pick none"><input type="radio" name="{{ q.field }}" value="" {{ 'checked' if not values.get(q.field) }}> –</label>
+        </div>
+      {% elif q.type == 'choice' %}
+        <select name="{{ q.field }}">
+          <option value="">–</option>
+          {% for c, label in q.options %}<option value="{{ c }}" {{ 'selected' if values.get(q.field) == c }}>{{ label }}</option>{% endfor %}
+        </select>
+      {% else %}
+        <input type="text" name="{{ q.field }}" value="{{ values.get(q.field, '') }}" maxlength="{{ q.max_len }}">
+      {% endif %}
+      {% if errors[q.field] %}<div class="err">{{ errors[q.field] }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </details>
+
+  <div class="sticky-save">
+    <button class="btn">📤 Send it</button>
+    <a class="btn ghost" href="{{ url_for('statrep_history') }}">My history</a>
+  </div>
+</form>
+{% if last %}
+<form method="post" action="{{ url_for('statrep_same') }}" class="card narrow same">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  Nothing changed since your last one? <button class="btn ghost">🔁 Same as last time</button>
+</form>
+{% endif %}
+{% endblock %}

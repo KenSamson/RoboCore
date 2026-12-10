@@ -7,11 +7,12 @@
      passes messages between people, and collects STATREPs (status reports).</p>
   <div class="buttons">
     {% if s %}
-      <a class="btn" href="{{ url_for('me') }}">👤 My account</a>
+      <a class="btn" href="{{ url_for('statrep_form') }}">📝 Send a STATREP</a>
+      <a class="btn ghost" href="{{ url_for('me') }}">👤 My account</a>
     {% else %}
       <a class="btn" href="{{ url_for('login') }}">🔑 Sign in</a>
+      <span class="btn ghost" title="Coming soon: a STATREP without signing in">📝 Send a STATREP <small>(sign in for now)</small></span>
     {% endif %}
-    <span class="btn ghost" title="Coming with the next web step">📝 Send a STATREP <small>(soon)</small></span>
   </div>
 </section>
 <section class="card">

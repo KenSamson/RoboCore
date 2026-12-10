@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Me{% endblock %}
 {% block body %}
+{% include "_call.html" %}
 <section class="card">
   <h1>👤 {{ s.name }}</h1>
   <p>
@@ -17,6 +18,8 @@
       <span class="ball none"></span> No current STATREP. <span class="muted">On the mesh: <code>st g all fine</code></span>
     {% endif %}
   </p>
+  <p><a class="btn" href="{{ url_for('statrep_form') }}">📝 Send a STATREP</a>
+     <a class="btn ghost" href="{{ url_for('statrep_history') }}">🗂️ My STATREPs</a></p>
 </section>
 
 <section class="card">

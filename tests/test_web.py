@@ -284,6 +284,50 @@ async def main():
     page = cl2.get("/me").get_data(as_text=True)
     ok('class="ball y"' in page and "water out" in page, "Me shows my current STATREP with its ball")
 
+    # --- W5: STATREP on the web ---
+    import statrep as SR
+    v, e = SR.from_form(db, {"power": "Y"}); ok("overall" in e and "status_text" in e, "STATREP form: the two required ones", e)
+    v, e = SR.from_form(db, {"overall": "y", "status_text": "x", "can_help": "maybe", "power": "Q"})
+    ok(set(e) == {"can_help", "power"} and v["overall"] == "Y", "STATREP form: bad choices reported, case doesn't matter", e)
+    ok(app.test_client().get("/statrep").status_code == 302, "the STATREP pages need signing in (for now)")
+    P.save_form(db, uid(ANN), {"loc": ("Lawrence KS", None), "latlon": ("39.0, -95.2", None)}, "t")
+    page = cl2.get("/statrep").get_data(as_text=True)
+    ok('name="overall" value="G"' in page and "More detail" in page and "⚡" in page and "Same as last time" in page,
+       "STATREP page: big G/Y/R, the optional ones folded, same-as-last")
+    await dm(ANN, "statrep")  # a mesh conversation in progress
+    r = cl2.post("/statrep", data={"csrf": csrf_of(page), "overall": "R", "status_text": "", "power": "Y"})
+    body = r.get_data(as_text=True)
+    ok(r.status_code == 400 and "Not saved" in body and 'value="R" checked' in body, "missing words: not saved, the answers kept")
+    n0 = db.state.execute("SELECT count(*) FROM statreps WHERE user_id = ?", (uid(ANN),)).fetchone()[0]
+    r = cl2.post("/statrep", data={"csrf": csrf_of(page), "overall": "Y", "status_text": "tree on the garage",
+                                   "power": "Y", "water": "", "shelter": "Y", "can_help": "local", "needs": "a chainsaw"})
+    row = db.state.execute("SELECT via, overall, status_text, power, water, shelter, can_help, needs, loc, latlon"
+                           " FROM statreps WHERE user_id = ? ORDER BY id DESC LIMIT 1", (uid(ANN),)).fetchone()
+    ok(r.status_code == 302 and r.headers["Location"].endswith("/statrep/history")
+       and row == ("web", "Y", "tree on the garage", "Y", None, "Y", "local", "a chainsaw", "Lawrence KS", "39.0, -95.2"),
+       "a web STATREP is saved: via web, answers, blanks unanswered, where from the profile", row)
+    ok(SR.session(db, uid(ANN)) is None, "it replaces a mesh STATREP conversation in progress")
+    ev = db.logdb.execute("SELECT transport FROM events WHERE kind = 'statrep' ORDER BY id DESC LIMIT 1").fetchone()[0]
+    ok(ev == "web", "the log says it came from the web", ev)
+    page = cl2.get("/statrep/history").get_data(as_text=True)
+    ok("tree on the garage" in page and "💻 web" in page and "a chainsaw" in page and "39.0, -95.2" in page
+       and "water out" in page and "📻 MeshCore" in page, "history: every report, how it came, answers, where (exact, on the web)")
+    page = cl2.get("/statrep?start=last").get_data(as_text=True)
+    ok('name="power" value="Y" checked' in page and 'value="tree on the garage"' in page, "start from the last one: the form is filled in")
+    r = cl2.post("/statrep/same", data={"csrf": csrf_of(page)})
+    n1 = db.state.execute("SELECT count(*) FROM statreps WHERE user_id = ?", (uid(ANN),)).fetchone()[0]
+    ok(r.status_code == 302 and n1 == n0 + 2 and SR.last_values(db, uid(ANN))["needs"] == "a chainsaw", "same as last time: a new report, same answers")
+    db.set("statrep", "call_at", str(int(time.time()) + 1), "t")
+    time.sleep(1.1)
+    page = cl2.get("/me").get_data(as_text=True)
+    ok("A STATREP call is open" in page and "Please send yours" in page, "an open STATREP call shows on Me")
+    cl2.post("/statrep", data={"csrf": csrf_of(page), "overall": "G", "status_text": "all fine now"})
+    page = cl2.get("/statrep/history").get_data(as_text=True)
+    ok("You've reported since then" in page, "...and thanks once you've reported")
+    db.set("statrep", "call_at", "0", "t")
+    page = cl2.get("/me").get_data(as_text=True)
+    ok('class="ball g"' in page and "all fine now" in page and "My STATREPs" in page, "Me: the newest STATREP and the links")
+
     texts = [t for (t,) in db.logdb.execute("SELECT text FROM events WHERE kind = 'web'")]
     ok(texts and not any(PW in (t or "") or NEW in (t or "") for t in texts), "web events never hold a password", texts[-4:])
 
