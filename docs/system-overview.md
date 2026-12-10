@@ -283,6 +283,32 @@ bot's mesh. Today:
   bots hear the channel already). Rooms are the federated, store-and-
   forward way to talk as a group; channels stay local.
 
+## 6b. The web pages (RoboCore-One, home network)
+
+`robocore-web` (Flask + Gunicorn, port 8080) runs beside the listener
+on RoboCore-One and is reachable only on the home network
+(`http://RoboCore-One.local:8080`). It shares `robocore.db` with the
+listener and never touches the radio: sign-in codes and other DMs are
+queued and the listener sends them (LoRa or LXMF).
+
+```
+browser (home LAN) --HTTP--> robocore-web --> robocore.db <-- robocore-listener --DM--> radio / Sideband
+```
+
+- **Anyone, no sign-in:** the Board (everyone's colour), and Send a
+  STATREP (a name the bot knows is asked to sign in; others are saved
+  as *web, not verified*).
+- **Signed in** (owner sends `webinvite NAME`; password + a code by DM):
+  Me, Profile, Send a STATREP, My STATREPs.
+- **Owners and the `statrep` tag:** Matrix, Reports in, Review (link web
+  names to people).
+- **Owners:** People, Seen, Traffic and usage, Channels and rooms
+  (recorded history of logged ones only; record on/off), System,
+  Settings, Audit, Fields; delete web spam.
+
+Owner actions on the web follow the mesh commands' rules and are logged
+with who did them. Details: user guide §7b, spec §22.
+
 ## 7. Status
 
 | | |
@@ -294,6 +320,7 @@ bot's mesh. Today:
 | Federation: peers, heartbeat, up/down | built, **verified on air** (One ⇄ Two, 22:07) |
 | Federation: roles, HEARD, relay via a peer, receipts back | built, tests pass; **on-air test 2026-12-10** |
 | Federated rooms | built, tests pass; **on-air test 2026-12-10**. Delivery *through* a peer to its MeshCore people needs RoboCore-Two's radio |
+| Web pages: sign-in by mesh code, profiles, STATREPs (also signed out), owners' pages | built, verified on One (2026-12-10) |
 | Channel links (federated channels) | **not built** (spec §9) |
 
 Known gaps (also in [federation-build.md](federation-build.md)):

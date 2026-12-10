@@ -2,7 +2,8 @@
 """Build docs/RoboCore-overview.pdf: the system overview (system-overview.md)
 as a printable handout, with a picture of two bots on two Pis, MeshCore and
 LXMF crossing between them, and the commands for the three ways to talk:
-a message to one person, a shared room, a channel.
+a message to one person, a shared room, a channel; and the web pages
+(STATREPs, profiles, the owners' pages) on the home network.
 
     python docs/make_overview_pdf.py
 
@@ -36,6 +37,7 @@ GREY = colors.HexColor("#6b7785")
 PI_BG = colors.HexColor("#eef2f7")
 NET_BG = colors.HexColor("#e6f0fb")
 HEAD = colors.HexColor("#1d3557")
+WEB = colors.HexColor("#2f855a")    # the web pages (home network)
 
 ss = getSampleStyleSheet()
 H1 = ParagraphStyle("H1", parent=ss["Heading1"], textColor=HEAD, fontSize=17, spaceBefore=6, spaceAfter=6)
@@ -137,6 +139,41 @@ def big_picture() -> Drawing:
     text(d, w / 2, 52, "Channels don't cross", 8, colors.HexColor("#b03030"), font="Helvetica-Bold")
     text(d, w / 2, 41, "between bots (not built).", 7.5, colors.HexColor("#b03030"))
     text(d, w / 2, 30, "Use a shared room.", 7.5, colors.HexColor("#b03030"))
+    return d
+
+
+def web_picture() -> Drawing:
+    """A browser on the home network, robocore-web next to the listener on
+    one Pi, and the sign-in code going out by DM."""
+    w, h = W, 196
+    d = Drawing(w, h)
+    # the home network
+    d.add(Rect(4, 8, 330, h - 14, rx=14, ry=14, fillColor=colors.HexColor("#eef8f1"),
+               strokeColor=colors.HexColor("#a8d5b8"), strokeWidth=0.8))
+    text(d, 14, h - 22, "Home network (Wi-Fi / LAN) only", 8.5, WEB, anchor="start", font="Helvetica-Bold")
+    box(d, 16, 104, 120, 52, "Browser", sub="phone, tablet, laptop", stroke=WEB, size=10, bold=True)
+    text(d, 76, 92, "RoboCore-One.local:8080", 7, GREY)
+    # the Pi
+    px, pw = 176, 146
+    d.add(Rect(px, 18, pw, 150, rx=8, ry=8, fillColor=PI_BG, strokeColor=HEAD, strokeWidth=1.2))
+    text(d, px + pw / 2, 156, "RoboCore-One", 9, HEAD, font="Helvetica-Bold")
+    bx, bw = px + 10, pw - 20
+    box(d, bx, 114, bw, 30, "robocore-web", sub="Flask + Gunicorn, port 8080", stroke=WEB, bold=True)
+    box(d, bx, 74, bw, 30, "robocore.db", sub="accounts, profiles, STATREPs", fill=colors.HexColor("#fbfbf4"))
+    box(d, bx, 34, bw, 30, "robocore-listener", sub="owns the radio; sends the codes", bold=True)
+    arrow(d, 136, 130, bx - 2, 130, WEB, width=2, both=True)
+    label_on(d, 157, 138, "HTTP", WEB, 7)
+    arrow(d, px + pw / 2, 114, px + pw / 2, 104, GREY, width=1, both=True)
+    arrow(d, px + pw / 2, 74, px + pw / 2, 64, GREY, width=1)
+    text(d, px + pw / 2 + 4, 66.5, "code DM queued", 6.5, GREY, anchor="start")
+    # out over the air / internet
+    box(d, 372, 104, 150, 40, "Your radio or Sideband", sub="gets a 6-digit sign-in code", stroke=MESH, bold=True)
+    arrow(d, px + pw, 49, 446, 104, MESH, width=1.6)
+    label_on(d, 410, 66, "DM (LoRa or LXMF)", MESH, 7)
+    text(d, w - 4, 176, "The web never touches the radio,", 7.5, GREY, anchor="end")
+    text(d, w - 4, 166, "and isn't reachable from the internet.", 7.5, GREY, anchor="end")
+    text(d, w - 4, 36, "Codes never reach a log;", 7.5, GREY, anchor="end")
+    text(d, w - 4, 26, "passwords are stored only as hashes.", 7.5, GREY, anchor="end")
     return d
 
 
@@ -262,7 +299,8 @@ def build() -> None:
         "* RoboCore-Two's radio isn't fitted yet; until then it serves LXMF people and its peer.", SMALL))
     s.append(Spacer(1, 6))
     s.append(Paragraph(
-        "Each Pi runs the same three services. <b>robocore-listener</b> owns the radio and does all the "
+        "Each Pi runs the same three services (One also runs the web pages, <b>robocore-web</b>, below). "
+        "<b>robocore-listener</b> owns the radio and does all the "
         "work: commands, rights, rooms, relays, the <b>delivery engine</b> (a queue per person that waits "
         "for people who are away) and federation. <b>robocore-lxmf</b> holds the bot's LXMF address. "
         "<b>rnsd</b> is Reticulum. The two bots are <b>peers</b>: they keep each other up to date over "
@@ -399,13 +437,55 @@ def build() -> None:
          "(2026-12-10, both directions)"],
         ["Relays through the other bot's radio to its MeshCore people", "built and tested; needs "
          "RoboCore-Two's radio to try on air"],
+        ["Web pages: sign-in by mesh code, profiles, STATREPs (also without signing in), owners' pages",
+         "built, verified (RoboCore-One, 2026-12-10)"],
         ["Channel links between bots", "not built (spec §9)"],
     ], [4.4 * inch, 2.9 * inch], head=False))
+    s.append(PageBreak())
+    s.append(Paragraph("The web pages", H1))
+    s.append(Paragraph(
+        "RoboCore-One also has web pages, for STATREPs (status reports), profiles and running the bot. "
+        "Open <b>http://RoboCore-One.local:8080</b> on the home network; they aren't on the internet. "
+        "They work on a phone, need no app, and look the same in light and dark.", BODY))
+    s.append(web_picture())
+    s.append(Spacer(1, 4))
+    s.append(Paragraph(
+        "<b>Signing in</b>: an owner sends " + c("webinvite NAME") + " over the mesh; the bot DMs that person "
+        "a setup code and they pick a username and password. After that: password, then a code by DM (a "
+        "trusted browser skips the code for 30 days). Lost password: DM the bot " + c("web reset") + ".", BODY))
+    s.append(table([
+        ["Who", "Page", "What it's for"],
+        ["anyone, no sign-in", "Board",
+         "everyone's current colour (green, yellow, red) and few words, red first, with counts"],
+        ["", "Send a STATREP", "the form; signed out it asks for a name or callsign. A name the bot already "
+         "knows is asked to sign in; any other is saved as <i>web, not verified</i>"],
+        ["signed in", "Me, Profile", "my STATREP, my profile by section with who sees each field (private, "
+         "local, shared), rooms, channels, password, signed-in browsers"],
+        ["", "Send a STATREP, My STATREPs", "big G/Y/R buttons and a few words; the optional questions folded "
+         "below; same as last time; every report I've sent"],
+        ["owners and the " + c("statrep") + " tag", "STATREPs: Matrix", "one row per person, a coloured ball "
+         "per category; filters; CSV and a printable copy"],
+        ["", "Reports in", "who has and hasn't reported; enter one taken by voice; owners open and end a "
+         "STATREP call"],
+        ["", "Review", "every report in full; link a <i>web, not verified</i> name to the real person"],
+        ["owners", "People, Person", "everyone, their profile, tags, allow / guest / block, web account"],
+        ["", "Seen, Traffic and usage", "everyone heard and how; messages per day, relays between Sideband "
+         "and the radio, commands, ACK rate, busiest hours (charts)"],
+        ["", "Channels and rooms", "members and counts; what was <b>recorded</b> in logged ones (never the "
+         "unrecorded ones); record on/off"],
+        ["", "System, Settings, Audit, Fields", "the health checks as tiles; the settings; who changed "
+         "what; reword or retire profile fields and STATREP questions; delete web spam on Review"],
+    ], [1.35 * inch, 1.75 * inch, 4.2 * inch]))
+    s.append(Paragraph(
+        "Everything an owner does on the web follows the same rules as the mesh commands (owners can't be "
+        "changed, roles go to the other bot) and is logged with their name. A STATREP is the same report "
+        "whether it came by radio (" + c("st y power out") + "), Sideband or the web.", SMALL))
+
     s.append(Spacer(1, 8))
     s.append(Paragraph(
         f"Built {time.strftime('%Y-%m-%d')} by docs/make_overview_pdf.py from the design in "
         "docs/system-overview.md. Every command: RoboCore-commands.pdf. Rooms in one page: "
-        "rooms-quick-guide.md.", SMALL))
+        "rooms-quick-guide.md. The web pages for users: user-guide.md, section 7b.", SMALL))
 
     doc = SimpleDocTemplate(str(OUT), pagesize=letter, leftMargin=0.6 * inch, rightMargin=0.6 * inch,
                             topMargin=0.55 * inch, bottomMargin=0.7 * inch, title="RoboCore system overview",
