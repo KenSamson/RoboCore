@@ -124,6 +124,7 @@ tested).
 | `lxmf_send.py` | send one LXMF message from the bot's identity (`--show` = its address; first run makes the identity). **Stop `robocore-lxmf` first** (one router per identity). First announce of a new identity makes a one-time proof-of-work stamp: ~2 min on a Pi Zero, saved after |
 | `check_setup.sh` | read-only check of a Pi against [docs/new-pi-setup.md](docs/new-pi-setup.md); RoboCore-One: 0 missing |
 | `docs/system-overview.md` | **the big picture** with diagrams: MeshCore + LXMF + federation, a MeshCore person on one Pi and a Sideband person on another, parking, rooms, channels, status and gaps |
+| `docs/cloud-backup-plan.md` | **future work:** off-site backups to Mega (concept, design, credentials, steps) |
 | `docs/federation-build.md` | **federation build log**: design, decisions, what's built, gotchas, next steps (read before touching federation) |
 | `docs/user-guide.md` | for people: private channels, new users, **permissions with examples**, commands, logging |
 | `docs/robocore-spec.md` | the design (config, channels, playback, users, rooms, relay, federation, DBs, phases, open questions) |
@@ -358,7 +359,13 @@ open questions.
    no radio send to someone not heard within `near_h`; catch-up, `last`,
    `mute` and room admin from a peer). Real `ROOM_DELIVER` to a peer's
    MeshCore people needs RoboCore-Two's radio.
-3. **Phase 5, private channel links:** `link fam@KC <-> fam@STL`, best
+3. **Cloud backups to Mega (future work, owner's choice 2026-12-09):**
+   plan and design in [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md)
+   (rclone + crypt, nightly 03:45 on both Pis, keep 30, restore test).
+   Also covers RoboCore-Two's own backups, which aren't copied off the Pi
+   today. Needs the owner first: a separate Mega account, `apt install
+   rclone`, `rclone config`.
+4. **Phase 5, private channel links:** `link fam@KC <-> fam@STL`, best
    effort, with loop prevention (spec §9). Only for bots on different
    meshes.
 4. **Phase 6, second radio** on the hub (spec §18).

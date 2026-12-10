@@ -6,6 +6,8 @@ is the full history (timeline, learnings, commits) — search it as needed.
 [README.md](README.md) is usage; [docs/user-guide.md](docs/user-guide.md)
 is for the people using the bot; [docs/robocore-spec.md](docs/robocore-spec.md)
 is the design for what's not built yet.
+[docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) is the plan for
+off-site backups to Mega (future work, not built).
 [docs/system-overview.md](docs/system-overview.md) is the big picture:
 MeshCore + LXMF + several bots, who waits where, with diagrams. [docs/new-pi-setup.md](docs/new-pi-setup.md)
 is how to set up another Pi the same way; `bash check_setup.sh` on a Pi
