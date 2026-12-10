@@ -414,9 +414,22 @@ def current_line(db, uid: int, mine: bool = False) -> str:
     return f"{'You' if mine else d['label']}: {d['overall']} {age(d['at'])} ago \"{d['text']}\" (#{d['id']})"
 
 
-def detail(db, uid: int, count: int = 1, full: bool = False) -> list[str]:
-    """statrep NAME [n]: the current line, then (full) each category's newest
-    answer; with n > 1 the last n reports, newest first."""
+def where(db, rid: int, exact: bool = False) -> str:
+    """Where a report was sent from (the profile's place at the time). Only
+    for people allowed the details. Over the mesh: town/county and grid
+    square; the exact spot (lat/long) only on the web (exact=True), never
+    over the air. The street address is never stored in a report."""
+    row = db.state.execute("SELECT loc, grid, latlon FROM statreps WHERE id = ?", (rid,)).fetchone()
+    if not row:
+        return ""
+    bits = [b for b in (row[0], row[1], row[2] if exact else None) if b]
+    return ("Where: " + ", ".join(bits)) if bits else ""
+
+
+def detail(db, uid: int, count: int = 1, full: bool = False, exact: bool = False) -> list[str]:
+    """statrep NAME [n]: the current line, then (full: owners, the statrep
+    tag, and the person themself) each category's newest answer and where
+    it was sent from; with n > 1 the last n reports, newest first."""
     labels = {q["field"]: q["label"] for q in questions(db, False)}
     out = [current_line(db, uid)]
     d = next((d for d in current(db) if d["user_id"] == uid), None)
@@ -427,6 +440,9 @@ def detail(db, uid: int, count: int = 1, full: bool = False) -> list[str]:
             out.append(cats)
         for f, (v, at) in d["extra"].items():
             out.append(f"{labels.get(f, f)}: {v}" + (f" ({age(at)})" if at != d["at"] else ""))
+        w = where(db, d["id"], exact)
+        if w:
+            out.append(w)
     if count > 1:
         rows = db.state.execute("SELECT id, created_at, overall, status_text FROM statreps WHERE user_id = ?"
                                 " ORDER BY created_at DESC, id DESC LIMIT ?", (uid, min(count, 20))).fetchall()

@@ -188,6 +188,11 @@ def me(db, uid: int, role: str) -> list[str]:
     if rms:
         parts.append("rooms " + ", ".join(rms))
     parts.append(f"share {'on' if p[5] else 'off'}")
+    try:
+        import statrep
+        parts.append(statrep.current_line(db, uid, mine=True) + " statrep me for details")
+    except Exception:
+        pass  # before v10
     return parts
 
 

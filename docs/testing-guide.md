@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 444 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 451 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -75,14 +75,14 @@ ok   test_engine      21/21  (35s)
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-443/444 cases passed in 10 suites; FAILED: test_rooms
+450/451 cases passed in 10 suites; FAILED: test_rooms
 ```
 
 - `ok` = every case in that suite passed. `FAIL` lists each failing case
   by name, with what it got on the next line.
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
-- The last line is the total. All good = `444/444 cases passed in 10 suites`
+- The last line is the total. All good = `451/451 cases passed in 10 suites`
   (the count grows as tests are added; it's in [HANDOFF.md](../HANDOFF.md)).
 
 ### Saving the outcome to a file
@@ -112,7 +112,7 @@ something fails.
 | `test_contacts` | 41 | the radio's contact list: dropping and re-adding people when it's full |
 | `test_members` | 38 | channel members, bans, passwords |
 | `test_profiles` | 38 | `me`, `set`, `whois`, sharing; field types (grid, number, choice, multi), web-only fields refused over the mesh, private-by-default fields |
-| `test_statrep` | 57 | STATREP: `st`/`ok`, the step-by-step conversation (required two, `stop`, `-`, `back`, timeout, guests, rooms), `same`, by number, `statreps`/`statrep NAME`/`missing`, tags, the owner's STATREP call and its reminders |
+| `test_statrep` | 64 | STATREP: who sees where (never the exact spot over the mesh), `me` with the current STATREP, `st`/`ok`, the step-by-step conversation (required two, `stop`, `-`, `back`, timeout, guests, rooms), `same`, by number, `statreps`/`statrep NAME`/`missing`, tags, the owner's STATREP call and its reminders |
 | `test_relay` | 30 | `@name` relays, `re`, receipts, away notes, splitting long relays into parts, the hourly limit |
 | `test_rooms` | 51 | rooms: join, post, catch-up, mute, read-only, invite, passwords, summaries, splitting long posts |
 | `test_lxmf` | 65 | Sideband/LXMF: commands, the queue between the bots, direct-only sends, parking and resuming on announce |

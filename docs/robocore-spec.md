@@ -832,7 +832,7 @@ bot, `whois`), **S** shared (peer bots too, if they `share on`).
 | **Location** |
 | 10 | `loc` | Town or area | text 60 | L | yes | exists; not an exact location |
 | 11 | `county` | County | text 30 | L | yes | |
-| 12 | `grid` | Grid square | grid (4–6 chars) | L | yes | e.g. EM28 |
+| 12 | `grid` | Grid square | grid (4–6 chars) | P | yes | e.g. EM28; private by default since v11 (location is sensitive) |
 | 13 | `address` | Street address | text 80 | P | no | for welfare checks; optional |
 | 14 | `w3w` | what3words address (e.g. `///filled.count.soap`) | text 60 | P | yes | optional; exact spot, so private by default |
 | 15 | `latlon` | Latitude, longitude (e.g. `39.0, -95.2`) | text 40 | P | yes | optional; kept as text as given; exact spot, so private by default |
@@ -939,6 +939,21 @@ age, so a later quick `st` doesn't hide yesterday's "power R".
     (a CERT team, a neighbourhood), and `statreps` could filter by tag.
   - Tags travel to peer bots like roles do (later, with STATREP
     federation).
+- **Location is sensitive in an emergency** (owner, 2026-12-10). Each
+  report keeps where it was sent from (the person's profile `loc`, `grid`
+  and `latlon` at the time; never the street address). Who sees it:
+
+  | | Town/county, grid | Exact lat/long | Street address, what3words |
+  |---|---|---|---|
+  | the person themself | yes | web | web (their profile) |
+  | owners, `statrep` tag | yes (`statrep NAME`, "Where:") | **web only**, signed in | owners only, web, Person page |
+  | everyone else | no | no | no |
+
+  Over the mesh the exact spot is never sent, even to owners. The grid
+  square is private by default (state DB v11), like address, what3words
+  and lat/long; town and county stay local. Profile location fields are
+  never shared to peer bots without the person's `share on` and `shared`
+  visibility (and STATREP federation, later, will follow the same table).
 - **Old reports drop out of the summary after 7 days** (`[statrep]
   current_days 7`): after that, the person shows under NO REPORT (their
   history keeps everything).
@@ -1169,13 +1184,13 @@ really nice, not plain text on white"):
 
 | Page | What's on it |
 |---|---|
-| 👤 **Me** | my current status (balls), my STATREP history, my profile by section (22.4) with each field's visibility, my rooms and channels, change password, signed-in browsers |
+| 👤 **Me** | my current status (balls), my STATREP history (with where each was sent from), my profile by section (22.4) with each field's visibility, my rooms and channels, change password, signed-in browsers |
 
 **For owners and the `statrep` tag:**
 
 | Page | What's on it |
 |---|---|
-| 🧮 **STATREP matrix (full)** | people × categories: a 🟢🟡🔴⚪ ball per cell, the overall ball and few words first, the age of each answer on hover (and small text on phones). Filters: area (loc/county), tag, red/yellow only, "since the call". Click a person for their page. CSV export and a **printable** version (for handing to an EOC) |
+| 🧮 **STATREP matrix (full)** | (exact locations per the table in 22.5b) people × categories: a 🟢🟡🔴⚪ ball per cell, the overall ball and few words first, the age of each answer on hover (and small text on phones). Filters: area (loc/county), tag, red/yellow only, "since the call". Click a person for their page. CSV export and a **printable** version (for handing to an EOC) |
 | 📋 **STATREP review** | every report as a card, newest first, all fields; filter by person, colour, category, time; "not verified" web reports with a button to link them to a person |
 | 📣 **Reports in** (the current call) | during a STATREP call: a progress bar (*14 of 22 reported*), then **who has NOT reported** first, with name, call, area, last heard and by which bot/transport, and a button *Enter for them* (a report taken by voice on a net, marked `via owner`); then who has. Buttons: open a call, extend, end. With no call open: the same against the last 24 h |
 | ✍️ **Enter a STATREP for someone** | the same form, for a chosen person, marked `via owner` and `entered_by` |

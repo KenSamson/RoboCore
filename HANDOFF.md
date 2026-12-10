@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (444 cases in
+**Test without airtime first: `python tests/run_tests.py`** (451 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -280,7 +280,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 444 cases in 10 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 451 cases in 10 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -371,6 +371,9 @@ open questions.
    air. **Next:** the web (W3–W7), pages laid out in spec §22.9 with the
    data gaps in §22.9a (W6a: `info.cmd`, delivery-settled events,
    `stats_daily`). Relay events carry `from_t`/`to_t` since 2026-12-10.
+   **v11** (2026-12-10): grid private by default; reports' *Where:* line
+   (`statrep.where`) for owners/tag/self, exact lat/long only with
+   `exact=True` (web), never over the mesh; `me` ends with the current STATREP.
 3a. **Cloud backups to Mega (future work, owner's choice 2026-12-09):**
    plan and design in [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md)
    (rclone + crypt, nightly 03:45 on both Pis, keep 30, restore test).
