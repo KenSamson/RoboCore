@@ -188,6 +188,8 @@ message (stop the service first).
 
 ## Federation (several RoboCores)
 
+The big picture, with diagrams: [docs/system-overview.md](docs/system-overview.md).
+
 Bots that `peer add` each other (owner command, both sides) talk over
 LXMF (`federation.py`): a heartbeat every 10 minutes (`peers` shows up or
 DOWN), roles that follow people, who each radio heard, `@name` delivered

@@ -1,0 +1,241 @@
+# RoboCore system overview
+
+How MeshCore, Reticulum (LXMF) and several RoboCore bots fit together, so
+that someone on a MeshCore radio near one Pi and someone on Sideband
+talking to another Pi can message each other, share rooms, and have
+messages **wait for them** when they're out of reach.
+
+State as of 2026-12-09 22:30. What's verified on air and what isn't is
+marked. Deeper detail: [HANDOFF.md](../HANDOFF.md) §11–§15,
+[federation-build.md](federation-build.md), the spec
+[robocore-spec.md](robocore-spec.md) §6–§10.
+
+---
+
+## 1. The pieces
+
+```mermaid
+flowchart LR
+  subgraph PiOne["RoboCore-One (Pi)"]
+    R1[MeshCore radio<br/>USB] --- L1[robocore-listener<br/>commands, rooms, relay,<br/>delivery engine, federation]
+    L1 --- DB1[(robocore.db)]
+    DB1 --- X1[robocore-lxmf<br/>LXMF bot]
+    X1 --- N1[rnsd]
+  end
+  subgraph PiTwo["RoboCore-Two (Pi)"]
+    R2[MeshCore radio<br/>not yet] -.- L2[robocore-listener]
+    L2 --- DB2[(robocore.db)]
+    DB2 --- X2[robocore-lxmf]
+    X2 --- N2[rnsd]
+  end
+  Ann((Ann<br/>MeshCore radio)) -- LoRa DMs --- R1
+  Bob((Bob<br/>Sideband phone)) -- LXMF over the internet --- N2
+  N1 == "Reticulum (internet)<br/>LXMF robocore/1 between bots" === N2
+  Bob -. "LXMF (any bot can reach him)" .- N1
+```
+
+Each Pi runs the same three services:
+
+| Service | Owns | Talks through |
+|---|---|---|
+| `robocore-listener` | the MeshCore radio, every command, roles, rooms, relays, the **delivery engine** (the queue that waits for people), and **federation** | the radio; the database |
+| `robocore-lxmf` (`lxmf_bot.py`) | the bot's Reticulum identity and LXMF address | `rnsd`; the `lxmf_queue` table |
+| `rnsd` | Reticulum itself (shared instance, transport off) | the internet (and later Reticulum radios) |
+
+The listener and the LXMF bot never call each other: they meet in the
+database (`lxmf_queue`: `in` rows from people and bots, `out` rows to
+send). Each Pi has **its own database**: people, rooms and queues are
+per bot, and federation (section 4) keeps the bots in step.
+
+## 2. Two kinds of people
+
+| | MeshCore person (Ann) | LXMF person (Bob) |
+|---|---|---|
+| Identity | radio public key (64 hex) | LXMF address (32 hex), stored as `lxmf:<hash>` |
+| Reaches a bot by | LoRa DM to that bot's radio | LXMF from Sideband/MeshChat to that bot's address |
+| "Near" a bot means | **that bot's radio heard them** (advert or DM) | nothing: LXMF goes over the internet, so **any bot** can reach Bob |
+| Size limit | ~150 bytes per DM: long text is split into numbered parts `(1/3)` | none: playback and long text arrive as one message |
+| Commands | all | all but `where`, `verify` |
+| Rights | `users.role` (guest / user / admin / blocked) + owners in settings | the same table; owners from `[lxmf] owner_address` / `owners` |
+
+To a bot, Ann's radio and Ann's Sideband are **two different people**
+(two keys), each with their own rights, rooms and current room.
+
+## 3. Waiting for people who are away (one bot)
+
+Everything a bot sends to a person (relays, room posts, playback, notes)
+goes through its **delivery engine**: one queue per person, in order,
+each message acknowledged.
+
+```mermaid
+stateDiagram-v2
+  [*] --> queued
+  queued --> inflight: sent
+  inflight --> acked: ACK (MeshCore) / delivered (LXMF)
+  inflight --> parked: no ACK after DM + flood (MeshCore) / direct send failed (LXMF)
+  parked --> queued: heard again
+  parked --> expired: 7 days (rooms 15)
+  acked --> [*]
+```
+
+- **MeshCore:** DM, resend, flood resend; no ACK → the person is
+  **parked**. Everything for them waits on the Pi. When this bot's radio
+  **hears them again (an advert or a DM)**, their queue resumes, oldest
+  first; late messages carry the time they were sent (`12/9 4:20p ...`).
+- **LXMF:** sent **direct only** (never left at a propagation node, by
+  the owner's rule); a failed send parks the person. They resume when
+  they **message the bot or their app announces** (lxmf_bot hears the
+  announce). A bot that doesn't know Bob's key yet asks Reticulum for it
+  and parks until the announce arrives.
+- The sender of a relay is told **once** when it's held ("Bob is away:
+  your message waits...") and when it finally gets through.
+- Rooms: each member has a place (`last_delivered_seq`); a parked member
+  gets the missed posts when they're back, and someone who left and
+  re-joins is caught up.
+
+## 4. Federation: several bots acting as one
+
+Bots peer with each other explicitly (`peer add TAG <address>` on both).
+They talk over **LXMF** (title `robocore/1`, a small JSON message per
+event), direct only, and keep a per-peer outbox: a message to a bot
+that's down **waits** and goes when the bot is seen again (heartbeat
+PING every 10 min; `peers` shows up/DOWN).
+
+What the bots share:
+
+| Shared | How |
+|---|---|
+| **Rights** | a role change (`allow`, `block`...) goes to every peer; the latest change wins; owners stay per bot |
+| **Who is near whom** | each bot tells its peers "my radio heard Ann at 22:05" (`HEARD`, at most every 30 min per person) |
+| **Relays** | `@name` goes to the bot that heard that person **most recently** (its radio, a peer's radio, or the bot their last relay came from); notes come back; `re` works back |
+| **Rooms** | only rooms their owner shares (`rset ROOM federate yes`); local by default |
+| **Channels** | **not shared** (see section 6) |
+
+The rule behind it (owner, spec §10.1): **identity is shared,
+reachability is local.** A bot only uses its radio for someone its radio
+heard; no bot floods for someone who isn't near it. LXMF people are
+reached over the internet, so the bot that has the message sends it
+itself.
+
+## 5. The scenario: Ann (MeshCore near One) and Bob (Sideband via Two)
+
+### Bob → Ann
+
+```mermaid
+sequenceDiagram
+  participant Bob as Bob (Sideband)
+  participant Two as RoboCore-Two
+  participant One as RoboCore-One
+  participant Ann as Ann (MeshCore)
+  Note over One,Two: earlier: One's radio heard Ann -> HEARD to Two
+  Bob->>Two: LXMF "@Ann are you on?"
+  Two->>Two: route(Ann): heard by One
+  Two->>One: DM {to Ann, "[Bob] are you on?"} (waits if One is down)
+  One->>Ann: MeshCore DM "[Bob] are you on?"
+  alt Ann out of range
+    One->>One: no ACK -> Ann parked (waits up to 7 days)
+    One->>Two: receipt "Ann is away: your message waits..."
+    Two->>Bob: LXMF note
+    Ann-->>One: later: advert or DM (heard again)
+    One->>Ann: "12/9 10:41p [Bob] are you on?"
+    One->>Two: receipt "Delivered to Ann ... (was held)"
+    Two->>Bob: LXMF note
+  else Ann in range
+    Ann-->>One: ACK
+  end
+  Ann->>One: "re yes, 7pm"
+  One->>Bob: LXMF "[Ann] yes, 7pm" (direct: LXMF people are reached from here)
+```
+
+### Ann → Bob
+
+Ann DMs One: `@Bob hi`. Bob is an LXMF person, so **One sends it
+itself**, straight over LXMF; Two isn't involved. If Bob's phone is off,
+the direct send fails, Bob is parked on One, and the message goes when
+Bob's Sideband announces or Bob messages One. Ann gets the "away" and
+"delivered" notes over MeshCore.
+
+**One must know who "Bob" is.** It does if Bob has messaged One, or if
+an owner gave Bob a role (allow / block) on either bot (roles travel). A
+Sideband person who has only ever been a *guest* on Two is unknown to
+One: `@Bob` there answers "I don't know 'Bob'" (see section 7).
+
+### A shared room
+
+```mermaid
+sequenceDiagram
+  participant Bob as Bob (Sideband)
+  participant Two as RoboCore-Two
+  participant One as RoboCore-One (home of lobby)
+  participant Ann as Ann (MeshCore)
+  Note over One: owner: rset lobby federate yes
+  One->>Two: ROOM_OFFER lobby  (Two lists "lobby@One")
+  Bob->>Two: join lobby
+  Two->>One: ROOM_CMD join (Bob)
+  One->>Two: receipt "You're in lobby (2 members)"
+  Two->>Bob: LXMF answer
+  Bob->>Two: >lobby hello all
+  Two->>One: ROOM_CMD post
+  One->>One: stored as lobby #7
+  One->>Ann: MeshCore DM "[lobby] Bob: hello all" (parks if away)
+  Ann->>One: >lobby hi Bob
+  One->>Bob: LXMF "[lobby] Ann: hi Bob" (direct; parks if Bob is offline)
+```
+
+- The **home bot** (One) is the only authority: members, post numbers,
+  passwords, bans, read-only.
+- People on other bots use the room by name (`lobby`, or `lobby@One` if
+  they have a local room of the same name): `join`, `leave`,
+  `>lobby text`, `use lobby` + plain text, `who lobby`. The home bot
+  answers through their bot.
+- Fan-out: members near another bot's radio (MeshCore people heard by
+  Two) get posts **through that bot** (one `ROOM_DELIVER` per bot, which
+  then queues and parks per person); everyone else, including all LXMF
+  members, gets them from the home bot.
+- Waiting: each member's copy is queued and parked separately, so Ann
+  being away never holds up Bob, and the other way round.
+
+## 6. Channels
+
+MeshCore **channels** (Public, #test, Geeks) are radio broadcasts on one
+bot's mesh. Today:
+
+- The bot **logs** them (if `logged`) and anyone allowed can **play them
+  back** by DM, from either network: `last #test 20`, `days #test 2`
+  (one message over LXMF, numbered DMs over MeshCore).
+- LXMF people can't post into a channel or follow it live.
+- **Channel federation is not built.** The design (spec §9, phase 5) is
+  a **link** per channel, opt-in and off by default: text heard on
+  `fam` at one bot is re-posted on `fam` at the other as `[alice@One]
+  text`, best effort (channels have no ACKs), with loop protection, and
+  only between bots on **different** RF meshes (on the same mesh both
+  bots hear the channel already). Rooms are the federated, store-and-
+  forward way to talk as a group; channels stay local.
+
+## 7. Status
+
+| | |
+|---|---|
+| MeshCore commands, rooms, relay, parking | built, verified on air |
+| LXMF commands, LXMF people in rooms and relays, MeshCore ⇄ LXMF relay | built, verified on air (2026-12-09 21:14–21:19) |
+| LXMF direct only + announce resumes a parked person | built, tests pass; not yet seen on air |
+| Long relays / posts split into numbered parts | built, tests pass; not yet seen on air |
+| Federation: peers, heartbeat, up/down | built, **verified on air** (One ⇄ Two, 22:07) |
+| Federation: roles, HEARD, relay via a peer, receipts back | built, tests pass; **on-air test 2026-12-10** |
+| Federated rooms | built, tests pass; **on-air test 2026-12-10**. Delivery *through* a peer to its MeshCore people needs RoboCore-Two's radio |
+| Channel links (federated channels) | **not built** (spec §9) |
+
+Known gaps (also in [federation-build.md](federation-build.md)):
+
+- A Sideband person known to only one bot as a guest can't be named on
+  the other (roles travel, guests don't). Fix idea: share LXMF people's
+  names with peers like `HEARD` does for MeshCore people.
+- Relays parked on one bot aren't handed to another bot that later hears
+  the person.
+- A bot still tries its radio for anyone in its queue, even if it hasn't
+  heard them within `[federation] near_h` (24 h); it should park them
+  straight away.
+- From another bot: no catch-up on re-joining a shared room, no
+  `last ROOM`, no `mute`, no room admin.
+- Ann's radio and Ann's Sideband are two people; linking them is an idea,
+  not planned.

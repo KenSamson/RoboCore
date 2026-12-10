@@ -5,7 +5,9 @@ settings, what's verified, what's next). [SESSION_NOTES.md](SESSION_NOTES.md)
 is the full history (timeline, learnings, commits) — search it as needed.
 [README.md](README.md) is usage; [docs/user-guide.md](docs/user-guide.md)
 is for the people using the bot; [docs/robocore-spec.md](docs/robocore-spec.md)
-is the design for what's not built yet. [docs/new-pi-setup.md](docs/new-pi-setup.md)
+is the design for what's not built yet.
+[docs/system-overview.md](docs/system-overview.md) is the big picture:
+MeshCore + LXMF + several bots, who waits where, with diagrams. [docs/new-pi-setup.md](docs/new-pi-setup.md)
 is how to set up another Pi the same way; `bash check_setup.sh` on a Pi
 checks it (read-only).
 

@@ -123,6 +123,7 @@ tested).
 | `lxmfq.py` | the `lxmf_queue` table (in/out, states) and LXMF people (`users.kind = 'lxmf'`); used by both sides |
 | `lxmf_send.py` | send one LXMF message from the bot's identity (`--show` = its address; first run makes the identity). **Stop `robocore-lxmf` first** (one router per identity). First announce of a new identity makes a one-time proof-of-work stamp: ~2 min on a Pi Zero, saved after |
 | `check_setup.sh` | read-only check of a Pi against [docs/new-pi-setup.md](docs/new-pi-setup.md); RoboCore-One: 0 missing |
+| `docs/system-overview.md` | **the big picture** with diagrams: MeshCore + LXMF + federation, a MeshCore person on one Pi and a Sideband person on another, parking, rooms, channels, status and gaps |
 | `docs/federation-build.md` | **federation build log**: design, decisions, what's built, gotchas, next steps (read before touching federation) |
 | `docs/user-guide.md` | for people: private channels, new users, **permissions with examples**, commands, logging |
 | `docs/robocore-spec.md` | the design (config, channels, playback, users, rooms, relay, federation, DBs, phases, open questions) |
