@@ -21,7 +21,7 @@ db.set("channel:#quiet", "logged", "no", "t")
 find = lambda a: next(((i, n) for i, n in chans.items() if n.lower() in (a.lower(), "#" + a.lower().lstrip("#"))), None)
 now = int(time.time())
 for i in range(600):   # #test: 600 messages over the last 20 days
-    db.event("chan", "in", channel="#test", peer_name=f"user{i%5}", text=f"message {i}", ts=now - (600 - i) * 2880)
+    db.event("chan", "in", channel="#test", peer_name=f"user{i%5}", text=f"message {i}", ts=now - (600 - i) * 2880 + 5)  # +5 s: not on a day boundary
 db.event("chan", "in", channel="Geeks", peer_name="Ann", text="secret geek talk", ts=now - 60)
 for i in range(3): db.remember("#quiet", "Zed", f"ram {i}")
 E = DeliveryEngine(db, print, lambda *a, **k: None)
@@ -31,7 +31,7 @@ ann = E.user_id("a"*64, "Ann"); bob = E.user_id("b"*64, "Bob")
 req = lambda mode, text, role="user", uid=bob: P.request(db, mode=mode, words=text.split(), find_channel=find, role=role, user_id=uid)
 
 p = req("last", "#test"); ok(p.shown == 10 and "last 10 of 600" in p.reply, f"default 10: {p.reply!r}")
-ok(p.messages[0].startswith(short_time(now - 10*2880)) and "user0: message 590" in p.messages[0], f"oldest first, time + name: {p.messages[0].splitlines()[0]!r}")
+ok(p.messages[0].startswith(short_time(now - 10*2880 + 5)) and "user0: message 590" in p.messages[0], f"oldest first, time + name: {p.messages[0].splitlines()[0]!r}")
 ok(all(len(m.encode()) <= 150 for m in p.messages), "every DM <= 150 bytes")
 ok(len(p.messages) < 10, f"packed: 10 lines in {len(p.messages)} DMs")
 ok(p.messages[-1].endswith("end of #test (10)"), "footer at the end")

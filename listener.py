@@ -86,6 +86,7 @@ from datetime import datetime
 from meshcore import EventType, MeshCore
 
 import contacts
+import lxmfq
 import members
 import relay
 import rooms
@@ -629,6 +630,8 @@ USAGE = {  # how to use the commands that take something; help shows those you h
 async def cmd_help(mc: MeshCore, msg: dict) -> str | list[str]:
     role = msg.get("_role", "owner")
     cmds = commands_for(role, msg.get("pubkey_prefix", ""))
+    if msg.get("_lxmf"):
+        cmds = [c for c in cmds if c in LXMF_COMMANDS]
     out = pack(cmds, "Commands: ")
     hints = [u for c, u in USAGE.items() if c in cmds]
     if hints:
@@ -1356,7 +1359,11 @@ def pack_bar(parts: list[str]) -> list[str]:
 
 
 def sender_uid(mc: MeshCore, msg: dict) -> int | None:
-    """users.id of whoever sent this DM (None without a DB or full key)."""
+    """users.id of whoever sent this DM (None without a DB or full key).
+    None for LXMF senders too: rooms, relay and playback send to users.id
+    over MeshCore, which can't reach them yet."""
+    if msg.get("_lxmf") or mc is None:
+        return None
     contact = mc.get_contact_by_key_prefix(msg.get("pubkey_prefix", ""))
     pubkey = (contact or {}).get("public_key", "")
     if db.state is None or len(pubkey) != 64:
@@ -1655,6 +1662,121 @@ COMMANDS = {
     "unpark": cmd_unpark,
     "help": cmd_help,
 }
+
+
+# ---------- LXMF (Reticulum) ----------
+# lxmf_bot.py puts messages from LXMF addresses in the lxmf_queue table;
+# this loop runs them through the same roles and commands as MeshCore DMs
+# and puts the answers back for lxmf_bot to send. It runs whether or not
+# the radio is connected; commands that need the radio say so.
+
+# Commands that work over LXMF. Left out: the ones that queue MeshCore DMs
+# to the sender (playback, rooms posts/membership, relay, receipts,
+# channel membership, profiles) until the delivery engine can send over
+# LXMF (HANDOFF section 8 C1).
+LXMF_COMMANDS = {
+    "ping", "temp", "status", "channels", "info", "help", "rooms", "who",
+    "whois", "fields", "users", "describe", "advert", "reboot", "queue",
+    "contacts", "members", "bans", "ban", "unban", "chanpw", "addchan",
+    "delchan", "radd", "rdel", "rpw", "rset", "kick", "user", "setinfo",
+    "unpark", "allow", "deny", "block", "perms", "member",
+}
+# ... and of those, the ones that don't need the radio connected
+RADIO_FREE = {"ping", "temp", "help", "rooms", "who", "whois", "fields",
+              "users", "describe", "queue", "members", "bans", "user", "rset",
+              "rpw", "radd", "rdel", "chanpw", "setinfo"}
+LXMF_PREFIX = "lxmf:"  # msg["pubkey_prefix"] for LXMF senders (roles, own command lists)
+_mc: MeshCore | None = None  # the connected radio, None while it's away
+
+
+def lxmf_owners() -> set[str]:
+    """LXMF addresses with owner rights: [lxmf] owner_address and [lxmf] owners."""
+    out = {lxmfq.addr(a) for a in db.get_list("lxmf", "owners", [])}
+    out.add(lxmfq.addr(db.get("lxmf", "owner_address") or ""))
+    return {a for a in out if lxmfq.is_addr(a)}
+
+
+def lxmf_role(peer: str) -> str:
+    if peer in lxmf_owners():
+        return "owner"
+    r = lxmfq.role(db.state, peer)
+    if r == "blocked":
+        return "blocked"
+    return "user" if r in ("user", "admin", "owner") else "guest"
+
+
+async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
+    """One message from an LXMF address; returns the answer (None = ignored)."""
+    peer, text = row["peer"], (row["text"] or "").strip()
+    lxmfq.heard(db.state, peer, row.get("name"))
+    name = row.get("name") or lxmfq.name_of(db.state, peer) or peer[:12]
+    prefix = LXMF_PREFIX + peer
+    log(f"<- {name} (lxmf {peer[:12]}): {redact(text)!r}")
+    word = text.split()[0].lower() if text else ""
+    if text.startswith(">") and len(text) > 1:
+        word = "post"
+    elif text.startswith("@") and len(text) > 1:
+        word = "relay"
+    role = lxmf_role(peer)
+    can = [c for c in commands_for(role, prefix) if c in LXMF_COMMANDS]
+    if role == "blocked":
+        log(f"   ignored: {name} is blocked")
+        return None
+    if role == "guest":
+        if word not in can:
+            log(f"   ignored: {name} is a guest ('{word}' not public)")
+            return None
+        now = time.monotonic()
+        if now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
+            log(f"   ignored: {word} from {name} again within {PUBLIC_COOLDOWN_S}s")
+            return None
+        _public_reply_at[prefix] = now
+    global _msgs_since_boot, _msgs_since_report
+    _msgs_since_boot += 1
+    _msgs_since_report += 1
+    msg = {"pubkey_prefix": prefix, "text": text, "_lxmf": peer,
+           "_sender_name": name, "_role": role}
+    if word in can and mc is None and word not in RADIO_FREE:
+        return f"'{word}' needs the radio, which isn't connected right now."
+    try:
+        if word in can:
+            reply = await COMMANDS[word](mc, msg)
+        elif word in COMMANDS and word not in LXMF_COMMANDS:
+            reply = f"'{word}' works over MeshCore only for now. Try: help"
+        elif word in COMMANDS:
+            reply = f"'{word}' is for the owner. Try: help"
+        else:
+            reply = f"Unknown '{word[:20]}'. Try: help"
+    except Exception as exc:
+        reply = f"error: {exc}"
+    # LXMF has no 160-byte limit: the parts go out as one message
+    return "\n".join(reply) if isinstance(reply, list) else reply
+
+
+async def lxmf_loop() -> None:
+    """Answer LXMF messages from the queue (every second; settings every minute)."""
+    last_settings = time.monotonic()
+    while True:
+        try:
+            if time.monotonic() - last_settings > 60:
+                last_settings = time.monotonic()
+                if _mc is None:  # advert_loop reloads them while the radio is up
+                    load_settings()
+            for row in lxmfq.take_in(db.state) if db.state is not None else []:
+                try:
+                    reply = await handle_lxmf(_mc, row)
+                except Exception as exc:
+                    reply = f"error: {exc}"
+                if reply:
+                    lxmfq.put_out(db.state, row["peer"], reply, reply_to=row["id"])
+                    log(f"-> lxmf {row['peer'][:12]}: {reply[:120]!r}")
+                else:
+                    lxmfq.mark(db.state, row["id"], "done")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log(f"lxmf loop error: {exc}")
+        await asyncio.sleep(1)
 
 
 # ---------- Radio ----------
@@ -1979,6 +2101,7 @@ async def run_once() -> None:
     db.sync_radio(_self_info.get("name") or "radio", PORT, _self_info)
 
     adverts = sender = None
+    global _mc
     try:
         await mc.ensure_contacts()
         contacts.sync(db, mc.contacts or {})
@@ -1991,11 +2114,13 @@ async def run_once() -> None:
         engine.on_room_done = on_room_done  # tell authors how their room posts went
         engine.on_relay = on_relay          # tell senders when a relay is held / delivered
         sender = asyncio.create_task(engine.run(mc))
+        _mc = mc  # LXMF commands may use the radio now
         await send_reboot_notice(mc)
         adverts = asyncio.create_task(advert_loop(mc))
         await disconnected.wait()
         log("radio disconnected")
     finally:
+        _mc = None
         for task in (adverts, sender):
             if task is not None:
                 task.cancel()
@@ -2011,6 +2136,7 @@ async def main() -> None:
     if not await wait_for_ntp():
         log("NTP not synced; continuing, but radio clock will not be trusted")
 
+    lxmf_task = asyncio.create_task(lxmf_loop())  # LXMF commands, radio or not (kept referenced)
     while True:
         try:
             await run_once()

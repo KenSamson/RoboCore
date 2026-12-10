@@ -1,28 +1,37 @@
 #!/usr/bin/env python3
-"""RoboCore's LXMF (Reticulum) side: receive messages, collect them from the
-propagation node, announce regularly. Runs on its own (service
-robocore-lxmf), next to the MeshCore listener; needs the shared rnsd.
+"""RoboCore's LXMF (Reticulum) side: receive messages, pass them to the
+listener as commands, send the answers, collect from the propagation node,
+announce regularly. Service robocore-lxmf, next to the MeshCore listener;
+needs the shared rnsd.
 
     sudo bash systemd/install_lxmf.sh       # once: install the service
     sudo -n systemctl restart robocore-lxmf # after a code update
 
 What it does:
-  * receives LXMF messages sent straight to this bot's address;
-  * every [lxmf] sync_min minutes (5) asks [lxmf] propagation_node for
-    messages that waited there while the bot was away;
-  * announces at start, again after 3, 6 and 10 minutes (so phones and
-    nodes pick it up quickly), then every [lxmf] announce_min (30);
-  * logs every message to logs/lxmf.log and the log DB (kind 'lxmf');
-  * answers every sender with a short "got it" ([lxmf] ack = yes; set
-    `owner` to answer only [lxmf] owner_address, `no` for none): direct
-    first, via the propagation node only if direct fails. Commands over LXMF are the
-    next step (HANDOFF §8 C1), not built yet.
+  * receives LXMF messages sent straight to this bot's address, and every
+    [lxmf] sync_min minutes (5) asks [lxmf] propagation_node for messages
+    that waited there;
+  * puts each one in the lxmf_queue table; the listener runs it as a
+    command (same roles and commands as MeshCore DMs, see LXMF_COMMANDS in
+    listener.py) and queues the answer, which this sends: direct first,
+    via the propagation node only if direct fails;
+  * if the listener doesn't take a message within [lxmf] answer_s (20 s),
+    answers "commands are offline" itself (e.g. RoboCore-Two before its
+    listener runs);
+  * announces at start, after 3, 6 and 10 minutes, then every
+    [lxmf] announce_min minutes (30; at most 1440 = once a day);
+  * logs to logs/lxmf.log and the log DB (kind 'lxmf', transport lxmf).
+
+Reticulum calls back on its own threads; SQLite connections belong to the
+thread that made them, so callbacks only put work on a queue and the main
+loop does all database work.
 
 Identity: secrets/lxmf_identity (same one lxmf_send.py uses). Don't run
 lxmf_send.py while this runs: one LXMF router per identity at a time.
 """
 import functools
 import os
+import queue
 import signal
 import socket
 import sys
@@ -33,6 +42,7 @@ from datetime import datetime
 import RNS
 import LXMF
 
+import lxmfq
 import robodb
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,18 +52,24 @@ LOG_FILE = os.path.join(HERE, "logs", "lxmf.log")
 print = functools.partial(print, flush=True)
 PR_NAMES = {v: k[3:].lower() for k, v in vars(LXMF.LXMRouter).items()
             if k.startswith("PR_") and isinstance(v, int) and k not in ("PR_ALL_MESSAGES", "PR_PATH_TIMEOUT")}
+METHOD = {LXMF.LXMessage.DIRECT: "direct", LXMF.LXMessage.PROPAGATED: "via node",
+          LXMF.LXMessage.OPPORTUNISTIC: "opportunistic"}
 
-db = robodb.RoboDB()
+_log_lock = threading.Lock()
 
 
 def log(text: str) -> None:
     line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {text}"
-    print(line)
-    try:
-        with open(LOG_FILE, "a") as f:
-            f.write(line + "\n")
-    except OSError:
-        pass
+    with _log_lock:
+        print(line)
+        try:
+            with open(LOG_FILE, "a") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
+
+db = robodb.RoboDB(log=log)
 
 
 def setting(field: str, default=None):
@@ -61,9 +77,24 @@ def setting(field: str, default=None):
     return default if v in (None, "") else v
 
 
+def setting_int(field: str, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(hi, int(setting(field, default))))
+    except (TypeError, ValueError):
+        return default
+
+
 def hexhash(s):
-    s = (s or "").strip().strip("<>").lower()
-    return bytes.fromhex(s) if len(s) == 32 and all(c in "0123456789abcdef" for c in s) else None
+    s = lxmfq.addr(s)
+    return bytes.fromhex(s) if lxmfq.is_addr(s) else None
+
+
+def peer_name(h: bytes) -> str | None:
+    """Display name from their last announce, if we've heard one."""
+    try:
+        return LXMF.display_name_from_app_data(RNS.Identity.recall_app_data(h))
+    except Exception:
+        return None
 
 
 class Bot:
@@ -80,64 +111,79 @@ class Bot:
         self.node = hexhash(setting("propagation_node"))
         if self.node:
             self.router.set_outbound_propagation_node(self.node)
-        self.owner = hexhash(setting("owner_address"))
+        self.work: queue.Queue = queue.Queue()  # from Reticulum's threads to the main loop
         self.verbose = True
         log(f"{self.name}: LXMF address {RNS.prettyhexrep(self.dest.hash)}; "
             f"propagation node {RNS.prettyhexrep(self.node) if self.node else '(none)'}")
 
-    # ---------- inbound ----------
+    # ---------- inbound (Reticulum thread: no DB here) ----------
 
     def on_message(self, m: LXMF.LXMessage) -> None:
         try:
-            src = m.source_hash
-            text = m.content_as_string() if hasattr(m, "content_as_string") else m.content.decode("utf-8", "replace")
-            title = m.title_as_string() if hasattr(m, "title_as_string") else ""
-            how = {LXMF.LXMessage.DIRECT: "direct", LXMF.LXMessage.PROPAGATED: "via node",
-                   LXMF.LXMessage.OPPORTUNISTIC: "opportunistic"}.get(m.method, str(m.method))
-            sent = datetime.fromtimestamp(m.timestamp).strftime("%m-%d %H:%M") if m.timestamp else "?"
-            sender = RNS.prettyhexrep(src)
-            log(f"<- {sender} ({how}, sent {sent}): {(title + ': ') if title else ''}{text!r}")
-            db.event("lxmf", "in", text=text, peer_key=src.hex(), transport="lxmf",
-                     sender_ts=int(m.timestamp) if m.timestamp else None,
-                     info={"method": how, "title": title or None, "to": self.dest.hash.hex()})
-            ack = str(setting("ack", "yes")).lower()
-            if ack in robodb.YES or (ack == "owner" and src == self.owner):
-                self.send(src, f"{self.name} got your message ({how}, sent {sent}): {text[:60]}")
+            text = m.content_as_string()
+            title = m.title_as_string() or ""
+            self.work.put(("in", m.source_hash, text, title, METHOD.get(m.method, str(m.method)),
+                           m.timestamp, (m.hash or b"").hex()))
         except Exception as exc:
             log(f"message handler error: {exc}")
 
+    def got(self, src: bytes, text: str, title: str, how: str, ts, mid: str) -> None:
+        """Main loop: log it and queue it for the listener."""
+        peer = src.hex()
+        name = peer_name(src)
+        sent = datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if ts else "?"
+        body = f"{title}: {text}" if title and text else (text or title)
+        shown = lxmfq.redact(body)  # passwords never reach a log
+        log(f"<- {name or ''} {RNS.prettyhexrep(src)} ({how}, sent {sent}): {shown!r}")
+        db.event("lxmf", "in", text=shown, peer_key=peer, peer_name=name, transport="lxmf",
+                 sender_ts=int(ts) if ts else None, msg_id=mid or None,
+                 info={"method": how, "to": self.dest.hash.hex()})
+        if db.state is None:
+            self.send(src, f"{self.name}: can't take commands right now (no database).")
+        elif lxmfq.put_in(db.state, peer, body, mid or f"{peer}:{ts}:{hash(body)}", name) is None:
+            log("   duplicate, ignored")
+
     # ---------- outbound ----------
 
-    def send(self, to: bytes, text: str) -> None:
+    def send(self, to: bytes, text: str, row_id: int | None = None) -> None:
         rid = RNS.Identity.recall(to)
         if rid is None:
             RNS.Transport.request_path(to)
             log(f"   can't answer {RNS.prettyhexrep(to)} yet: key unknown (path requested)")
+            if row_id:
+                lxmfq.mark(db.state, row_id, "failed")
             return
         d = RNS.Destination(rid, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")
-        # Always try direct first (LXMF finds the path itself): a reply that
-        # only goes to the propagation node waits there until the phone
-        # syncs with that node, which Sideband may never do.
+        # Direct first (LXMF finds the path itself): a reply left only at the
+        # propagation node waits until the phone syncs with that node.
         if not RNS.Transport.has_path(to):
             RNS.Transport.request_path(to)
-        self._out(d, text, LXMF.LXMessage.DIRECT)
+        self._out(d, text, LXMF.LXMessage.DIRECT, row_id)
 
-    def _out(self, d, text, method):
-        who = RNS.prettyhexrep(d.hash)
+    def _out(self, d, text, method, row_id):
         direct = method == LXMF.LXMessage.DIRECT
         m = LXMF.LXMessage(d, self.dest, text, title="", desired_method=method)
-        m.register_delivery_callback(lambda x: log(
-            f"   reply to {who} " + ("delivered to the phone" if direct else "left at the propagation node")))
-        m.register_failed_callback(lambda x: self._fallback(d, text, direct))
+        m.register_delivery_callback(lambda x: self.work.put(("ok", d, row_id, direct)))
+        m.register_failed_callback(lambda x: self.work.put(("fail", d, text, row_id, direct)))
         self.router.handle_outbound(m)
-        log(f"-> {who} ({'direct' if direct else 'via node'}): {text!r}")
+        log(f"-> {RNS.prettyhexrep(d.hash)} ({'direct' if direct else 'via node'}): {text[:200]!r}")
+        db.event("lxmf", "out", text=text, peer_key=d.hash.hex(), transport="lxmf",
+                 info={"method": "direct" if direct else "via node", "row": row_id})
 
-    def _fallback(self, d, text, was_direct):
-        if was_direct and self.node:
+    def sent_ok(self, d, row_id, direct):
+        log(f"   reply to {RNS.prettyhexrep(d.hash)} "
+            + ("delivered to the phone" if direct else "left at the propagation node"))
+        if row_id:
+            lxmfq.mark(db.state, row_id, "delivered" if direct else "node")
+
+    def sent_fail(self, d, text, row_id, direct):
+        if direct and self.node:
             log("   direct reply failed; leaving it at the propagation node")
-            self._out(d, text, LXMF.LXMessage.PROPAGATED)
+            self._out(d, text, LXMF.LXMessage.PROPAGATED, row_id)
         else:
             log("   reply failed")
+            if row_id:
+                lxmfq.mark(db.state, row_id, "failed")
 
     # ---------- periodic ----------
 
@@ -153,18 +199,13 @@ class Bot:
             return  # one already running
         if not RNS.Transport.has_path(self.node):
             RNS.Transport.request_path(self.node)
-            log("propagation node: no path yet, requested")
         self.router.request_messages_from_propagation_node(self.ident)
         threading.Thread(target=self._sync_result, daemon=True).start()
 
     def _sync_result(self):
         end = time.time() + 120
-        seen = None
         while time.time() < end:
             st = self.router.propagation_transfer_state
-            if st != seen and self.verbose:
-                log(f"   sync: {PR_NAMES.get(st, st)}")
-            seen = st
             if st == LXMF.LXMRouter.PR_COMPLETE or st >= 0xf0:
                 break
             time.sleep(1)
@@ -175,17 +216,49 @@ class Bot:
                 log(f"propagation node: {got or 0} message(s) collected")
         else:
             log(f"propagation node sync: {PR_NAMES.get(st, st)}")
-        self.verbose = False  # step-by-step only for the first sync
+        self.verbose = False
+
+    def tick(self) -> None:
+        """Main loop work: callbacks, answers to send, timeouts."""
+        while True:
+            try:
+                item = self.work.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                if item[0] == "in":
+                    self.got(*item[1:])
+                elif item[0] == "ok":
+                    self.sent_ok(*item[1:])
+                elif item[0] == "fail":
+                    self.sent_fail(*item[1:])
+            except Exception as exc:
+                log(f"error: {exc}")
+        if db.state is None:
+            return
+        for row in lxmfq.take_out(db.state):
+            to = hexhash(row["peer"])
+            if to:
+                self.send(to, row["text"], row["id"])
+            else:
+                lxmfq.mark(db.state, row["id"], "failed")
+        for row in lxmfq.time_out(db.state, setting_int("answer_s", 20, 5, 3600)):
+            log(f"   nobody took message {row['id']} (listener not running?)")
+            to = hexhash(row["peer"])
+            if to:
+                self.send(to, f"{self.name} got your message, but can't run commands right now "
+                              "(its main program isn't running). Try again later.")
 
     def run(self) -> None:
-        sync_s = max(60, int(setting("sync_min", 5)) * 60)
-        every_s = max(300, int(setting("announce_min", 30)) * 60)
         start = time.time()
         early = [0, 180, 360, 600]  # quick announces after a start
-        last_ann = last_sync = -1e9
+        last_ann = last_sync = last_prune = -1e9
         time.sleep(2)
         while True:
             now = time.time()
+            # settings re-read each pass; announces at least once a day
+            every_s = setting_int("announce_min", 30, 5, 1440) * 60
+            sync_s = setting_int("sync_min", 5, 1, 1440) * 60
             if early and now - start >= early[0]:
                 early.pop(0)
                 self.announce(); last_ann = now
@@ -194,7 +267,12 @@ class Bot:
             if now - last_sync >= sync_s:
                 last_sync = now
                 self.sync()
-            time.sleep(5)
+            if now - last_prune >= 3600 and db.state is not None:
+                last_prune = now
+                lxmfq.resend_stuck(db.state)
+                lxmfq.prune(db.state)
+            self.tick()
+            time.sleep(0.5)
 
 
 def _stop(signum, frame):
@@ -205,8 +283,8 @@ def _stop(signum, frame):
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
-    db.open()
     os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+    db.open()
     try:
         Bot().run()
     except SystemExit as e:
