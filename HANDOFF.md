@@ -360,13 +360,14 @@ open questions.
    room; mute/last/catch-up/admin from Two). Real `ROOM_DELIVER` and
    handover to a peer's MeshCore people need RoboCore-Two's radio.
 3. **Web screens, bigger profiles, STATREP (design 2026-12-10, not built):**
-   [spec §22](docs/robocore-spec.md) — Flask + Gunicorn (HTTPS, LAN only)
+   [spec §22](docs/robocore-spec.md) — Flask + Gunicorn (plain HTTP for now, LAN only)
    as `robocore-web` on One; username + password (scrypt) + a login code
    by mesh DM; a one-DM **short status** (`st g text`) and a detailed
    STATREP (step-by-step mesh conversation or web form), every report
    kept; summary views `show_statreps.py` on the Pi and `statreps` on the mesh. **Waiting for the owner** to go over the profile
    fields (§22.4), the STATREP questions (§22.5) and §22.10 before any
-   coding. Then W1 (tables), W2 (STATREP over the mesh) first.
+   coding (§22.10 has the owner's other answers, 2026-12-10). Then W1
+   (tables), W2 (`st`, STATREP over the mesh, tags, reminders) first.
 3a. **Cloud backups to Mega (future work, owner's choice 2026-12-09):**
    plan and design in [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md)
    (rclone + crypt, nightly 03:45 on both Pis, keep 30, restore test).

@@ -776,16 +776,21 @@ databases could also live in RAM-backed caches; not needed on the Zero.
 | Service | `robocore-web` (systemd), its own process | a web bug or restart never touches the radio listener; restarting it sends nothing on air |
 | Code | `web/` package: `web/app.py`, `web/auth.py`, `web/templates/`, `web/static/` (one small CSS file, no CDN) | works offline on the LAN |
 | Data | the same `robocore.db` through `robodb` | settings changes logged as now; profile code shared with `profiles.py` |
-| Address | `https://RoboCore-One.local:8443` | home network only (22.3) |
+| Address | `http://RoboCore-One.local:8080` (HTTPS later, 22.3) | home network only (22.3) |
 
 ### 22.3 Home network only
 
 - Gunicorn binds to the LAN; the router forwards nothing to it. If remote
   access is ever wanted: Tailscale (or similar), never a port forward.
-- **HTTPS with a self-signed certificate** made on the Pi (`openssl`, 10
-  years, name `RoboCore-One.local`). Each browser warns once; after that
-  passwords never cross the Wi-Fi in clear text. The key lives in
-  `~/RoboCore/secrets/` (never in git, never printed).
+- **Plain HTTP for now** (owner, 2026-12-10): `http://RoboCore-One.local:8080`.
+  Passwords then cross the home Wi-Fi unencrypted (the Wi-Fi's own WPA2
+  encryption still covers the air), which is acceptable on a home network.
+  **HTTPS later is small:** making the certificate is one `openssl`
+  command on the Pi (self-signed, 10 years, name `RoboCore-One.local`,
+  key in `~/RoboCore/secrets/`), plus two Gunicorn options and the
+  cookie's `Secure` flag (`[web] https yes`). The only nuisance is that
+  each browser warns once per device. The design keeps everything else
+  the same either way.
 - A second check in the app: requests from outside private address ranges
   (`192.168/16`, `10/8`, `172.16/12`, `fe80::/10`, localhost) are refused,
   so a mistaken router setting still doesn't expose it.
@@ -868,10 +873,10 @@ newest report of either kind; their **current details** are from their
 newest detailed STATREP (shown with its age, since it may be older than
 the short status).
 
-**Name of the short command:** `status` is already taken (the bot's own
-status for owners), so the proposal is **`st`** (`st g all fine`,
-`st y power out`, `st` alone shows your current one), with `ok` as a
-one-word shortcut for `st g`. Owner: pick the name.
+**The short command is `st`** (owner, 2026-12-10; `status` is already the
+bot's own status): `st g all fine`, `st y power out`, `st r need help,
+tree on house`; `st` alone shows your current one. `ok` is a one-word
+shortcut for `st g` (proposal; easy to drop).
 
 **Summary and status views** (the owner's "who is red, yellow, green"):
 
@@ -897,14 +902,55 @@ one-word shortcut for `st g`. Owner: pick the name.
   latest details in full and their history), `--since 6h` (only reports
   in the last 6 hours count as current), `--area Lawrence` (by profile
   `loc`/`county`), `--csv` (everything, for a spreadsheet).
-- **Over the mesh** (owners/admins, or the "net control" role if there is
-  one, 22.10): `statreps` → the counts and the reds and yellows, packed
+- **Over the mesh** (anyone, short form only; 22.5b): `statreps` → the counts and the reds and yellows, packed
   into as few DMs as possible, e.g. `R1 Y2 G5 none3 | R Bob: tree on
   house, need help | Y Ann: power out, on generator | Y Carol: no water`;
-  `statreps all` adds the greens; `statrep NAME` → that person's status
-  and latest details.
+  `statreps all` adds the greens; `statrep NAME` → that person's status,
+  plus their latest details for owners and the `statrep` tag.
 - **On the web:** the status board (22.9) shows the same thing, with
   colours.
+
+### 22.5b Who may send and see STATREPs; reminders (owner, 2026-12-10)
+
+- **Anyone may send** a short status or a detailed STATREP, guests
+  included (useful in an emergency). Guests' reports are marked as
+  guests in the views.
+- **Anyone may see the short form**: each person's colour, the report's
+  age and their short line (`st`'s text). Over the mesh: `statreps` for
+  everyone. On the web: the board without details.
+- **The details** (all the category answers, history, the private
+  profile fields beside them) are for bot owners and people with a new
+  **tag**, `statrep` ("can see full STATREPs", e.g. net control).
+  - Tags are a new, general way to put people in groups: a `user_tags`
+    table (`user_id`, `tag`, `set_by`, `set_at`); owner commands
+    `tag NAME statrep`, `untag NAME statrep`, `tags` (who has which) and
+    the same on the web Person screen. Later tags can mean other things
+    (a CERT team, a neighbourhood), and `statreps` could filter by tag.
+  - Tags travel to peer bots like roles do (later, with STATREP
+    federation).
+- **Old reports drop out of the summary after 7 days** (`[statrep]
+  current_days 7`): after that, the person shows under NO REPORT (their
+  history keeps everything).
+- **Reminders when someone has no report in the last 24 hours**
+  (`[statrep] remind_h 24`, 0 = off):
+  - **Mesh:** when someone with no report in 24 h DMs the bot anything,
+    the bot answers as usual and then adds **one** reminder DM: `No STATREP
+    from you today: st g|y|r <a few words>, or statrep for the full one.`
+    At most once per person per 24 h (`last_reminded_at`), so it costs one
+    DM a day per active person, never to people who aren't talking to the
+    bot. Not sent while a STATREP conversation is going on.
+  - **Web:** a banner on the home page with a "send a STATREP" button.
+  - Nothing is ever broadcast: reminders only answer people who already
+    reached the bot.
+- **Who has and hasn't reported** (owner's request): the owner web screen
+  **"Reports in"** lists the people *expected* to report, split into
+  *reported in the last 24 h*, *1–7 days ago*, *not in 7 days* and *never*,
+  with name, call, area, last heard (and by which bot), and a button to
+  enter a report for them (taken by voice on a net). *Expected* = allowed
+  users (role user and up) plus anyone who has ever sent a report; an
+  owner can untick someone ("not expected"). The same on the Pi:
+  `./show_statreps.py --missing`, and over the mesh for owners:
+  `statreps missing`.
 
 ### 22.5 STATREP fields (owner: review and add to)
 
@@ -995,6 +1041,8 @@ bot:  Saved STATREP #57 (all G, power Y). Thanks. statrep me to see it.
 | `statreps` | one row per report, **never updated after saving; a correction is a new report** | `id`, `user_id`, `kind` (**short** / **full**, 22.5a), `created_at`, `via` (mesh/lxmf/web/owner), `entered_by`, `state` (complete/partial), `loc`, `grid`, `overall` and `status_text` (on the row itself, so the summary is one fast query) |
 | `statrep_values` | the answers | `statrep_id`, `field`, `value`, `note`; PK (`statrep_id`, `field`) |
 | `statrep_sessions` | mesh conversations in progress | `user_id` PK, `statrep_id` (the draft), `step`, `started_at`, `last_at` |
+| `user_tags` | groups of people (22.5b; first tag `statrep`) | `user_id`, `tag`, `set_by`, `set_at`; PK (`user_id`, `tag`) |
+| `statrep_expect` | owner's "not expected to report" ticks, and reminder times | `user_id` PK, `expected` (yes/no), `last_reminded_at` |
 | `web_accounts` | web logins | `user_id` PK (the person's radio/LXMF identity in `users`), `username` UNIQUE, `pw_hash`, `pw_set_at`, `created_at`, `last_login`, `fails`, `locked_until`, `state` (active/disabled) |
 | `web_codes` | one-time codes | `id`, `user_id`, `purpose` (setup / login / reset), `code_hash`, `created_at`, `expires_at`, `used_at`, `tries` |
 | `web_sessions` | signed-in browsers | `token_hash` PK, `user_id`, `created_at`, `last_seen`, `expires_at`, `csrf`, `remember_until`, `ip`, `agent` |
@@ -1006,15 +1054,19 @@ admin changes are events in the log DB.
 
 ### 22.8 Sign-in: username, password and a code by mesh DM
 
-**Account setup** (only people the bot already knows: anyone who has
-DMed it from a radio or Sideband; bot owners can turn on or off who may
-make an account, `[web] signup` = users / anyone known / owner-invites):
+**Account setup: owners make the accounts** (owner, 2026-12-10). Nobody
+can sign themselves up. A bot owner invites someone the bot already knows
+(they've DMed it from a radio or Sideband): `webinvite NAME` over the
+mesh, or "Invite" on the web Person screen. Owners invite themselves the
+same way. (`[web] signup owners`; `users` or `known` could open it up
+later without other changes.)
 
-1. On the mesh, DM the bot `web`. It answers with a setup code (6
-   digits, valid 15 minutes): `Web setup code 482913 (15 min). Open
-   https://RoboCore-One.local:8443/setup`.
+1. The bot DMs that person a setup code (6 digits, valid 24 hours):
+   `Web account: code 482913 (24 h). Open http://RoboCore-One.local:8080/setup`.
+   (Or they DM the bot `web` once invited, for a fresh code.)
 2. On the setup page, enter your mesh name and the code, then choose a
    username and password (at least 10 characters; no other rules).
+   Without an invite, `web` answers "Ask an owner for a web account".
 3. The account is tied to the radio (or Sideband address) that asked
    for the code: that's who you are on the web.
 
@@ -1023,9 +1075,10 @@ make an account, `[web] signup` = users / anyone known / owner-invites):
 1. Username and password.
 2. The bot DMs a **login code** (6 digits, 10 minutes) to that radio or
    Sideband; type it in. Five wrong codes and the code is void.
-3. Optional **"trust this browser for 30 days"**: skips the code (not the
-   password) on that browser. Bot owners/admins can be made to always
-   need the code (`[web] admin_always_code`).
+3. **"Trust this browser for 30 days"** (owner: yes, for now): skips the
+   code (not the password) on that browser for 30 days. A setting can make
+   owners always need the code later (`[web] admin_always_code`, default
+   no).
 
 If the code can't arrive (radio not heard for 24 h, so the bot won't
 spend airtime, or no radio at hand), the page says so. A bot owner can
@@ -1063,7 +1116,8 @@ person's web sessions end.
 
 | Screen | Does |
 |---|---|
-| Home | my latest STATREP (with colours), a "send a STATREP" button, my rooms, anything waiting for me |
+| Home | my current status and latest STATREP (with colours), a reminder banner if I have none in 24 h, "short status" and "full STATREP" buttons, my rooms, anything waiting for me |
+| Status board (short form) | everyone's colour, age and short line (anyone may see this, 22.5b) |
 | My profile | the 22.4 fields by section, each with its visibility (private / local / shared) |
 | STATREP | the 22.5 form, the answers from my last report filled in, one "save" |
 | My STATREP history | all my reports, newest first; open one to see it whole |
@@ -1073,7 +1127,8 @@ person's web sessions end.
 
 | Screen | Does |
 |---|---|
-| Status board | everyone's latest STATREP as a grid (people × categories, G/Y/R colours), oldest-report age, filter by red/yellow or by area; CSV export |
+| Status board | everyone's current status (last 7 days) grouped red / yellow / green / no report, with the short line; with the `statrep` tag or as owner also the categories as a G/Y/R grid; filter by area or tag; CSV export |
+| Reports in | who has and hasn't reported (24 h / 1–7 days / not in 7 days / never), expected-or-not ticks, "enter a report for them" (22.5b) |
 | Person | profile (private fields too), role, rooms, channel memberships, STATREP history, last heard (and by which bot), web account (disable, force reset) |
 | People | list/search; allow, deny, block, perms (the mesh commands, as buttons) |
 | Enter a STATREP for someone | for a report taken by voice on a net (`via owner`, `entered_by`) |
@@ -1082,29 +1137,26 @@ person's web sessions end.
 | Settings | the `config` table, grouped by topic, each with its note (changes logged as with `set_config.py`) |
 | System | the `check_live.sh` items, the delivery queue, peers up/down, recent errors, last backup |
 
-### 22.10 Questions for the owner (before coding)
+### 22.10 Owner's answers (2026-12-10) and what's still open
 
-1. **Fields:** edit the 22.4 and 22.5 tables (drop / add / reword).
-   Anything else you know you'll want later?
-2. **Who may make a web account:** anyone the bot knows, only allowed
-   users (role user and up), or only people an owner invites?
-3. **STATREP from guests:** may anyone on the mesh send a STATREP (useful
-   in an emergency), or only allowed users?
-4. **Who sees STATREPs:** only bot owners/admins, or also a new
-   "net control" role? Should people see each other's overall G/Y/R?
-5. **Federation:** keep STATREPs on the bot they were sent to, or later
-   share them to peer bots (e.g. One collects everyone's)? (Design leaves
-   room; not in the first build.)
-6. **HTTPS with a self-signed certificate** (one browser warning per
-   device), or plain HTTP on the home network?
-7. **"Trust this browser for 30 days"** for the mesh code: yes, or always
-   ask for the code?
-8. **Short status command name:** `st` (+ `ok` for "st g"), or something
-   else? And should a short status older than N hours drop to "no
-   report" in the summary (`--since` default)?
-9. **A STATREP request:** should an owner be able to ask everyone for a
-   STATREP at once (e.g. `statrep ask`, a DM to every allowed user, or a
-   post in a channel)? Mind the airtime.
+| Question | Answer |
+|---|---|
+| Short status command | **`st`** (22.5a) |
+| Who may make a web account | **owners make them** (invite with `webinvite NAME`; 22.8). *Reading: owners create accounts for people, not "only owners have accounts"; confirm* |
+| STATREPs from guests | **yes**, anyone may send (22.5b) |
+| Who sees STATREPs | **anyone sees the short form**; full details for owners and the new `statrep` **tag** (22.5b) |
+| HTTPS | **plain HTTP for now**; HTTPS later is a small switch (22.3) |
+| Trust this browser 30 days | **yes**, skips the mesh code for now (22.8) |
+| Summary drop-off | **7 days** (22.5b) |
+| Asking for STATREPs | a **reminder** on the mesh and web when someone has none in 24 h, and an owner screen of who has and hasn't reported (22.5b) |
+
+**Still open:**
+
+1. **Fields:** edit the 22.4 profile and 22.5 STATREP tables (drop / add /
+   reword). This is the main thing before coding.
+2. Federation of STATREPs (keep them on the bot they were sent to, or
+   later collect them on one bot): not in the first build.
+3. `ok` as a shortcut for `st g`: keep or drop?
 
 ### 22.11 Build order (after the owner signs off the fields)
 
@@ -1114,11 +1166,11 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 | Step | Delivers | Needs the web? |
 |---|---|---|
 | W1 | schema: `profile_fields` (seeded from 22.4; `[user-fields]` moved over), `statrep_*` tables; `fields` / `set` use the new definitions | no |
-| W2 | **short status** (`st`, 22.5a), **STATREP over the mesh** (22.6), the owner's `statreps` / `statrep NAME`, and **`show_statreps.py` on the Pi** | no |
-| W3 | web skeleton: `robocore-web` service, HTTPS, LAN-only check, accounts, `web` / `web reset` / mesh login codes, sessions | yes |
+| W2 | **short status** (`st`, 22.5a), **STATREP over the mesh** (22.6), `statreps` / `statrep NAME` / `statreps missing`, tags (`tag`, `untag`, `tags`), the 24 h reminder, and **`show_statreps.py` on the Pi** | no |
+| W3 | web skeleton: `robocore-web` service (HTTP), LAN-only check, accounts by owner invite (`webinvite`), `web` / `web reset` / mesh login codes, trusted browsers, sessions | yes |
 | W4 | My profile, Account | yes |
 | W5 | STATREP form and my history | yes |
-| W6 | admin: status board, person, people, enter for someone, fields | yes |
+| W6 | admin: status board, **reports in**, person (tags, invite), people, enter for someone, fields | yes |
 | W7 | admin: rooms/channels, settings, system; `check_live.sh` and `check_setup.sh` learn about `robocore-web` | yes |
 
 W1 and W2 are useful on their own (STATREPs over the mesh, no web at
