@@ -79,6 +79,7 @@ class Bot:
         if self.node:
             self.router.set_outbound_propagation_node(self.node)
         self.owner = hexhash(setting("owner_address"))
+        self.verbose = True
         log(f"{self.name}: LXMF address {RNS.prettyhexrep(self.dest.hash)}; "
             f"propagation node {RNS.prettyhexrep(self.node) if self.node else '(none)'}")
 
@@ -140,23 +141,29 @@ class Bot:
             return  # one already running
         if not RNS.Transport.has_path(self.node):
             RNS.Transport.request_path(self.node)
+            log("propagation node: no path yet, requested")
         self.router.request_messages_from_propagation_node(self.ident)
         threading.Thread(target=self._sync_result, daemon=True).start()
 
     def _sync_result(self):
         end = time.time() + 120
+        seen = None
         while time.time() < end:
             st = self.router.propagation_transfer_state
+            if st != seen and self.verbose:
+                log(f"   sync: {PR_NAMES.get(st, st)}")
+            seen = st
             if st == LXMF.LXMRouter.PR_COMPLETE or st >= 0xf0:
                 break
             time.sleep(1)
         st = self.router.propagation_transfer_state
         got = self.router.propagation_transfer_last_result
         if st == LXMF.LXMRouter.PR_COMPLETE:
-            if got:
-                log(f"propagation node: {got} message(s) collected")
+            if got or self.verbose:
+                log(f"propagation node: {got or 0} message(s) collected")
         else:
             log(f"propagation node sync: {PR_NAMES.get(st, st)}")
+        self.verbose = False  # step-by-step only for the first sync
 
     def run(self) -> None:
         sync_s = max(60, int(setting("sync_min", 5)) * 60)
