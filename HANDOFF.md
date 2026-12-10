@@ -40,10 +40,10 @@ extending MeshCore *through the bot*, never by bridging packets.
 | GitHub | https://github.com/KenSamson/RoboCore — **public**, branch `main` |
 | Dev PC | Windows 11, repo at `C:\Users\ka0pi\Documents\Dev\RoboCore-1` |
 | Pi | `ssh radiomanalpha@RoboCore-One.local` (key auth from the PC); checkout `~/RoboCore`, venv `~/RoboCore/.venv` |
-| Second Pi | **RoboCore-Two** (`RoboCore-Two.local`, 192.168.216.84): no radio yet. Code, venv, DBs (`[bot] tag` R2), backup cron, rnsd (10 interfaces up), sudo rules, logrotate, persistent journal done; listener **running without a radio** since 21:00 (LXMF commands work; radio commands say it isn't connected); **LXMF bot `robocore-lxmf` running** (its own address). `check_setup.sh`: only the radio missing. Next: plug in the radio (the listener connects by itself) → `setup_radio.py` (listener stopped) → channels ([docs/new-pi-setup.md](docs/new-pi-setup.md) steps 5, 10–12) |
+| Second Pi | **RoboCore-Two** (`RoboCore-Two.local`, 192.168.216.84): no radio yet. Code, venv, DBs (`[bot] tag` R2), backup cron, rnsd (10 interfaces up), sudo rules, logrotate, persistent journal done; listener **running without a radio** since 21:00 (LXMF commands work; radio commands say it isn't connected); **LXMF bot `robocore-lxmf` running** (its own address). `check_setup.sh`: only the radio missing. **Federation peer of RoboCore-One** since 22:07 (§15). Next: plug in the radio (the listener connects by itself) → `setup_radio.py` (listener stopped) → channels ([docs/new-pi-setup.md](docs/new-pi-setup.md) steps 5, 10–12) |
 | Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
 | Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off), `robocore-lxmf` (the LXMF bot, after rnsd; on both Pis) — all enabled at boot |
-| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms + LXMF queue, schema v8), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
+| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms + LXMF queue + federation tables, schema v9), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
 | Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`), `logs/backup.log` |
 | Backups | `~/RoboCore/backups/<date-time>/`, nightly 03:30 (user crontab, `# robocore-backup`), newest 30 kept. **Off-Pi copy** at 03:35 to RoboCore-Two `~/RoboCore-One-backups/` (`copy_backups.sh`; One's key `~/.ssh/robocore_backup` is locked on Two to `rrsync -wo -no-del -no-overwrite` on that folder); Two prunes to 60 at 03:50. All in `logs/backup.log` on each Pi |
 | System journal | **Persistent since 2026-12-09 18:57** (`/var/log/journal`, capped at 200 MB). Raspberry Pi OS sets `Storage=volatile` in `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`; overridden by `/etc/systemd/journald.conf.d/50-robocore-persistent.conf` (`Storage=persistent`, `SystemMaxUse=200M`). `journalctl --list-boots`, `journalctl -b -1` = the previous boot |
@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (299 cases in
+**Test without airtime first: `python tests/run_tests.py`** (354 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -118,9 +118,12 @@ tested).
 | `radio_info.py`, `sync_radio_time.py`, `grant_telemetry.py`, `setup_radio.py` | radio utilities (stop the listener first); `setup_radio.py` sets name/position/LoRa settings |
 | `systemd/`, `logrotate/` | service units and installers: `install_service.sh` (listener + its sudo rule + reboot rule + logrotate + persistent journal), `install_rnsd.sh`, `install_lxmf.sh` (LXMF bot service + sudo rule + logrotate), `install_cron.sh` (nightly backup, no sudo), `journald-robocore.conf`; log rotation |
 | `lxmf_bot.py` | the LXMF (Reticulum) side, service `robocore-lxmf`: receives messages (direct, and from `[lxmf] propagation_node` every `sync_min`), puts them in `lxmf_queue` for the listener, sends the answers (direct first, node only as fallback); answers "can't run commands right now" itself if nobody takes a message in `answer_s`; announces at start/+3/+6/+10 min then every `announce_min` (max a day). All DB work in its main loop (Reticulum's callback threads can't use the SQLite connection). Logs `logs/lxmf.log` + log DB (kind `lxmf`, transport lxmf), passwords masked. Identity `secrets/lxmf_identity` (600) — §14 |
+| `federation.py` | bot ↔ bot over LXMF (§15): peers (`bots`), outbox `fed_out` with retry, dedupe `fed_seen`, HELLO + PING/PONG heartbeat, roles shared (ROLE/ROLES), who heard whom (HEARD → `fed_heard`), `route()`/`where()` for relays, DM type; `peers`/`peer` commands call it |
+| `fedrooms.py` | federated rooms (§15): `rset ROOM federate yes\|no`, offers, proxy rows (`lobby@One`), forwarded join/leave/post/who, `fanout()` (local + one ROOM_DELIVER per peer) |
 | `lxmfq.py` | the `lxmf_queue` table (in/out, states) and LXMF people (`users.kind = 'lxmf'`); used by both sides |
 | `lxmf_send.py` | send one LXMF message from the bot's identity (`--show` = its address; first run makes the identity). **Stop `robocore-lxmf` first** (one router per identity). First announce of a new identity makes a one-time proof-of-work stamp: ~2 min on a Pi Zero, saved after |
 | `check_setup.sh` | read-only check of a Pi against [docs/new-pi-setup.md](docs/new-pi-setup.md); RoboCore-One: 0 missing |
+| `docs/federation-build.md` | **federation build log**: design, decisions, what's built, gotchas, next steps (read before touching federation) |
 | `docs/user-guide.md` | for people: private channels, new users, **permissions with examples**, commands, logging |
 | `docs/robocore-spec.md` | the design (config, channels, playback, users, rooms, relay, federation, DBs, phases, open questions) |
 | `docs/room-server-research.md`, `docs/reticulum-relay.md` | research behind the spec |
@@ -144,6 +147,7 @@ descriptions/roles). The bot re-reads within a minute.
 | `contacts` | `free` 10 (slots kept empty), `tidy_min` 10 (0 = never automatically), `max_drop` 20, `readd` yes, `add_new` yes, `keep` (pinned names/keys), `max` 100 (only if the radio doesn't say; RoboCore-One says 160) — §13 |
 | `room:*` / `room:<name>` | `description`, `logged` yes, `keep` 500, `catchup_max` 100, `ttl_days` 15, `max_members` 32, `playback` members, `summary` held (§11) |
 | `lxmf` | `owner_address` (the owner's Sideband address), `propagation_node`, `display_name` (RoboCore-One / RoboCore-Two), `ack` yes/owner/no, `sync_min` 5, `announce_min` 30 (max 1440), `answer_s` 20 (wait for the listener before saying commands are offline), `owners` (more owner addresses). Set per Pi (`--new`), not seeded; addresses are kept out of git |
+| `federation` | `tag` (empty = hostname's last part: One/Two), `heartbeat_min` 10 (down after 3 missed), `retry_min` 5, `ttl_days` 7, `near_h` 24 |
 | `users`, `user-fields` | `user-fields`: profile fields; `users`: sign-up settings for features not built yet |
 
 ## 6. Commands (DM to RoboCore-One)
@@ -152,7 +156,7 @@ descriptions/roles). The bot re-reads within a minute.
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
 | allowed users | + relay (`@NAME text`, `re text`, `receipts on\|off`), rooms (`rooms`, `join`/`leave ROOM`, `>ROOM text`, `use ROOM\|-`, `who ROOM`, `mute ROOM 2h\|off`, `last`/`days ROOM`), `join`, `leave`, `verify`, `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
-| owner | + room admin (`radd`, `rdel`, `rpw`, `rset`, `kick`, `member add\|del ROOM NAME [reader\|owner]`, `ban NAME ROOM`), `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>`, `contacts [tidy\|drop NAME\|add NAME\|keep NAME\|keep -NAME]` |
+| owner | + federation (`peers`, `peer add TAG <LXMF address>`, `peer del TAG`), room admin (`radd`, `rdel`, `rpw`, `rset` incl. `rset ROOM federate yes\|no`, `kick`, `member add\|del ROOM NAME [reader\|owner]`, `ban NAME ROOM`), `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>`, `contacts [tidy\|drop NAME\|add NAME\|keep NAME\|keep -NAME]` |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 
 How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-permissions-owner).
@@ -270,7 +274,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 299 cases in 8 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 354 cases in 9 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -344,17 +348,15 @@ open questions.
    parts (§11, §12; spec question 8 answered). Still to test on air: a
    long Sideband relay and room post (owner-tests.md §2, §3), and
    one side offline for a long time (parking over LXMF is covered by tests).
-2. **Phase 4, federation (bot ↔ bot over LXMF).** Owner's design rules
-   (2026-12-09 21:50): spec §10.1 (identity shared, radio reachability
-   local, heard ≤ 24 h incl. announces, no propagation node, rooms local
-   by default with `federate yes|no`, roles follow people). Needs a **second
-   RoboCore**: one of the owner's other machines with a companion radio,
-   ideally on a different RF mesh.
-   - Add bot tags and a `peer add/del/list` command.
-   - The roster exchange shares only people with `share on`.
-   - Cross-bot relay `@bob@KC`, with RECEIVED / DELIVERED / HELD receipts.
-   - Federated rooms: the home bot assigns `seq`; one copy goes per
-     peer bot.
+2. **Phase 4, federation (bot ↔ bot over LXMF) — BUILT 2026-12-09
+   22:00–22:23** (M1–M4, §15, build log [docs/federation-build.md](docs/federation-build.md)).
+   One and Two are peered; hellos and heartbeats verified on air.
+   **Next:** the owner's on-air tests (relay via Two; a federated room),
+   then the follow-ups listed in the build log (hand parked relays to a
+   peer that hears the person; relay limit counting relays sent to a peer;
+   no radio send to someone not heard within `near_h`; catch-up, `last`,
+   `mute` and room admin from a peer). Real `ROOM_DELIVER` to a peer's
+   MeshCore people needs RoboCore-Two's radio.
 3. **Phase 5, private channel links:** `link fam@KC <-> fam@STL`, best
    effort, with loop prevention (spec §9). Only for bots on different
    meshes.
@@ -693,4 +695,46 @@ phone <--LXMF (direct, else node)-- lxmf_bot.py <--(lxmf_queue 'out')----+ COMMA
   Sideband (one message), Sideband → `@RadioManAlpha` (MeshCore, 0.6 s),
   MeshCore → `@RadioManAlpha_p` (LXMF, 1.4 s), room `lxtest` made over
   LXMF, joined over MeshCore, MeshCore post reached Sideband (1.9 s).
+
+## 15. Federation: how it works
+
+Built 2026-12-09 22:00–22:23; full design, decisions and gotchas in
+[docs/federation-build.md](docs/federation-build.md) (read it first).
+Spec §10, §10.1.
+
+```
+RoboCore-One listener ── fed_out ──> lxmf_queue (kind fed) ──> lxmf_bot ══LXMF robocore/1══> lxmf_bot ──> lxmf_queue ──> RoboCore-Two listener
+                       <── fed.step() every second: inbound, results, heartbeat, outbox ──>
+```
+
+- **Peers:** `bots` rows; this bot is `is_self`, its tag from
+  `[federation] tag` (One / Two). Explicit on both sides: `peer add TAG
+  <LXMF address>` (owner; bot addresses are the first line of each
+  `lxmf.log`, kept out of git). Any number of peers, full mesh, no
+  forwarding between bots.
+- **Wire:** LXMF title `robocore/1`, JSON `{"v":1,"id","ts","from","t",...}`.
+  Types: HELLO, PING/PONG, ROLE/ROLES, HEARD, DM (relay/receipt),
+  ROOM_OFFER/CLOSE/CMD/DELIVER. Non-peers: ignored and logged with the
+  `peer add` line to use.
+- **Delivery between bots:** direct only; failed → queued again, retried
+  every `retry_min` or at once when the peer is seen (message or
+  announce); expire after `ttl_days`. Heartbeat PING every
+  `heartbeat_min`; up/down changes logged; `peers` shows it.
+- **People:** roles follow people (last change wins by `users.role_ts`;
+  owners per bot, never sent). Each bot tells its peers whom its radio
+  heard (`fed_heard`, at most every 30 min per person).
+- **Relays:** `fed.route(key)`: whoever heard the person most recently
+  (this radio, a peer's radio, or the bot their last relay came from)
+  delivers; LXMF people always from here. Notes come back as receipts;
+  `re` works across.
+- **Rooms:** local unless `rset ROOM federate yes` on the home bot; the
+  home bot keeps all room state; peers keep a proxy row (`lobby@One`) and
+  forward `join`/`leave`/posts/`who`; `use` works on a proxy. Fan-out:
+  members near a peer go as one ROOM_DELIVER per peer.
+- **Deploying a schema change:** back up, restart `robocore-listener`
+  first (it migrates), then `robocore-lxmf` (one unit per sudo command).
+- **Tests:** `tests/test_federation.py` (55 cases: two DBs, a fake wire).
+- **Verified on air:** peering, HELLO both ways, PING/PONG, up/down
+  (22:07). **Not yet:** a relay via a peer, a federated room (steps in the
+  build log, 22:15 and 22:23 entries).
 

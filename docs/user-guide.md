@@ -1025,6 +1025,29 @@ your app announces itself.
 Not over LXMF: `where` and `verify`. If the bot's main program is down
 you get "can't run commands right now" after about 20 seconds.
 
+### Other RoboCores (federation)
+
+There are two RoboCore bots now, **RoboCore-One** and **RoboCore-Two**,
+and more can join. They talk to each other over Reticulum, so:
+
+- **Your rights follow you.** If either bot's owner allows or blocks you,
+  that holds on both. Each bot keeps its own owners.
+- **`@name` reaches people near the other bot.** The bot that heard them
+  most recently sends it on its own radio; they see `[You] text` from that
+  bot. The away/delivered notes come back to you, and `re` works back.
+- **Shared rooms.** Rooms belong to one bot and stay local unless its
+  owner shares them. A shared room shows in `rooms` on the other bots as
+  `lobby@One`. From any bot you can `join lobby`, `leave lobby`,
+  `>lobby text`, `use lobby` and `who lobby`. The room's home bot
+  decides (passwords, bans, read-only) and its answer comes to you
+  through your bot. If your bot has its own room with the same name, use
+  `lobby@One` for the shared one. Not yet from another bot: `last lobby`,
+  `mute`, catching up after you come back, and room admin commands.
+- **Owner:** `peers` (each bot: up or DOWN, last seen, anything waiting),
+  `peer add TAG <its LXMF address>` and `peer del TAG` (both bots must add
+  each other), `rset ROOM federate yes|no` (share a room or make it local
+  again).
+
 ## 9. What gets logged
 
 - **Logged channels** (all of them today, including Geeks): every message's

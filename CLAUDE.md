@@ -105,6 +105,11 @@ ssh radiomanalpha@RoboCore-One.local
   run on other threads: no DB calls there. Stop it before running
   `lxmf_send.py` (one router per identity). The phone's
   address and the propagation node live in `[lxmf]` on each Pi, never in git.
+- **Federation** (`federation.py`, `fedrooms.py`; One and Two are
+  peers): read [docs/federation-build.md](docs/federation-build.md)
+  first and add to its log as you go. After a schema change restart the
+  listener first (it migrates), then robocore-lxmf. The bots' LXMF
+  addresses stay out of git too.
 - **`logrotate`** is `/usr/sbin/logrotate` (not on the user PATH).
 - Use the meshcore_py version on the Pi (`meshcore` 2.3.24) as the API
   reference: read its source under `~/RoboCore/.venv/lib/python3.13/site-packages/meshcore/`

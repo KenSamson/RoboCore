@@ -248,6 +248,13 @@ per_hour` 100. Remote addresses (`@bob@B`, `@lxmf:`) wait for §10.
 
 ## 10. Federation protocol (bot ↔ bot over Reticulum)
 
+**Built 2026-12-09** (`federation.py`, `fedrooms.py`): see
+[federation-build.md](federation-build.md) for what was built and how it
+differs from this design (no `ROSTER`/`share` filter yet: roles and
+`HEARD` are shared instead; no `@bob@KC` syntax: `@bob` is routed to
+whichever bot heard Bob last; `ROOM_CMD`/`ROOM_DELIVER` instead of
+`ROOM_POST`/`ROOM_JOIN`).
+
 - **Transport: LXMF** between bot identities. It gives sender
   authentication (signed), encryption, delivery confirmation, and
   store-and-forward via propagation nodes when a peer is offline. Payload in
@@ -699,7 +706,7 @@ text) so a copy of it alone is enough for searches and recaps.
 | 1 | Playback `last`/`days`/`stop`; profile commands (`me`, `set`, …); `get`/`set` config; local DM relay `@name`, mailbox, parking, receipts | RadioManAlpha ↔ a second local node |
 | 2 | Local rooms (join/post/catch-up/reports), room-server-style CLI | 2–3 local members |
 | 3 | Reticulum people as addresses (LXMF in/out) | Sideband/MeshChat user ↔ RadioManAlpha |
-| 4 | Federation: peers, roster, cross-bot DMs, federated rooms | **needs a second RoboCore** |
+| 4 | Federation: peers, roster, cross-bot DMs, federated rooms | **built 2026-12-09** (M1–M4, [federation-build.md](federation-build.md)); peering and heartbeats verified on air; relay and room tests pending |
 | 5 | Private channel links | two bots on different meshes |
 | 6 | Second radio | second companion radio on the hub |
 

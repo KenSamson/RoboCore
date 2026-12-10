@@ -147,7 +147,7 @@ scp -r radiomanalpha@RoboCore-One.local:RoboCore/secrets $HOME\RoboCore-secrets
 ## Tests
 
 ```bash
-python tests/run_tests.py          # all suites (299 cases, ~2 min), fake radio, throwaway data
+python tests/run_tests.py          # all suites (354 cases, ~2 min), fake radio, throwaway data
 python tests/run_tests.py rooms -v # one suite, every line
 ```
 
@@ -184,9 +184,17 @@ LXMF too, so rooms and `@name` work across both networks), sends them, and
 announces regularly; it sends direct only (someone it can't reach is
 parked until they message the bot or their app announces); log
 `logs/lxmf.log`. `lxmf_send.py` sends one
-message (stop the service first). The MeshCore⇄Reticulum relay
-is designed ([docs/reticulum-relay.md](docs/reticulum-relay.md),
-[docs/robocore-spec.md](docs/robocore-spec.md)) but not built.
+message (stop the service first).
+
+## Federation (several RoboCores)
+
+Bots that `peer add` each other (owner command, both sides) talk over
+LXMF (`federation.py`): a heartbeat every 10 minutes (`peers` shows up or
+DOWN), roles that follow people, who each radio heard, `@name` delivered
+by whichever bot heard that person last, and rooms shared with
+`rset ROOM federate yes` (`fedrooms.py`; local by default). Settings in
+`[federation]`. Design and build log:
+[docs/federation-build.md](docs/federation-build.md).
 
 ## Handy Pi commands
 

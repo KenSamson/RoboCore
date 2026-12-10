@@ -134,6 +134,11 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 22:35 | Docs pass for federation: HANDOFF §15 + code map/settings/plan, user guide "Other RoboCores", spec §10/§20 status, README, CLAUDE.md. On-air relay and room tests left for 2026-12-10 |
+| 22:23 | **Federation M4 deployed** (`51b36db`): federated rooms, `rset ROOM federate yes\|no`, proxy rooms `lobby@One`, forwarded join/leave/post/who/use, one ROOM_DELIVER per peer. Tests 354/354 |
+| 22:15 | **Federation M2 + M3 deployed** (`fe2f2f2`, `325dbce`): roles follow people (last change wins), HEARD, relays to people near another bot (DM), notes back, `re` across |
+| 22:07 | **Federation M1 on air** (`ba1eba7`, state v9, DBs backed up 22:05): One and Two peered, HELLO both ways, PING/PONG, "peer Two is UP". One's lxmf_bot had started without its DB during the migration and dropped Two's first hellos; restarted; it now retries the DB every minute |
+| 22:00 | Owner: "LXMF it is. start building federation ... take good notes"; also a heartbeat, and plan for 3+ Pis. Build log started: [docs/federation-build.md](docs/federation-build.md) |
 | 21:54 | **LXMF direct only** (`bf12297`, listener + robocore-lxmf restarted on both Pis): no propagation node for sends; a failed send parks; an announce from a parked person resumes them. Owner's federation rules written to spec §10.1 (`00661f7`). Tests 299/299. Not yet seen on air: a park and an announce-resume |
 | 21:40 | **Long room posts split** (`338485e`, both listeners restarted): numbered posts of their own, up to `[room:*] max_parts` 4; one summary after the last. Tests 297/297. **Not tested on air yet** (owner-tests.md §2) |
 | 21:33 | Owner tried `use lxtest` then `-` / `- - -` to stop: those were posted to the room (the stop is `use -`); user guide now says so. Long-relay test postponed by the owner (owner-tests.md §2, "to test later") |
@@ -314,6 +319,17 @@ Pi health at last check: never throttled (`0x0`), ~35–37 °C, ~210 MB RAM
 available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 
 ## Learnings / gotchas
+
+- **A second process can open the DB mid-migration.** robocore-lxmf
+  restarted while the listener (or itself) migrated to v9 and ran without
+  a DB, silently dropping messages it had already acked on the LXMF level.
+  Restart the listener first after a schema change; lxmf_bot now retries
+  the DB every minute and logs it.
+- **`sudo -n systemctl restart a b`** needs a password: the sudo rules
+  allow one unit per command.
+- **Ordering by a 1-second timestamp** isn't ordering: rows made in the
+  same second come back in any order (a test picked the wrong `fed_out`
+  row). Select by content, or keep a sequence when order matters.
 
 - **Raspberry Pi OS keeps the system journal in RAM** (`Storage=volatile`
   in a `/usr/lib` drop-in), so after a hang or power cut there's no record
@@ -679,4 +695,11 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `0f322e2` `1fbd507` | Docs: long room posts |
 | `00661f7` | Spec §10.1: federation rules |
 | `bf12297` | LXMF direct only; announces resume parked people |
-| (this commit) | Docs: LXMF direct only |
+| `6146d02` | Docs: LXMF direct only |
+| `ba1eba7` | Federation M1: peers, robocore/1 messages, outbox, heartbeat (state v9) |
+| `fe2f2f2` | Federation M2: roles shared, HEARD |
+| `325dbce` | Federation M3: relays via peers |
+| `10b2aee` | Build log: M2/M3 deployed, test steps |
+| `51b36db` | Federation M4: federated rooms |
+| `8e146a6` | Build log: M4 deployed, tomorrow's tests |
+| (this commit) | Docs pass: federation |
