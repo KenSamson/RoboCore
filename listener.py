@@ -2137,13 +2137,24 @@ async def main() -> None:
         log("NTP not synced; continuing, but radio clock will not be trusted")
 
     lxmf_task = asyncio.create_task(lxmf_loop())  # LXMF commands, radio or not (kept referenced)
+    # A missing radio (RoboCore-Two before it has one, or unplugged) is
+    # retried every RECONNECT_DELAY_S but logged only when the problem
+    # changes, and then once an hour.
+    last_problem, last_logged = None, 0.0
     while True:
         try:
             await run_once()
+            last_problem = None  # it was connected; a new problem is news
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log(f"connection problem: {exc}")
+            problem = str(exc) or type(exc).__name__
+            now = time.monotonic()
+            if problem != last_problem or now - last_logged >= 3600:
+                again = " (still)" if problem == last_problem else ""
+                log(f"connection problem{again}: {problem}; retrying every {RECONNECT_DELAY_S}s, "
+                    "logged again hourly")
+                last_problem, last_logged = problem, now
         await asyncio.sleep(RECONNECT_DELAY_S)
 
 
