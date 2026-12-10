@@ -131,7 +131,8 @@ Tools (stop the listener first for anything that opens the radio, except
 | `db_init.py [--check]` | create/upgrade/check the databases (runs automatically at listener start) |
 | `radio_info.py` | print the radio's settings, battery and contacts |
 | `setup_radio.py` (`--name`, `--lat/--lon`, `--radio f,bw,sf,cr`, `--power`) | show or set the radio's name, advertised position and LoRa settings (listener stopped) |
-| `check_setup.sh` | read-only check that a Pi has everything (services, sudo rules, journal, cron, venv, DB perms, Reticulum) |
+| `check_setup.sh` | read-only check that a Pi has everything (services, sudo rules, journal, cron, off-Pi backups, venv, DB perms, Reticulum) |
+| `copy_backups.sh HOST` / `--prune DIR N` | copy new backups to another Pi with a write-only key / keep the newest N received ones (both run from cron) |
 | `sync_radio_time.py` | set the radio's clock from the Pi once NTP has synced (the listener does this too) |
 | `grant_telemetry.py NAME [--revoke]` | let a contact request telemetry from RoboCore-One |
 | `import_msglog.py [--write]` | one-time import of the old `messages.log` into the log DB (done) |

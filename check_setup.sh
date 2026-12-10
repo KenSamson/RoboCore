@@ -44,7 +44,20 @@ chk "passwordless /usr/sbin/reboot" 'grep -q "/usr/sbin/reboot" <<<"$rules"' "su
 chk "logrotate config matches the repo" 'cmp -s logrotate/robocore /etc/logrotate.d/robocore' "sudo bash systemd/install_service.sh"
 chk "journal persistent (override present)" 'grep -qs "^Storage=persistent" /etc/systemd/journald.conf.d/*.conf' "sudo bash systemd/install_service.sh"
 chk "journal written to the SD card" 'journalctl --header 2>/dev/null | grep -q "File path: /var/log/journal"' "sudo systemctl restart systemd-journald"
-chk "nightly backup in crontab" 'crontab -l | grep -q robocore-backup' "bash systemd/install_cron.sh"
+chk "nightly backup in crontab" 'crontab -l | grep -q "# robocore-backup$"' "bash systemd/install_cron.sh"
+if crontab -l 2>/dev/null | grep -q "# robocore-backup-copy$"; then
+    chk "off-Pi copy: key ~/.ssh/robocore_backup" '[ -f ~/.ssh/robocore_backup ]' "see docs/new-pi-setup.md, Off-Pi backups"
+    last=$(grep "copy to " logs/backup.log 2>/dev/null | tail -1)
+    case "$last" in *": ok"*) ok "off-Pi copy: last run ok (${last:0:16})";; "") note "off-Pi copy: hasn't run yet" "runs 03:35";; *) bad "off-Pi copy: last run failed" "$last";; esac
+else
+    note "no off-Pi copy of backups" "docs/new-pi-setup.md, Off-Pi backups"
+fi
+if crontab -l 2>/dev/null | grep -q "# robocore-backup-prune$"; then
+    rdir=$(crontab -l | sed -n 's/.*--prune \([^ ]*\) .*/\1/p' | head -1)
+    newest=$(ls -1d "$rdir"/20* 2>/dev/null | tail -1)
+    if [ -n "$newest" ] && [ $(( $(date +%s) - $(stat -c %Y "$newest") )) -lt 172800 ]; then ok "receiving backups: newest $(basename "$newest")"
+    else bad "receiving backups: nothing in $rdir from the last 2 days" "check the sending Pi's logs/backup.log"; fi
+fi
 
 echo "== Data"
 chk "data/ is mode 700" '[ "$(stat -c %a data)" = 700 ]' "chmod 700 data"

@@ -45,7 +45,7 @@ extending MeshCore *through the bot*, never by bridging packets.
 | Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off) — both enabled at boot |
 | Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms, schema v6), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
 | Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`), `logs/backup.log` |
-| Backups | `~/RoboCore/backups/<date-time>/`, nightly 03:30 (user crontab, `# robocore-backup`), newest 30 kept; on the SD card only (no off-Pi copy yet) |
+| Backups | `~/RoboCore/backups/<date-time>/`, nightly 03:30 (user crontab, `# robocore-backup`), newest 30 kept. **Off-Pi copy** at 03:35 to RoboCore-Two `~/RoboCore-One-backups/` (`copy_backups.sh`; One's key `~/.ssh/robocore_backup` is locked on Two to `rrsync -wo -no-del -no-overwrite` on that folder); Two prunes to 60 at 03:50. All in `logs/backup.log` on each Pi |
 | System journal | **Persistent since 2026-12-09 18:57** (`/var/log/journal`, capped at 200 MB). Raspberry Pi OS sets `Storage=volatile` in `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`; overridden by `/etc/systemd/journald.conf.d/50-robocore-persistent.conf` (`Storage=persistent`, `SystemMaxUse=200M`). `journalctl --list-boots`, `journalctl -b -1` = the previous boot |
 Storage=persistent
 SystemMaxUse=200M
@@ -267,9 +267,11 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
    `backup_db.py --keep 30` at 03:30 (log: `logs/backup.log`, a few
    lines a night). Check with `crontab -l` and `./backup_db.py --list`.
-   Still to do: an off-Pi copy (USB stick via `--dir`, or pull to the PC)
-   so a dead SD card doesn't take the backups with it. Restoring is a
-   stop / copy / start, written down in `backup_db.py`.
+   **Off-Pi copy done** (19:30): to RoboCore-Two nightly with a
+   write-only key (can only add files; tested: no shell, no reading, no
+   delete, no overwrite, no writing outside the folder). Still optional: a
+   copy on the PC (off the Pis entirely). Restoring is a stop / copy /
+   start, written down in `backup_db.py`.
 3. ~~Contact management~~ **done** (2026-12-09, §13): keeps
    `[contacts] free` slots empty, drops the least needed first, puts
    people back from the DB when the bot messages them; owner `contacts`.

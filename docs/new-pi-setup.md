@@ -168,6 +168,31 @@ scp $env:TEMP\rns-config radiomanalpha@RoboCore-Two.local:.reticulum/config
 bash ~/RoboCore/systemd/install_cron.sh    # 03:30 every night, keeps 30, log in logs/backup.log
 ```
 
+### Off-Pi backups (optional, needs a second Pi)
+
+RoboCore-One copies its backups to RoboCore-Two every night. To set the
+same up between any two Pis (here: SENDER copies to RECEIVER), no sudo:
+
+1. On SENDER, a key used only for this:
+   `ssh-keygen -t ed25519 -N "" -C "robocore-backup@SENDER" -f ~/.ssh/robocore_backup`
+2. On RECEIVER, a folder and the key, locked down so it can only *add*
+   files there (no shell, no reading, no delete, no overwrite):
+
+```bash
+mkdir -p ~/SENDER-backups && chmod 700 ~/SENDER-backups
+echo 'restrict,command="/usr/bin/rrsync -wo -no-del -no-overwrite /home/radiomanalpha/SENDER-backups" <contents of SENDER's robocore_backup.pub>' >> ~/.ssh/authorized_keys
+```
+
+3. On SENDER, trust RECEIVER's host key (compare `ssh-keyscan -t ed25519
+   RECEIVER.local | ssh-keygen -lf -` with what the PC recorded, then
+   append it to `~/.ssh/known_hosts`).
+4. Cron: on SENDER `bash ~/RoboCore/systemd/install_cron.sh --copy-to RECEIVER.local`
+   (03:35), on RECEIVER `bash ~/RoboCore/systemd/install_cron.sh --receive ~/SENDER-backups 60`
+   (prunes at 03:50). Test now: `bash ~/RoboCore/copy_backups.sh RECEIVER.local`.
+
+`check_setup.sh` then checks the key, the last copy, and (on the receiver)
+that a backup arrived in the last 2 days.
+
 ## 10. Channels
 
 - `Public` is on every radio. Hashtag channels by DM from RadioManAlpha:
