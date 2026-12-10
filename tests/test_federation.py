@@ -210,13 +210,13 @@ ann_a = FA.user_id(K["Ann"], "Ann"); rooms.join(A, ann_a, "user", "lobby", None)
 err, plan = rooms.post(A, ann_a, "Ann", "user", "lobby", "hello all", 150)
 ok(FRA.fanout(plan, ann_a, "Ann") == 1 and not queued(A, K["Dan"]), "Ann's post: Dan is near Two, so not queued on One")
 pump()
-ok(queued(B, K["Dan"])[-1] == "[lobby] Ann: hello all", "... Two delivers it to Dan", queued(B, K["Dan"])[-1:])
+ok(queued(B, K["Dan"])[-1] == "[lobby@One] Ann: hello all", "... Two delivers it to Dan, labelled lobby@One", queued(B, K["Dan"])[-1:])
 seq_dan = state(A, "SELECT last_delivered_seq FROM room_members WHERE room_id = ? AND user_id = ?", lob["id"], dan_a)[0][0]
 ok(seq_dan == plan["seq"], "Dan's place at One moves on (Two has it)", seq_dan)
 FRB.forward(rr, "post", K["Dan"], "Dan", text="hi from Two"); pump()
 ok(queued(A, K["Ann"])[-1:] == ["[lobby] Dan: hi from Two"], "Dan posts from Two: One stores it and Ann gets it", queued(A, K["Ann"])[-2:])
 FRB.forward(rr, "who", K["Dan"], "Dan"); pump()
-ok(any(t.startswith("lobby (2)") for t in queued(B, K["Dan"])), "who from Two answered by One", queued(B, K["Dan"])[-1:])
+ok(any(t.startswith("lobby@One (2)") for t in queued(B, K["Dan"])), "who from Two answered by One", queued(B, K["Dan"])[-1:])
 FRB.forward(rr, "mute", K["Dan"], "Dan", arg="2h"); pump()
 mu = state(A, "SELECT muted_until FROM room_members WHERE room_id = ? AND user_id = ?", lob["id"], dan_a)[0][0]
 ok(mu and mu > time.time() + 3600, "mute lobby 2h from Two: kept at One", (mu, queued(B, K["Dan"])[-1:]))
@@ -227,19 +227,19 @@ for t in ("missed 1", "missed 2"):
 pump(); before = len(queued(B, K["Dan"]))
 FRB.forward(rr, "join", K["Dan"], "Dan"); pump()
 q2 = queued(B, K["Dan"])[before:]
-ok(any("2 missed post(s) coming" in t for t in q2) and "[lobby] Ann: missed 1" in q2 and "[lobby] Ann: missed 2" in q2,
+ok(any("2 missed post(s) coming" in t for t in q2) and "[lobby@One] Ann: missed 1" in q2 and "[lobby@One] Ann: missed 2" in q2 and any(">lobby@One text" in t for t in q2),
    "re-join from Two: the posts Dan missed come through Two", q2)
 before = len(queued(B, K["Dan"]))
 FRB.forward(rr, "last", K["Dan"], "Dan", words=["3"]); pump()
 q3 = queued(B, K["Dan"])[before:]
 kinds = {k for (k,) in state(B, "SELECT DISTINCT m.log_kind FROM deliveries d JOIN messages m ON m.id = d.message_id"
                                 " JOIN users u ON u.id = d.recipient_id WHERE u.addr = ? AND d.state = 'queued'", K["Dan"])}
-ok(any("missed 2" in t for t in q3) and any("end of lobby" in t for t in q3) and any(t.startswith("lobby: last 3 of") for t in q3)
+ok(any("missed 2" in t for t in q3) and any("end of lobby@One (3)" in t for t in q3) and any(t.startswith("lobby@One: last 3 of") for t in q3)
    and "playback" in kinds, "last lobby 3 from Two: One plays it back through Two (stop works there)", q3)
 FRB.forward(rr, "last", K["Dan"], "Dan", words=["x", "y"]); pump()
 ok(any(t.startswith("Didn't understand") for t in queued(B, K["Dan"])[-1:]), "a bad last from Two: the error comes back", queued(B, K["Dan"])[-1:])
 FRB.forward(rr, "admin", K["Dan"], "Dan", words=["rset", "lobby", "readonly", "on"]); pump()
-ok(any("Only lobby's owners" in t for t in queued(B, K["Dan"])[-1:]) and not rooms.row(A, "lobby")["read_only"],
+ok(any("Only lobby@One's owners" in t for t in queued(B, K["Dan"])[-1:]) and not rooms.row(A, "lobby")["read_only"],
    "rset from Two by a plain member: refused at One", queued(B, K["Dan"])[-1:])
 A.state.execute("UPDATE room_members SET role = 'owner' WHERE room_id = ? AND user_id = ?", (lob["id"], dan_a))
 FRB.forward(rr, "admin", K["Dan"], "Dan", words=["rset", "lobby", "readonly", "on"]); pump()

@@ -11,12 +11,21 @@ one ROOM_DELIVER per peer.
 """
 from __future__ import annotations
 
+import re
 import time
 
 import rooms
 from delivery import fit
 
 YES = ("yes", "on", "1", "true")
+WIRE_MAX = 158  # a label "@Tag" may take a reply past max_reply; still under the radio's ~160 bytes
+
+
+def qualify(text: str, room: str, tag: str) -> str:
+    """Name a shared room by its full name (lxtest -> lxtest@Two) in what
+    goes to a member on another bot: there `lxtest` may be a room of that
+    bot's own (owner, 2026-12-10). Leaves lxtest@... and longer names alone."""
+    return re.sub(rf"(?<![\w-]){re.escape(room)}(?![\w@-])", f"{room}@{tag}", text)
 
 
 class FedRooms:
@@ -121,7 +130,8 @@ class FedRooms:
             if err:
                 text = err
             else:  # the playback, then the summary, through their bot
-                self.fed.send_dm(bot, key, name, dms, "playback")
+                dms[-1] = dms[-1].replace(f"end of {r['name']} (", f"end of {r['name']}@{self.fed.tag()} (")
+                self.fed.send_dm(bot, key, name, [fit(d, WIRE_MAX) for d in dms], "playback")
                 text = reply
         elif op == "admin":
             text = self._admin(bot, uid, name, r, [str(w) for w in m.get("words") or []][:8])
@@ -144,7 +154,7 @@ class FedRooms:
         else:
             self.log(f"   federation: unknown room op {op!r} from {bot['tag']}")
         if text:
-            self._answer(bot, key, name, text)
+            self._answer(bot, key, name, text, r["name"])
 
     def _catchup(self, bot: dict, r: dict, uid: int, key: str, name: str, since: int | None) -> str:
         """A member back in a room from a peer bot: send what they missed
@@ -191,8 +201,10 @@ class FedRooms:
             return rooms.add(self.db, p[0], rn, role, by)[0]
         return "rset ROOM flag on|off, rpw ROOM pw|-, kick NAME ROOM, member add|del ROOM NAME"
 
-    def _answer(self, bot: dict, key: str, name: str, text: str) -> None:
-        self.fed.send_dm(bot, key, name, [fit(text, self.max_reply)], "receipt")
+    def _answer(self, bot: dict, key: str, name: str, text: str, room: str | None = None) -> None:
+        if room:
+            text = qualify(fit(text, self.max_reply), room, self.fed.tag())
+        self.fed.send_dm(bot, key, name, [fit(text, WIRE_MAX)], "receipt")
 
     # ---------- peer side ----------
 
@@ -253,16 +265,19 @@ class FedRooms:
                                  (bot["id"], room)).fetchone()
         to = [(str(k), str(nm)) for k, nm in m.get("to") or [] if k]
         n = 0
+        # posts come as "[room] Name: text"; here they show as [room@Home]
+        label = f"[{room}@{bot['tag']}] "
+        relabel = lambda t: fit(label + t[len(room) + 3:], WIRE_MAX) if t.startswith(f"[{room}] ") else t
         if m.get("report") and proxy:
             # new posts: kept as room messages of the proxy room, so the engine
             # tells room_done() when they've all settled (-> ROOM_RESULT home)
             uids = [u for u in (self.engine.user_id(k, nm) for k, nm in to) if u]
             for seq, text in m.get("posts") or []:
-                n = self.engine.enqueue_room(proxy[0], int(seq), str(text), None, "", uids)
+                n = self.engine.enqueue_room(proxy[0], int(seq), relabel(str(text)), None, "", uids)
                 self.sql.execute("UPDATE messages SET origin_bot_id = ? WHERE room_id = ? AND room_seq = ?",
                                  (bot["id"], proxy[0], int(seq)))
         else:  # catch-up: just deliver
-            posts = [str(t) for _, t in (m.get("posts") or [])]
+            posts = [relabel(str(t)) for _, t in (m.get("posts") or [])]
             for key, name in to:
                 n += bool(self.engine.enqueue_many(key, name, posts, "room", origin_bot_id=bot["id"]))
         self.log(f"   federation: {room} post(s) from {bot['tag']}: queued to {n} here")
