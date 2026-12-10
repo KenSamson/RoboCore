@@ -13,8 +13,12 @@ What it does:
     that waited there;
   * puts each one in the lxmf_queue table; the listener runs it as a
     command (same roles and commands as MeshCore DMs, see LXMF_COMMANDS in
-    listener.py) and queues the answer, which this sends: direct first,
-    via the propagation node only if direct fails;
+    listener.py) and queues the answer, which this sends **direct only**
+    (owner's rule, spec §10.1: nothing is left at the propagation node; a
+    failed delivery parks the person in the listener's queue until they're
+    heard again);
+  * notes announces from LXMF people the bot knows (users.last_heard), so
+    a parked person's messages go when their app announces;
   * if the listener doesn't take a message within [lxmf] answer_s (20 s),
     answers "commands are offline" itself (e.g. RoboCore-Two before its
     listener runs);
@@ -108,6 +112,8 @@ class Bot:
         self.name = setting("display_name", socket.gethostname())
         self.dest = self.router.register_delivery_identity(self.ident, display_name=self.name)
         self.router.register_delivery_callback(self.on_message)
+        self.aspect_filter = "lxmf.delivery"  # announce handler: people's LXMF addresses
+        RNS.Transport.register_announce_handler(self)
         self.node = hexhash(setting("propagation_node"))
         if self.node:
             self.router.set_outbound_propagation_node(self.node)
@@ -126,6 +132,24 @@ class Bot:
                            m.timestamp, (m.hash or b"").hex()))
         except Exception as exc:
             log(f"message handler error: {exc}")
+
+    def received_announce(self, destination_hash, announced_identity, app_data):
+        try:
+            self.work.put(("announce", destination_hash))
+        except Exception:
+            pass
+
+    def announced(self, h: bytes) -> None:
+        """Main loop: an announce from someone we know counts as heard."""
+        if db.state is None or h == self.dest.hash:
+            return
+        n = db.state.execute("UPDATE users SET last_heard = ? WHERE kind = 'lxmf' AND lxmf_hash = ?",
+                             (int(time.time()), h.hex())).rowcount
+        if n:
+            parked = db.state.execute("SELECT name FROM users WHERE lxmf_hash = ? AND parked = 1",
+                                      (h.hex(),)).fetchone()
+            if parked:
+                log(f"announce from {parked[0]} {RNS.prettyhexrep(h)}: parked, their messages resume")
 
     def got(self, src: bytes, text: str, title: str, how: str, ts, mid: str) -> None:
         """Main loop: log it and queue it for the listener."""
@@ -154,8 +178,8 @@ class Bot:
                 lxmfq.mark(db.state, row_id, "failed")
             return
         d = RNS.Destination(rid, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")
-        # Direct first (LXMF finds the path itself): a reply left only at the
-        # propagation node waits until the phone syncs with that node.
+        # Direct only (LXMF finds the path itself). Nothing is left at the
+        # propagation node: if this fails the listener parks the person.
         if not RNS.Transport.has_path(to):
             RNS.Transport.request_path(to)
         self._out(d, text, LXMF.LXMessage.DIRECT, row_id)
@@ -164,7 +188,7 @@ class Bot:
         direct = method == LXMF.LXMessage.DIRECT
         m = LXMF.LXMessage(d, self.dest, text, title="", desired_method=method)
         m.register_delivery_callback(lambda x: self.work.put(("ok", d, row_id, direct)))
-        m.register_failed_callback(lambda x: self.work.put(("fail", d, text, row_id, direct)))
+        m.register_failed_callback(lambda x: self.work.put(("fail", d, row_id)))
         self.router.handle_outbound(m)
         log(f"-> {RNS.prettyhexrep(d.hash)} ({'direct' if direct else 'via node'}): {text[:200]!r}")
         db.event("lxmf", "out", text=text, peer_key=d.hash.hex(), transport="lxmf",
@@ -176,14 +200,10 @@ class Bot:
         if row_id:
             lxmfq.mark(db.state, row_id, "delivered" if direct else "node")
 
-    def sent_fail(self, d, text, row_id, direct):
-        if direct and self.node:
-            log("   direct reply failed; leaving it at the propagation node")
-            self._out(d, text, LXMF.LXMessage.PROPAGATED, row_id)
-        else:
-            log("   reply failed")
-            if row_id:
-                lxmfq.mark(db.state, row_id, "failed")
+    def sent_fail(self, d, row_id):
+        log(f"   NOT delivered to {RNS.prettyhexrep(d.hash)} (direct failed; not left at the node)")
+        if row_id:
+            lxmfq.mark(db.state, row_id, "failed")
 
     # ---------- periodic ----------
 
@@ -232,6 +252,8 @@ class Bot:
                     self.sent_ok(*item[1:])
                 elif item[0] == "fail":
                     self.sent_fail(*item[1:])
+                elif item[0] == "announce":
+                    self.announced(item[1])
             except Exception as exc:
                 log(f"error: {exc}")
         if db.state is None:

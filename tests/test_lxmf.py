@@ -278,6 +278,27 @@ async def engine_tests(con):
     ok(len(o) == 1 and o[0][2].startswith("Delivered to Stranger") and "(was held)" in o[0][2],
        "and hears when the held one got through", o)
     bot_sends(con)
+    # --- an announce from a parked person resumes them (no propagation node) ---
+    r = await ask(OWNER, "@Stranger second one", radio=None)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    bot_sends(con, "failed", peer=GUEST)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step(); E.last_lxmf_wake = 0; E.lxmf_step()
+    bot_sends(con)  # the "away" note to the owner
+    ok(dstates(con, GUEST)[-1] == "parked" and not outbox(con, GUEST),
+       "failed again: parked, and nothing resent while not heard", dstates(con, GUEST))
+    parked_at = con.execute("SELECT MAX(next_try_at) FROM deliveries d JOIN users u ON u.id = d.recipient_id"
+                            " WHERE u.lxmf_hash = ? AND d.state = 'parked'", (GUEST,)).fetchone()[0]
+    con.execute("UPDATE users SET last_heard = ? WHERE lxmf_hash = ?", (parked_at + 1, GUEST))  # lxmf_bot: announce
+    with contextlib.redirect_stdout(LOGBUF):
+        E.last_lxmf_wake = 0; E.lxmf_step()
+    o = outbox(con, GUEST)
+    ok(len(o) == 1 and o[0][2].endswith("second one"), "their app announced: resumed and sent", o)
+    bot_sends(con)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step(); E.lxmf_step()
+    bot_sends(con)
     with contextlib.redirect_stdout(LOGBUF):
         E.lxmf_step()
 

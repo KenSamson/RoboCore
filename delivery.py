@@ -41,9 +41,10 @@ MeshCore:
 LXMF: one message in flight per person, in order, no airtime ticks, no
 byte limit (a playback's parts go as one message). The answer is handed to
 lxmf_bot.py through lxmf_queue (deliveries.lxmf_row); lxmf_bot sends it
-direct, else via the propagation node. 'delivered' and 'node' (waiting at
-the propagation node) count as delivered; 'failed' parks the person like a
-MeshCore noack, and they resume when they next message the bot.
+direct only (spec §10.1: nothing left at the propagation node). 'delivered'
+counts ('node' too, from older rows); 'failed' parks the person like a
+MeshCore noack (next_try_at = when parked), and they resume when they next
+message the bot or their app announces (users.last_heard after parking).
 
 Log lines keep their old shape (`OUT reply ... sent direct ack=..`,
 `OUT retry`, `IN ack`, `OUT noack`), plus `queue` events for parked /
@@ -119,6 +120,7 @@ class DeliveryEngine:
         self.on_relay = None           # callback(delivery row, 'held'|'acked') for relays
         self.ensure_contact = None     # async (pubkey) -> bool: put them on the radio if missing
         self.last_lxmf_house = 0.0
+        self.last_lxmf_wake = 0.0
         self.load_settings()
 
     # ---------- settings ----------
@@ -671,6 +673,9 @@ class DeliveryEngine:
         if self.mc is None and now - self.last_lxmf_house >= 60:
             self.last_lxmf_house = now
             self.housekeeping()
+        if now - self.last_lxmf_wake >= 5:
+            self.last_lxmf_wake = now
+            self.lxmf_wake()
         try:
             done = self.sql.execute(
                 "SELECT d.id, q.state FROM deliveries d JOIN lxmf_queue q ON q.id = d.lxmf_row"
@@ -737,15 +742,30 @@ class DeliveryEngine:
         self.log(f"-> {d['name']} (lxmf){parts}: {text[:100]!r}")
         self.msglog("OUT", d["kind"], d["name"], "lxmf:" + key, text, f"lxmf queued row={qid}{parts}")
 
+    def lxmf_wake(self) -> None:
+        """Parked LXMF people heard since they were parked (lxmf_bot sets
+        last_heard on their announces): resume them."""
+        try:
+            rows = self.sql.execute(
+                "SELECT u.id, u.name FROM users u WHERE u.kind = 'lxmf' AND u.parked = 1"
+                " AND u.last_heard > COALESCE((SELECT MAX(d.next_try_at) FROM deliveries d"
+                "  WHERE d.recipient_id = u.id AND d.state = 'parked'), 0)").fetchall()
+        except Exception as exc:
+            self.db._fail("lxmf wake", exc)
+            return
+        for uid, name in rows:
+            self.resume(uid, name, by="announce")
+
     def _lxmf_failed(self, did: int) -> None:
         d = self._row(did)
         if d is None or d["state"] != "inflight":
             return
         key = (d["pubkey"] or "")[:17]
-        self.log(f"   NOT delivered to {d['name']} over LXMF (direct and propagation node failed)")
+        self.log(f"   NOT delivered to {d['name']} over LXMF (direct failed)")
         self.msglog("OUT", "noack", d["name"], key, d["text"][:60], f"lxmf failed ({d['kind']})")
         if self.park:
-            self._update(did, state="parked", attempts=0, lxmf_row=None, last_error="lxmf failed")
+            self._update(did, state="parked", attempts=0, lxmf_row=None, last_error="lxmf failed",
+                         next_try_at=int(time.time()))  # when parked: heard after this resumes
             self.sql.execute("UPDATE users SET parked = 1 WHERE id = ?", (d["recipient_id"],))
             waiting = self.sql.execute(
                 "SELECT count(*) FROM deliveries WHERE recipient_id = ? AND state IN "
