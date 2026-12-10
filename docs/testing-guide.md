@@ -1,0 +1,218 @@
+# Testing guide: running the checks yourself
+
+Three kinds of checks, all of which you can run without Claude:
+
+| | What it checks | Where | Time | Touches anything? |
+|---|---|---|---|---|
+| **1. Test suites** (`tests/run_tests.py`) | the code: 376 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
+| **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
+
+Then there are the **on-air tests** that need people and radios
+([owner-tests.md](owner-tests.md)); those you do by hand.
+
+Every check ends with a one-line total and exits 0 only if everything
+passed, so you can also use them in scripts.
+
+---
+
+## 1. Test suites
+
+### On the PC
+
+In PowerShell:
+
+```powershell
+cd C:\Users\ka0pi\Documents\Dev\RoboCore-1
+```
+
+```powershell
+git pull
+```
+
+```powershell
+python tests\run_tests.py
+```
+
+### On a Pi
+
+From the PC, without logging in:
+
+```powershell
+ssh radiomanalpha@RoboCore-One.local "cd ~/RoboCore && git pull -q && .venv/bin/python tests/run_tests.py"
+```
+
+```powershell
+ssh radiomanalpha@RoboCore-Two.local "cd ~/RoboCore && git pull -q && .venv/bin/python tests/run_tests.py"
+```
+
+Or in a shell on the Pi (SSH or Raspberry Pi Connect):
+
+```
+cd ~/RoboCore && .venv/bin/python tests/run_tests.py
+```
+
+`git pull` only updates the code on disk; the running bot keeps the old
+code until its listener is restarted, so testing doesn't change the live
+bot.
+
+### Options
+
+| Command | Does |
+|---|---|
+| `python tests\run_tests.py` | all suites |
+| `python tests\run_tests.py rooms` | only suites whose name contains `rooms` (also: `federation`, `relay`, `engine`, `lxmf`, `playback`, `members`, `profiles`, `contacts`) |
+| `python tests\run_tests.py federation rooms` | several |
+| `python tests\run_tests.py -v` | also show every PASS line, not just failures |
+
+(On a Pi, use `.venv/bin/python tests/run_tests.py ...` instead.)
+
+### Reading the result
+
+```
+ok   test_contacts    41/41  (5s)
+ok   test_engine      21/21  (35s)
+FAIL test_rooms       50/51  (26s)
+     FAIL join from Two: Dan is a member at One
+...
+375/376 cases passed in 9 suites; FAILED: test_rooms
+```
+
+- `ok` = every case in that suite passed. `FAIL` lists each failing case
+  by name, with what it got on the next line.
+- If a suite **crashed**, its last 15 output lines are shown (a Python
+  traceback).
+- The last line is the total. All good = `376/376 cases passed in 9 suites`
+  (the count grows as tests are added; it's in [HANDOFF.md](../HANDOFF.md)).
+
+### Saving the outcome to a file
+
+PC:
+
+```powershell
+python tests\run_tests.py -v | Tee-Object test-results.txt
+```
+
+From the PC, both Pis into one file:
+
+```powershell
+foreach ($h in "One","Two") { "=== RoboCore-$h"; ssh radiomanalpha@RoboCore-$h.local "cd ~/RoboCore && git pull -q && .venv/bin/python tests/run_tests.py" } | Tee-Object pi-test-results.txt
+```
+
+(`test-results.txt` and `pi-test-results.txt` land in the repo folder;
+don't commit them.) Send the file, or paste the FAIL lines, to Claude if
+something fails.
+
+### What the suites cover
+
+| Suite | Cases | Covers |
+|---|---|---|
+| `test_engine` | 21 | delivery engine: round robin, retries, flood, parking, ACKs (late, early, after a restart), expiry, the 24 h "radio only for people heard here" rule |
+| `test_playback` | 30 | `last` / `days` playback, late-time prefixes |
+| `test_contacts` | 41 | the radio's contact list: dropping and re-adding people when it's full |
+| `test_members` | 38 | channel members, bans, passwords |
+| `test_profiles` | 27 | `me`, `set`, `whois`, sharing |
+| `test_relay` | 30 | `@name` relays, `re`, receipts, away notes, splitting long relays into parts, the hourly limit |
+| `test_rooms` | 51 | rooms: join, post, catch-up, mute, read-only, invite, passwords, summaries, splitting long posts |
+| `test_lxmf` | 65 | Sideband/LXMF: commands, the queue between the bots, direct-only sends, parking and resuming on announce |
+| `test_federation` | 73 | two bots side by side: peering, heartbeat, roles, who-heard-whom, relays through the other bot, handover of waiting messages, shared rooms (join, post, mute, catch-up, `last`, admin, summaries), expiry |
+
+Times: about 2 minutes on the PC and on a Pi Zero 2 W. `test_engine`,
+`test_relay` and `test_rooms` take ~30 s each (they wait on simulated
+retry timers).
+
+### If the PC run fails but the Pi passes (or the other way)
+
+The PC has an older `meshcore` library (2.2.9) than the Pis (2.3.24),
+and possibly a different Python. A failure on only one machine is worth
+reporting with both outputs.
+
+---
+
+## 2. Live check: is the running bot healthy?
+
+From the PC:
+
+```powershell
+ssh radiomanalpha@RoboCore-One.local "bash ~/RoboCore/check_live.sh"
+```
+
+```powershell
+ssh radiomanalpha@RoboCore-Two.local "bash ~/RoboCore/check_live.sh"
+```
+
+Or on the Pi: `bash ~/RoboCore/check_live.sh`
+
+It checks, read-only:
+
+- **Code:** which commit is running and whether a fetched update hasn't
+  been pulled.
+- **Services:** `robocore-listener`, `robocore-lxmf`, `rnsd` running, and
+  since when.
+- **Radio:** plugged in, and the listener's latest connect line.
+  RoboCore-Two warns "no radio" until its radio arrives; that's expected.
+- **Federation:** each peer bot up or DOWN (seen within 3 heartbeats, 30
+  min), and how many messages to peers are waiting.
+- **Queue:** messages queued, in flight or parked; people parked; anything
+  stuck in flight over 10 minutes; LXMF rows not moving.
+- **Errors:** error or traceback lines in `listener.log` and `lxmf.log` in
+  the last 24 hours.
+- **Backups:** the newest backup is under 26 hours old and its check said
+  `integrity ok`.
+- **Pi:** power (throttling), disk use, load, uptime.
+
+Each line is `ok`, `WARN` (worth a look) or `PROBLEM` (needs fixing),
+and each WARN or PROBLEM says what to try. The last line counts them;
+`0 problem(s)` means healthy.
+
+Both Pis, saved to a file:
+
+```powershell
+foreach ($h in "One","Two") { ssh radiomanalpha@RoboCore-$h.local "bash ~/RoboCore/check_live.sh" } | Tee-Object pi-health.txt
+```
+
+---
+
+## 3. Setup check
+
+```powershell
+ssh radiomanalpha@RoboCore-Two.local "bash ~/RoboCore/check_setup.sh"
+```
+
+Checks the Pi's setup against [new-pi-setup.md](new-pi-setup.md): OS,
+user and groups, packages, venv, databases, services enabled, sudo rules,
+cron jobs, logrotate, Reticulum. Each MISSING line says how to fix it.
+Run it after setting up or changing a Pi, not every day.
+
+---
+
+## Everything at once
+
+All checks on both Pis, plus the PC suites, into one file (from the repo
+folder on the PC):
+
+```powershell
+& { "=== PC"; python tests\run_tests.py; foreach ($h in "One","Two") { "=== RoboCore-$h tests"; ssh radiomanalpha@RoboCore-$h.local "cd ~/RoboCore && git pull -q && .venv/bin/python tests/run_tests.py"; "=== RoboCore-$h live"; ssh radiomanalpha@RoboCore-$h.local "bash ~/RoboCore/check_live.sh" } } *>&1 | Tee-Object all-checks.txt
+```
+
+About 6 minutes. Look for `FAIL`, `PROBLEM` and the total lines.
+
+---
+
+## What the checks can't tell you
+
+- **Real radio behaviour:** ACKs over the air, range, floods, adverts.
+  The suites use a simulated radio. Use the on-air list in
+  [owner-tests.md](owner-tests.md).
+- **Sideband/Reticulum over the internet:** the suites fake the LXMF link
+  between the bots. The live check shows whether the peers are seeing
+  each other right now.
+- **Things that happen once a day** (the 03:30 backup, the 12 h advert):
+  the live check reads their latest results.
+
+## Adding a test
+
+Each suite is a plain script in `tests/` that prints `PASS name` /
+`FAIL name` per case and ends with `N/M passed`; the runner picks up any
+new `tests/test_*.py` by itself. See [HANDOFF.md](../HANDOFF.md) §3 for
+the fake radio.
