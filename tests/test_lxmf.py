@@ -63,7 +63,7 @@ L.throttled = lambda: "0x0"
 
 
 async def main():
-    L.db.open(); L.db.set("logging", "tsv", "no", "t")
+    L.db.open(); L.db.set("logging", "tsv", "no", "t"); L.db.set("statrep", "remind_h", "0", "t")  # reminders: test_statrep
     con = L.db.state
     ok(con.execute("PRAGMA user_version").fetchone()[0] >= 7, "state DB at v7 (lxmf_queue)")
     L.db.set("lxmf", "owner_address", f"<{OWNER}>", "t")

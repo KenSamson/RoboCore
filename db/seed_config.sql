@@ -76,7 +76,8 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 -- [statrep]  STATREP: st / ok / statrep / statreps (spec 22.5a-22.6)
 ('statrep', 'guests',       'yes', 'yes = anyone, guests too, may send a STATREP and see the short form (st, ok, statrep, statreps)', 'seed'),
 ('statrep', 'current_days', '7',   'a report older than this drops out of the summary (shows as no report)', 'seed'),
-('statrep', 'remind_h',     '24',  'remind someone who DMs the bot and has no report in this many hours (once per period); 0 = off', 'seed'),
+('statrep', 'remind_h',     '24',  'how long a STATREP call (statrep call, owner) stays open; while open, anyone who DMs the bot without a report since the call gets one reminder', 'seed'),
+('statrep', 'call_at',      '0',   'when the current STATREP call opened (unix time; 0 = none). Set by statrep call / statrep call off', 'seed'),
 ('statrep', 'timeout_min',  '30',  'a mesh STATREP conversation ends after this many minutes without an answer', 'seed'),
 
 -- [channel:*]  defaults for every channel

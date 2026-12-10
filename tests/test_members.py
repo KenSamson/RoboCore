@@ -36,7 +36,7 @@ async def dm(key, text):
 res = []
 def ok(c, m, got=""): print(("PASS " if c else "FAIL ") + m + (f"\n     {got!r}" if got != "" else "")); res.append(bool(c))
 async def main():
-    L.db.open(); L.db.set("logging", "tsv", "no", "t"); L.load_settings()
+    L.db.open(); L.db.set("logging", "tsv", "no", "t"); L.db.set("statrep", "remind_h", "0", "t")  # reminders: test_statrep; L.load_settings()
     L.db.sync_radio("RoboCore-One", "/dev/x", {})
     await L.load_channels(mc)
     for k in (BOB, BOB2): L.db.set_role(k, C[k], "user", "t")

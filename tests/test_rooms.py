@@ -49,7 +49,7 @@ async def dm(who, text):
 res = []
 def ok(c, m, g=""): print(("PASS " if c else "FAIL ") + m + (f"\n     {g!r}" if g != "" else "")); res.append(bool(c))
 async def main():
-    L.db.open(); L.db.set("logging", "tsv", "no", "t")
+    L.db.open(); L.db.set("logging", "tsv", "no", "t"); L.db.set("statrep", "remind_h", "0", "t")  # reminders: test_statrep
     for f, v in [("tick_ms", "50"), ("retry_after_s", "1"), ("flood_after_s", "1"), ("park_after_s", "1")]:
         L.db.set("delivery", f, v, "t")
     L.db.set("bot", "user_commands", "ping, info, help, me, join, leave, last, days, stop, post, rooms, who, use, mute", "t")

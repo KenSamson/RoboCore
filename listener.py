@@ -94,6 +94,7 @@ import relay
 import rooms
 import playback
 import profiles
+import statrep
 from delivery import DeliveryEngine, fit
 from robodb import YES, RoboDB, channel_kind, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -607,12 +608,16 @@ def own_commands(prefix: str) -> set[str] | None:
     return {c.lower() for c in db.get_list(topic, "commands", [])}
 
 
+STATREP_COMMANDS = {"st", "ok", "statrep", "statreps"}  # anyone ([statrep] guests), spec 22.5b
+
+
 def commands_for(role: str, prefix: str = "") -> list[str]:
     user = own_commands(prefix) if role == "user" else None
     if user is None:
         user = USER_COMMANDS
-    allowed = {"owner": set(COMMANDS), "user": user | PUBLIC_COMMANDS | {"help"},
-               "guest": PUBLIC_COMMANDS}.get(role, set())
+    sr = STATREP_COMMANDS if db.state is not None and db.get_bool("statrep", "guests", True) else set()
+    allowed = {"owner": set(COMMANDS), "user": user | PUBLIC_COMMANDS | {"help"} | sr,
+               "guest": PUBLIC_COMMANDS | sr}.get(role, set())
     return [c for c in COMMANDS if c in allowed]
 
 
@@ -631,6 +636,8 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "setinfo": "setinfo name field value", "unpark": "unpark name",
     "contacts": "contacts [tidy|drop|add|keep name]",
     "peer": "peer add TAG addr | del TAG",
+    "st": "st g|y|r a few words", "statrep": "statrep [same|me|NAME|call]",
+    "statreps": "statreps [all|missing]", "tag": "tag name TAG", "untag": "untag name TAG",
 }
 
 
@@ -1430,6 +1437,111 @@ async def _room_playback(mc: MeshCore, msg: dict, mode: str, r: dict, words: lis
     return lxmf_wording(msg, reply)
 
 
+# --- STATREP (statrep.py; spec section 22.5a-22.6) ------------------------------
+
+def _sr_via(msg: dict) -> str:
+    return "lxmf" if msg.get("_lxmf") else "mesh"
+
+
+async def cmd_st(mc: MeshCore, msg: dict) -> str:
+    """st g|y|r a few words: a STATREP's required two in one DM."""
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "STATREPs need the database and your full contact (send an advert)."
+    return statrep.quick(db, uid, (msg.get("text") or "").split()[1:], _sr_via(msg))
+
+
+async def cmd_ok(mc: MeshCore, msg: dict) -> str:
+    """ok [a few words]: st g."""
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "STATREPs need the database and your full contact (send an advert)."
+    return statrep.quick(db, uid, ["g"] + (msg.get("text") or "").split()[1:], _sr_via(msg))
+
+
+async def cmd_statrep(mc: MeshCore, msg: dict) -> str | list[str]:
+    """statrep | statrep same | statrep 1y 3g | statrep me | statrep NAME [n]"""
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "STATREPs need the database and your full contact (send an advert)."
+    words = (msg.get("text") or "").split()[1:]
+    via = _sr_via(msg)
+    if not words:
+        return statrep.start(db, uid, via)
+    w0 = words[0].lower()
+    if w0 == "same":
+        return statrep.same(db, uid, via)
+    if w0 == "call":
+        if msg.get("_role") != "owner":
+            return "statrep call is for owners."
+        return statrep.call(db, words[1:], msg.get("_sender_name", "owner"))
+    if re.fullmatch(r"\d+[a-z]+", w0):
+        return statrep.by_number(db, uid, words, via)
+    full = statrep.may_see_details(db, uid, msg.get("_role", "guest"))
+    if w0 == "me":
+        return pack_bar(statrep.detail(db, uid, int(words[1]) if len(words) > 1 and words[1].isdigit() else 1, True))
+    n = int(words[-1]) if len(words) > 1 and words[-1].isdigit() else 1
+    p, err = profiles.pick(db, " ".join(words[:-1] if n > 1 or words[-1] == "1" else words))
+    if err:
+        return err
+    return pack_bar(statrep.detail(db, p[0], n, full))
+
+
+async def cmd_statreps(mc: MeshCore, msg: dict) -> list[str]:
+    """statreps [all|missing]: who is red, yellow, green (short form)."""
+    if db.state is None:
+        return ["No database."]
+    a = (msg.get("text") or "").split()[1:]
+    if a and a[0].lower() == "missing":
+        uid = sender_uid(mc, msg)
+        if not statrep.may_see_details(db, uid, msg.get("_role", "guest")):
+            return ["statreps missing is for owners and the statrep tag."]
+        miss = statrep.missing(db)
+        head = "Not since the call: " if statrep.call_open(db) else "No current STATREP: "
+        return pack(miss, head) if miss else ["Everyone expected has reported."]
+    return pack_bar(statrep.summary(db, show_green=bool(a and a[0].lower() == "all")))
+
+
+async def _tag(msg: dict, on: bool) -> str:
+    words = (msg.get("text") or "").split()
+    if len(words) < 3:
+        return f"{'tag' if on else 'untag'} NAME TAG (e.g. tag bob statrep: sees full STATREPs)"
+    p, err = profiles.pick(db, " ".join(words[1:-1]))
+    if err:
+        return err
+    return statrep.tag(db, p[0], p[1], words[-1], msg.get("_sender_name", "owner"), on)
+
+
+async def cmd_tag(mc: MeshCore, msg: dict) -> str:
+    return await _tag(msg, True)
+
+
+async def cmd_untag(mc: MeshCore, msg: dict) -> str:
+    return await _tag(msg, False)
+
+
+async def cmd_tags(mc: MeshCore, msg: dict) -> list[str]:
+    return pack_bar(statrep.tag_list(db)) if db.state else ["No database."]
+
+
+def statrep_answering(mc: MeshCore | None, msg: dict, word: str) -> int | None:
+    """users.id if this DM is an answer in the sender's STATREP conversation."""
+    if db.state is None or (word in COMMANDS and word not in statrep.STOP):
+        return None
+    uid = sender_uid(mc, msg)
+    return uid if statrep.session(db, uid) else None
+
+
+def statrep_reminder(mc: MeshCore | None, msg: dict, word: str) -> str | None:
+    if db.state is None or word in STATREP_COMMANDS:
+        return None
+    try:
+        return statrep.reminder(db, sender_uid(mc, msg))
+    except Exception as exc:
+        log(f"statrep reminder error: {exc}")
+        return None
+
+
 # --- Profile commands (profiles.py; spec section 14) ---------------------------
 
 def pack_bar(parts: list[str]) -> list[str]:
@@ -1774,6 +1886,13 @@ COMMANDS = {
     "stop": cmd_stop,
     "unpark": cmd_unpark,
     "peers": cmd_peers,
+    "st": cmd_st,
+    "ok": cmd_ok,
+    "statrep": cmd_statrep,
+    "statreps": cmd_statreps,
+    "tag": cmd_tag,
+    "untag": cmd_untag,
+    "tags": cmd_tags,
     "peer": cmd_peer,
     "help": cmd_help,
 }
@@ -1797,7 +1916,7 @@ LXMF_COMMANDS = {
     "unpark", "allow", "deny", "block", "perms", "member",
     "last", "days", "stop", "post", "use", "mute", "join", "leave",
     "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
-    "peers", "peer",
+    "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags",
 }
 # ... and of those, the ones that don't need the radio connected
 RADIO_FREE = {"ping", "temp", "help", "rooms", "who", "whois", "fields",
@@ -1806,7 +1925,7 @@ RADIO_FREE = {"ping", "temp", "help", "rooms", "who", "whois", "fields",
               "last", "days", "stop", "post", "use", "mute", "join", "leave",
               "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
               "allow", "deny", "block", "perms", "unpark", "ban", "unban", "kick", "member",
-              "peers", "peer"}
+              "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags"}
 LXMF_PREFIX = "lxmf:"  # msg["pubkey_prefix"] for LXMF senders (roles, own command lists)
 _mc: MeshCore | None = None  # the connected radio, None while it's away
 
@@ -1846,12 +1965,20 @@ async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
     if role == "blocked":
         log(f"   ignored: {name} is blocked")
         return None
+    sr_msg = {"pubkey_prefix": prefix, "text": text, "_lxmf": peer, "_sender_name": name}
+    sr_uid = statrep_answering(mc, sr_msg, word)
+    if sr_uid is not None:  # an answer in their STATREP conversation
+        try:
+            reply = statrep.answer(db, sr_uid, text)
+        except Exception as exc:
+            reply = f"error: {exc}"
+        return "\n".join(reply) if isinstance(reply, list) else reply
     if role == "guest":
         if word not in can:
             log(f"   ignored: {name} is a guest ('{word}' not public)")
             return None
         now = time.monotonic()
-        if now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
+        if word not in STATREP_COMMANDS and now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
             log(f"   ignored: {word} from {name} again within {PUBLIC_COOLDOWN_S}s")
             return None
         _public_reply_at[prefix] = now
@@ -1879,7 +2006,9 @@ async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
     except Exception as exc:
         reply = f"error: {exc}"
     # LXMF has no 160-byte limit: the parts go out as one message
-    return "\n".join(reply) if isinstance(reply, list) else reply
+    reply = "\n".join(reply) if isinstance(reply, list) else reply
+    nudge = statrep_reminder(mc, msg, word)
+    return (reply + "\n" + nudge) if reply and nudge else reply
 
 
 async def lxmf_loop() -> None:
@@ -2037,13 +2166,16 @@ async def handle_message(mc: MeshCore, event) -> None:
         log(f"   ignored: {name} is blocked")
         msglog("IN", "ignored", name, prefix, shown, info + " (blocked)", **ev)
         return
-    if role == "guest":
+    sr_uid = statrep_answering(mc, msg, word)
+    if sr_uid is not None:
+        word = "(statrep answer)"
+    elif role == "guest":
         if word not in can:
             log(f"   ignored: {prefix} is a guest ('{word}' not public)")
             msglog("IN", "ignored", name, prefix, shown, info + " (guest)", **ev)
             return
         now = time.monotonic()
-        if now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
+        if word not in STATREP_COMMANDS and now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
             log(f"   ignored: {word} from {prefix} again within {PUBLIC_COOLDOWN_S}s")
             msglog("IN", "ignored", name, prefix, shown, info + " (public cooldown)", **ev)
             return
@@ -2065,7 +2197,7 @@ async def handle_message(mc: MeshCore, event) -> None:
     _msgs_since_boot += 1
     _msgs_since_report += 1
 
-    if word not in COMMANDS and "post" in can and db.state is not None:
+    if sr_uid is None and word not in COMMANDS and "post" in can and db.state is not None:
         uid = sender_uid(mc, msg)  # plain text with a current room posts there
         cur = rooms.current(db, uid) if uid else None
         if cur:
@@ -2074,7 +2206,9 @@ async def handle_message(mc: MeshCore, event) -> None:
     msg["_sender_name"] = name
     msg["_role"] = role
     try:
-        if handler:
+        if sr_uid is not None:
+            reply = statrep.answer(db, sr_uid, text)
+        elif handler:
             reply = await handler(mc, msg)
         elif word in COMMANDS:
             reply = f"'{word}' is for the owner. Try: help"
@@ -2082,8 +2216,13 @@ async def handle_message(mc: MeshCore, event) -> None:
             reply = f"Unknown '{word[:20]}'. Try: help"
     except Exception as exc:
         reply = f"error: {exc}"
+    replies = reply if isinstance(reply, list) else [reply]
+    if sr_uid is None:
+        nudge = statrep_reminder(mc, msg, word)
+        if nudge:
+            replies = list(replies) + [nudge]
     # queued: sent in order, each after the previous one is ACKed
-    for reply in (reply if isinstance(reply, list) else [reply]):
+    for reply in replies:
         await send_dm(mc, prefix, reply, "reply", contact)
 
 

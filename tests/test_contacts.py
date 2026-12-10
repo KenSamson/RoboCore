@@ -106,7 +106,7 @@ def on_radio(name): return KEYS[name] in RADIO
 
 
 async def main():
-    L.db.open(); L.db.set("logging", "tsv", "no", "t")
+    L.db.open(); L.db.set("logging", "tsv", "no", "t"); L.db.set("statrep", "remind_h", "0", "t")  # reminders: test_statrep
     L.db.set("federation", "near_h", "0", "t"); L.engine.load_settings()  # these people are never "heard"; the rule has its own tests (test_engine)
     for f, v in [("tick_ms", "50"), ("retry_after_s", "1"), ("flood_after_s", "1"), ("park_after_s", "1")]:
         L.db.set("delivery", f, v, "t")

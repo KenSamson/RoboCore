@@ -1,0 +1,140 @@
+"""STATREP (statrep.py, spec 22.5a-22.6): st / ok, the step-by-step
+conversation, same / by number, the views (statreps, statrep NAME,
+missing), tags, and an owner's STATREP call with its reminders.
+
+Run: python tests/test_statrep.py   (or python tests/run_tests.py for all)
+Fake radio, throwaway ROBOCORE_DATA folder; never touches real data.
+"""
+import os, sys, tempfile, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault("ROBOCORE_DATA", tempfile.mkdtemp(prefix="robocore-test-"))
+import asyncio, types
+import listener as L
+OWNER = "0ef56ae89e98" + "a" * 52; BOB = "b0b0" * 16; GUS = "9" * 64; ANN = "a1a1" * 16
+C = {OWNER: "RadioManAlpha", BOB: "Bob", GUS: "Gus", ANN: "Ann"}
+CONTACTS = {k: {"adv_name": n, "public_key": k, "type": 1} for k, n in C.items()}
+mc = types.SimpleNamespace(contacts=CONTACTS, get_contact_by_key_prefix=lambda p: next((c for k, c in CONTACTS.items() if k.startswith(p.lower())), None))
+out = []
+async def fake_send(mc, prefix, text, kind, contact=None): out.append(text); return True
+L.send_dm = fake_send
+n = 0
+async def dm(key, text):
+    global n; n += 1; out.clear()
+    await L.handle_message(mc, types.SimpleNamespace(payload={"pubkey_prefix": key[:12], "text": text, "sender_timestamp": n}))
+    return " // ".join(out)
+res = []
+def ok(c, m, got=""): print(("PASS " if c else "FAIL ") + m + (f"\n     {got!r}" if got != "" else "")); res.append(bool(c))
+def uid(key): return L.db.state.execute("SELECT id FROM users WHERE pubkey = ?", (key,)).fetchone()[0]
+def last(key): return L.db.state.execute("SELECT * FROM statreps WHERE user_id = ? ORDER BY id DESC LIMIT 1", (uid(key),)).fetchone()
+def col(key, c): return L.db.state.execute(f"SELECT {c} FROM statreps WHERE user_id = ? ORDER BY id DESC LIMIT 1", (uid(key),)).fetchone()[0]
+
+async def main():
+    L.db.open(); L.db.set("logging", "tsv", "no", "t"); L.db.set("bot", "public_cooldown_s", "30", "t"); L.load_settings()
+    L.db.set_role(BOB, "Bob", "user", "t"); L.db.set_role(ANN, "Ann", "user", "t")
+    for k in C: L.db.user_heard(k, C[k], owner=(k == OWNER))
+
+    # --- st / ok ---
+    r = await dm(GUS, "st y power out, on generator")
+    ok("Saved STATREP #" in r and col(GUS, "overall") == "Y" and col(GUS, "status_text") == "power out, on generator"
+       and col(GUS, "via") == "mesh", "a guest: st y text saves the required two", r)
+    r = await dm(GUS, "st"); ok("You: Y" in r and "power out" in r, "st alone: my current status", r)
+    r = await dm(BOB, "ok"); ok(col(BOB, "overall") == "G" and col(BOB, "status_text") == "OK", "ok = st g (text OK)", r)
+    r = await dm(BOB, "st blue sky"); ok("st g|y|r" in r, "st with a bad colour: usage", r)
+    r = await dm(BOB, "st g " + "x" * 70); ok("Too long" in r, "st text over 60 bytes refused", r)
+    L.db.state.execute("UPDATE user_info SET value = value WHERE 0")
+    await dm(BOB, "set loc Lawrence KS"); await dm(BOB, "st g at home")
+    ok(col(BOB, "loc") == "Lawrence KS", "the report keeps the profile loc of the time")
+
+    # --- the conversation ---
+    r = await dm(ANN, "statrep"); ok(r.startswith("STATREP 1/2 (required). Overall") and "G=all OK" in r and "stop cancels" in r, "statrep: first required question", r)
+    r = await dm(ANN, "-"); ok("That one is needed" in r, "can't skip a required one", r)
+    r = await dm(ANN, "purple"); ok("Answer G, Y or R" in r, "a bad answer: asked again", r)
+    r = await dm(ANN, "y"); ok(r.startswith("STATREP 2/2 (required). In a few words?"), "second required question", r)
+    r = await dm(ANN, "no water, roads ok")
+    ok("Saved STATREP #" in r and "More detail next" in r and "3/15" in r and col(ANN, "status_text") == "no water, roads ok",
+       "after the required two: saved, then the optional ones offered", r)
+    r = await dm(ANN, "g"); ok("4/15. Grid power?" in r and col(ANN, "people") == "G", "optional answer stored", r)
+    r = await dm(ANN, "-"); ok("5/15. Water?" in r and col(ANN, "power") is None, "- skips an optional one", r)
+    r = await dm(ANN, "back"); ok("4/15. Grid power?" in r, "back goes back one", r)
+    r = await dm(ANN, "r"); r = await dm(ANN, "red")
+    ok(col(ANN, "power") == "R" and col(ANN, "water") == "R", "answers by word too (red)")
+    r = await dm(ANN, "help"); ok("STATREP" not in r or "Unknown" not in r, "a real command during it still works", r)
+    r = await dm(ANN, "stop")
+    ok("Done: STATREP" in r and "5 of 15 answered" in r and not L.statrep.session(L.db, uid(ANN)), "stop finishes; counts answered", r)
+    r = await dm(ANN, "statrep"); r = await dm(ANN, "stop"); ok("cancelled (nothing saved)" in r, "stop during the required two cancels", r)
+    # a guest's answers are not held up by the public cooldown
+    r = await dm(GUS, "statrep"); r = await dm(GUS, "g"); r2 = await dm(GUS, "all good now")
+    ok("2/2" in r and "Saved" in r2, "a guest's answers come right after each other (no cooldown)", (r, r2))
+    r = await dm(GUS, "needs"); ok(col(GUS, "people") is None and "Answer G, Y or R" in r, "answers checked for a guest too", r)
+    L.db.state.execute("UPDATE statrep_sessions SET last_at = last_at - 3600")
+    r = await dm(GUS, "g"); ok(not L.statrep.session(L.db, uid(GUS)), "30 min without an answer: the conversation ends", r)
+    # a current room doesn't swallow answers
+    L.rooms.create(L.db, "lobby", uid(ANN), "user", [])
+    L.db.state.execute("UPDATE users SET current_room_id = (SELECT id FROM rooms WHERE name = 'lobby') WHERE id = ?", (uid(ANN),))
+    await dm(ANN, "statrep"); await dm(ANN, "g"); r = await dm(ANN, "fine thanks")
+    ok("Saved" in r and not L.db.state.execute("SELECT 1 FROM room_posts WHERE text LIKE '%fine thanks%'").fetchone(),
+       "with a current room: answers aren't posted to it", r)
+    await dm(ANN, "stop")
+    L.db.state.execute("UPDATE users SET current_room_id = NULL WHERE id = ?", (uid(ANN),))
+
+    # --- shortcuts ---
+    r = await dm(BOB, "statrep same"); ok("same as #" in r and col(BOB, "status_text") == "at home", "statrep same", r)
+    r = await dm(BOB, "statrep 1y 4r 5g")
+    ok("Saved" in r and (col(BOB, "overall"), col(BOB, "power"), col(BOB, "water")) == ("Y", "R", "G"), "statrep 1y 4r 5g", r)
+    r = await dm(BOB, "statrep 2y"); ok("isn't a G/Y/R question" in r, "by number: text questions refused", r)
+    r = await dm(BOB, "statrep 4r"); ok("Number 1 (overall) is needed" in r, "by number: overall needed", r)
+
+    # --- views ---
+    r = await dm(GUS, "statreps")
+    ok("R0 Y1 G2" in r and "Y Bob" in r and "Ann" not in r, "statreps: counts, then the reds and yellows", r)
+    await dm(BOB, "ok")
+    r = await dm(GUS, "statreps"); ok("G Bob" not in r and "G3" in r, "statreps: greens only counted", r)
+    r = await dm(GUS, "statreps all"); ok("G Bob" in r and "Gus (guest)" in r, "statreps all: greens listed, guests marked", r)
+    r = await dm(GUS, "statrep ann"); ok("Ann: G" in r and "Water" not in r, "statrep NAME for a guest: short form only", r)
+    r = await dm(OWNER, "statrep ann"); ok("Ann: G" in r and "Power R" in r and "Water R" in r, "for an owner: the details too", r)
+    r = await dm(OWNER, "statrep bob"); ok("Power R" in r and "OK" in r, "details: a category from an older report shows under the newest", r)
+    r = await dm(BOB, "statrep me 3"); ok(r.count("#") >= 4, "statrep me 3: the last three", r)
+    L.db.state.execute("UPDATE statreps SET created_at = created_at - 8 * 86400 WHERE user_id = ?", (uid(GUS),))
+    r = await dm(OWNER, "statreps"); ok("Gus" not in r and "none" in r, "older than 7 days: drops out of the summary", r)
+
+    # --- tags ---
+    r = await dm(BOB, "statreps missing"); ok("for owners and the statrep tag" in r, "missing: not for plain users", r)
+    r = await dm(BOB, "tag bob statrep"); ok("for the owner" in r, "tag: owner only", r)
+    r = await dm(OWNER, "tag bob statrep"); ok("tagged statrep (sees full STATREPs)" in r, "owner tags Bob statrep", r)
+    r = await dm(BOB, "statrep ann"); ok("Power R" in r, "a tagged user sees the details", r)
+    r = await dm(BOB, "statreps missing"); ok("Gus" in r and "RadioManAlpha" in r, "missing: who hasn't (Gus too old, owner never)", r)
+    r = await dm(OWNER, "tags"); ok("statrep: Bob" in r, "tags lists them", r)
+    r = await dm(OWNER, "tag bob bad!"); ok("A tag is" in r, "a bad tag name refused", r)
+    r = await dm(OWNER, "untag bob statrep"); ok("removed" in r, "untag", r)
+
+    # --- a STATREP call and its reminders ---
+    r = await dm(BOB, "ping"); ok(" // " not in r, "no call open: no reminders", r)
+    r = await dm(BOB, "statrep call"); ok("for owners" in r, "statrep call: owners only", r)
+    L.db.state.execute("UPDATE statreps SET created_at = created_at - 60")  # reports before the call
+    r = await dm(OWNER, "statrep call"); ok("STATREP call open for 24h" in r, "owner opens a call", r)
+    r = await dm(OWNER, "ping"); ok("please send yours" in r, "the owner is reminded too", r)
+    r = await dm(OWNER, "ping"); ok("please send yours" not in r, "only once per call", r)
+    r = await dm(GUS, "st"); ok("please send yours" not in r, "no reminder after a STATREP command", r)
+    L.db.set("bot", "public_commands", "info, help, ping", "t"); L.load_settings()
+    L._public_reply_at.clear()
+    r = await dm(GUS, "ping"); ok("please send yours" in r, "a guest is reminded", r)
+    await dm(ANN, "ok fine")
+    r = await dm(ANN, "ping"); ok("please send yours" not in r, "reported since the call: no reminder", r)
+    r = await dm(OWNER, "statrep call"); ok("open since" in r and "reported" in r, "statrep call: how it's going", r)
+    r = await dm(OWNER, "statreps missing"); ok(r.startswith("Not since the call:") and "Bob" in r and "Ann" not in r, "missing during a call: since the call", r)
+    L.db.set("statrep", "call_at", str(int(time.time()) - 25 * 3600), "t")
+    r = await dm(BOB, "ping"); ok("please send yours" not in r, "after 24 h the call lapses: nobody is reminded", r)
+    L.db.state.execute("UPDATE statreps SET created_at = created_at - 60")
+    r = await dm(OWNER, "statrep call new"); r = await dm(BOB, "ping"); ok("please send yours" in r, "a new call reminds again", r)
+    r = await dm(OWNER, "statrep call off"); ok("ended" in r, "statrep call off", r)
+    L.db.state.execute("UPDATE statrep_expect SET last_reminded_at = NULL")
+    r = await dm(ANN, "ping"); ok("please send yours" not in r, "after call off: no reminders", r)
+
+    # --- guests off ---
+    L.db.set("statrep", "guests", "no", "t"); L._public_reply_at.clear()
+    r = await dm(GUS, "st g hello"); ok(r == "", "[statrep] guests no: a guest's st is ignored", r)
+    print(f"\n{sum(res)}/{len(res)} passed")
+    sys.exit(0 if all(res) else 1)
+
+asyncio.run(main())
