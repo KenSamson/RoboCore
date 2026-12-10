@@ -30,7 +30,11 @@ AUDIT_KINDS = ("config", "role", "tag", "fields", "web", "member", "statrep", "p
 READ_ONLY = {("bot", "allowed_senders"): "who the owners are: change with set_config.py on the Pi",
              ("lxmf", "owners"): "who the owners are: change with set_config.py on the Pi",
              ("lxmf", "owner_address"): "who the owners are: change with set_config.py on the Pi",
-             ("statrep", "call_at"): "open and end a call on Reports in"}
+             ("statrep", "call_at"): "open and end a call on Reports in",
+             ("web", "tunnel"): "opening the bot to the internet: change with set_config.py on the Pi",
+             ("web", "outside"): "opening the bot to the internet: change with set_config.py on the Pi",
+             ("web", "admin_host"): "opening the bot to the internet: change with set_config.py on the Pi",
+             ("web", "lan_only"): "opening the bot to the internet: change with set_config.py on the Pi"}
 
 
 def _now() -> int:

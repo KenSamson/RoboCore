@@ -325,8 +325,12 @@ def setup(db, name: str, code: str, username: str, pw: str, pw2: str) -> tuple[i
     return uid, ""
 
 
-def login(db, username: str, pw: str, ip: str = "") -> tuple[int | None, str]:
-    """Check a username and password. (user id, '') or (None, why)."""
+def login(db, username: str, pw: str, ip: str = "", count: bool = True,
+          where: str = "home") -> tuple[int | None, str]:
+    """Check a username and password. (user id, '') or (None, why).
+    count=False (from outside, spec 22.12.4): a wrong password doesn't add
+    to the account's lock, so strangers can't lock an owner out at home;
+    the web app limits outside tries itself."""
     global _DUMMY
     a = by_username(db, username)
     if a is None or a["state"] != "active":
@@ -334,15 +338,18 @@ def login(db, username: str, pw: str, ip: str = "") -> tuple[int | None, str]:
             _DUMMY = hash_pw(secrets.token_hex(8))
         check_pw(pw, _DUMMY)  # same time as a real check
         _event(db, "web sign-in failed", None, username=(username or "")[:30], ip=ip,
-               why="disabled" if a else "unknown")
+               why="disabled" if a else "unknown", where=where)
         return None, "Username or password not right."
     uid, now = a["user_id"], _now()
     if a["locked_until"] and a["locked_until"] > now:
-        _event(db, "web sign-in while locked", uid, ip=ip)
+        _event(db, "web sign-in while locked", uid, ip=ip, where=where)
         return None, f"Too many wrong passwords: try again in {(a['locked_until'] - now) // 60 + 1} min."
     if role(db, uid) == "blocked":
         return None, "This account can't sign in."
     if not check_pw(pw, a["pw_hash"]):
+        if not count:
+            _event(db, "web sign-in failed", uid, ip=ip, where=where)
+            return None, "Username or password not right."
         fails = a["fails"] + 1
         locked = now + LOCK_S if fails >= LOCK_FAILS else None
         db.state.execute("UPDATE web_accounts SET fails = ?, locked_until = ? WHERE user_id = ?",
@@ -396,9 +403,11 @@ def needs_code(db, uid: int, trust_token: str | None) -> bool:
     return row is None
 
 
-def trust(db, uid: int, agent: str = "") -> tuple[str, int] | None:
-    """Trust this browser: (cookie token, seconds), or None if trust_days is 0."""
-    days = db.get_int("web", "trust_days", 30)
+def trust(db, uid: int, agent: str = "", days: int | None = None) -> tuple[str, int] | None:
+    """Trust this browser: (cookie token, seconds), or None if trust_days is 0.
+    days: shorter from outside ([web] outside_trust_days, never longer)."""
+    full = db.get_int("web", "trust_days", 30)
+    days = full if days is None else min(days, full)
     if days <= 0:
         return None
     token = secrets.token_urlsafe(32)

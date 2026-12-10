@@ -12,6 +12,11 @@ only: /people, /people/<id> (role, tags, web account), /fields.
 W7 (owners): /owner (the hub), /seen, /traffic, /channels (channels and
 rooms), /system (check_live.sh as tiles, the queue, peers), /settings,
 /audit.
+X1 (spec 22.12): from outside through a Cloudflare Tunnel. cloudflared on
+the Pi connects from loopback, so with [web] tunnel = yes loopback means
+"outside" and the visitor's address is CF-Connecting-IP; every page has
+an audience (AUDIENCE) and [web] outside / admin_host say which may be
+opened from outside.
 
 Runs as its own service (robocore-web: Gunicorn, 1 worker, 4 threads; see
 web/gunicorn_conf.py), next to the listener, on the same robocore.db. It
@@ -36,6 +41,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from flask.sessions import SecureCookieSessionInterface
 from flask import (Flask, Response, abort, flash, g, redirect, render_template, request,
                    session as fsession, url_for)
 
@@ -79,34 +85,52 @@ def open_db() -> RoboDB:
     return d
 
 
+class _Sessions(SecureCookieSessionInterface):
+    """The form cookie (CSRF, waiting for a code) is Secure from outside too."""
+    def get_cookie_secure(self, app):
+        return super().get_cookie_secure(app) or getattr(g, "where", "home") == "outside"
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
+    app.session_interface = _Sessions()
     probe = RoboDB(log=weblog)
     app.secret_key = hmac.new(webauth.server_secret(probe), b"flask-session", hashlib.sha256).digest()
     app.config.update(SESSION_COOKIE_NAME="rc_form", SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=3600,
                       MAX_CONTENT_LENGTH=64 * 1024)
     app.jinja_env.globals.update(bot_name=socket.gethostname(), csrf=csrf_token, ago=ago, when=when,
-                                 can_detail=can_detail,
+                                 can_detail=can_detail, admin_link=admin_link,
                                  css_v=int((Path(__file__).parent / "static" / "style.css").stat().st_mtime))
 
     @app.before_request
     def before():
+        g.where, g.ip, g.admin = "home", request.remote_addr or "", False
         if not lan_ok(request.remote_addr):
             abort(403)
+        g.db = open_db()
+        g.where, g.ip = where_from(request.remote_addr, request.headers.get("CF-Connecting-IP"),
+                                   g.db.get_bool("web", "tunnel", False))
+        if g.where == "outside":
+            host = (request.host or "").split(":")[0].lower()
+            admin = g.db.get("web", "admin_host", "").strip().lower()
+            g.admin = bool(admin) and host == admin
+            why = outside_refusal(request.endpoint, g.db.get("web", "outside", "off").strip().lower(), g.admin)
+            if why:
+                weblog(f"outside refused {request.path} from {g.ip}")
+                return render_template("message.html", title="From home only", text=why, s=None), 403
         if request.endpoint == "static":
             return None
-        g.db = open_db()
         v = g.db.state.execute("PRAGMA user_version").fetchone()[0]
         if v < NEED_VERSION:
             return render_template("message.html", title="Updating",
                                    text="The bot's database is being updated. Try again in a minute."), 503
-        g.secure = g.db.get_bool("web", "https", False)
+        g.secure = g.db.get_bool("web", "https", False) or g.where == "outside"
         g.sess = webauth.session(g.db, request.cookies.get(SESSION_COOKIE))
         if request.method == "POST":
             sent = request.form.get("csrf", "")
             if not sent or not hmac.compare_digest(sent, csrf_token()):
-                weblog(f"csrf refused {request.path} from {request.remote_addr}")
+                weblog(f"csrf refused {request.path} from {g.ip}")
                 abort(400)
         return None
 
@@ -129,6 +153,8 @@ def create_app() -> Flask:
                                                    "style-src 'self'; form-action 'self'")
         if request.endpoint != "static":
             resp.headers["Cache-Control"] = "no-store"
+        if getattr(g, "where", "home") == "outside":
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000"
         return resp
 
     @app.errorhandler(400)
@@ -140,6 +166,9 @@ def create_app() -> Flask:
     def forbidden(e):
         if not lan_ok(request.remote_addr):
             return "Home network only.", 403
+        if getattr(g, "where", "home") == "outside" and not getattr(g, "admin", False):
+            return render_template("message.html", title="From home only",
+                                   text="That page opens only at home or on the owners' address."), 403
         return render_template("message.html", title="Not for you",
                                text="That page is for the bot's owners (or people who see full STATREPs)."), 403
 
@@ -166,8 +195,17 @@ def create_app() -> Flask:
         if request.method == "GET":
             return render_template("login.html")
         f = request.form
-        uid, err = webauth.login(g.db, f.get("username", ""), f.get("password", ""), request.remote_addr)
+        outside = g.where == "outside"
+        uname = (f.get("username", "") or "").strip().lower()[:40]
+        if outside and outside_fails_blocked(g.ip, uname):
+            weblog(f"outside sign-in held back for {g.ip}")
+            flash("Too many wrong tries from outside. Wait a while, or sign in at home.", "bad")
+            return render_template("login.html", username=f.get("username", "")), 429
+        uid, err = webauth.login(g.db, f.get("username", ""), f.get("password", ""), g.ip, count=not outside,
+                                 where=g.where)
         if uid is None:
+            if outside:
+                outside_fail(g.ip, uname)
             flash(err, "bad")
             return render_template("login.html", username=f.get("username", "")), 401
         if not webauth.needs_code(g.db, uid, request.cookies.get(TRUST_COOKIE)):
@@ -182,14 +220,14 @@ def create_app() -> Flask:
             flash("Start again: username and password first.", "bad")
             return redirect(url_for("login"))
         if request.method == "GET":
-            return render_template("code.html", trust_days=g.db.get_int("web", "trust_days", 30))
+            return render_template("code.html", trust_days=trust_days())
         if request.form.get("action") == "resend":
             return send_login_code(uid)
         if webauth.check_code(g.db, uid, "login", request.form.get("code", "")):
             fsession.pop("pending", None)
             return signed_in(uid, trust=bool(request.form.get("trust")))
         flash("That code isn't right, or it has run out. Five wrong tries and you need a new one.", "bad")
-        return render_template("code.html", trust_days=g.db.get_int("web", "trust_days", 30)), 401
+        return render_template("code.html", trust_days=trust_days()), 401
 
     @app.route("/setup", methods=["GET", "POST"])
     def setup():
@@ -301,7 +339,15 @@ def create_app() -> Flask:
         values: dict = {}
         if request.method == "POST":
             values = dict(request.form.items())
-            if too_many_anonymous(request.remote_addr or ""):
+            if g.where == "outside" and not g.db.get_bool("web", "outside_anonymous", False):
+                return render_template("message.html", title="Please sign in",
+                                       text="From outside the home network, STATREPs need an account: "
+                                            "sign in, or send one from your radio (st g ...)."), 403
+            if g.where == "outside" and too_many_outside_today(g.db):
+                flash("The bot has had enough reports from outside today. Sign in, or use your radio.", "bad")
+                return render_template("statrep.html", s=None, qs=qs, values=values, errors={},
+                                       anonymous=True, last=None, call=None), 429
+            if too_many_anonymous(g.ip):
                 flash("Too many reports from this device in the last hour. Try again later, or sign in.", "bad")
                 return render_template("statrep.html", s=None, qs=qs, values=values, errors={},
                                        anonymous=True, last=None, call=None), 429
@@ -311,8 +357,10 @@ def create_app() -> Flask:
                 return render_template("statrep.html", s=None, qs=qs, values=values, errors={}, anonymous=True,
                                        known=known, last=None, call=None), 409
             if rid:
-                _anon_sent.setdefault(request.remote_addr or "", []).append(time.time())
-                weblog(f"anonymous STATREP #{rid} from {request.remote_addr}")
+                _anon_sent.setdefault(g.ip, []).append(time.time())
+                if g.where == "outside":
+                    _anon_outside.append(time.time())
+                weblog(f"anonymous STATREP #{rid} from {g.ip} ({g.where})")
                 return render_template("message.html", title="Thanks",
                                        text=f"STATREP #{rid} saved, marked \"web, not verified\" until an owner "
                                             "checks who it's from. It shows on the status board now."), 200
@@ -664,6 +712,104 @@ def lan_ok(ip: str | None) -> bool:
     return a.is_private or a.is_loopback or a.is_link_local
 
 
+# Who may open what from outside (spec 22.12.4). Every endpoint is listed
+# (a test checks); an unknown one counts as "owner".
+AUDIENCE = {
+    "public": {"static", "home", "board", "statrep_form"},
+    "members": {"login", "login_code", "setup", "reset", "me", "profile", "statrep_same", "statrep_history",
+                "me_password", "signout_all", "logout"},
+    "detail": {"matrix", "reports_in", "expect", "enter_for", "review", "link_web"},
+    "owner": {"call_change", "delete_web", "people", "person", "person_role", "person_tag", "person_web",
+              "fields", "owner", "seen", "traffic", "channels", "set_recorded", "chat_history", "system",
+              "settings", "audit"},
+}
+
+
+def audience(endpoint: str | None) -> str:
+    return next((a for a, eps in AUDIENCE.items() if endpoint in eps), "owner")
+
+
+def admin_link(endpoint: str) -> str | None:
+    """A link to a detail/owner page: as usual at home or on the owners'
+    address; from the public address, the same page on the owners'
+    address (behind Cloudflare Access), or None if there isn't one."""
+    if getattr(g, "where", "home") != "outside" or g.admin:
+        return url_for(endpoint)
+    host = g.db.get("web", "admin_host", "").strip()
+    return f"https://{host}{url_for(endpoint)}" if host else None
+
+
+def where_from(remote: str | None, cf_ip: str | None, tunnel: bool) -> tuple[str, str]:
+    """("home" | "outside", the visitor's address). Only cloudflared on this
+    Pi connects from loopback, so CF-Connecting-IP is believed only then;
+    from the LAN it's ignored. With the tunnel on, loopback is always
+    outside (fails closed if the header is missing)."""
+    ip = remote or ""
+    try:
+        loop = ipaddress.ip_address(ip.split("%")[0]).is_loopback
+    except ValueError:
+        loop = False
+    if not (tunnel and loop):
+        return "home", ip
+    try:
+        return "outside", str(ipaddress.ip_address((cf_ip or "").strip()))
+    except ValueError:
+        return "outside", ip
+
+
+def outside_refusal(endpoint: str | None, mode: str, admin: bool) -> str | None:
+    """Why this page can't be opened from outside, or None if it can."""
+    if mode not in ("public", "members"):
+        return "This bot's pages open only on its home network."
+    if endpoint is None:          # unknown address: let it 404
+        return None
+    a = audience(endpoint)
+    if admin or a == "public" or (a == "members" and mode == "members"):
+        return None
+    if a == "members":
+        return "Signing in opens only at home for now."
+    return "That page opens only at home or on the owners' address."
+
+
+_fails_ip: dict[str, list[float]] = {}     # wrong passwords from outside, by visitor address
+_fails_user: dict[str, list[float]] = {}   # ... and by username (doesn't lock the account at home)
+OUTSIDE_USER_FAILS, OUTSIDE_USER_S = 5, 15 * 60
+_anon_outside: list[float] = []            # signed-out STATREPs from outside (today's cap)
+
+
+def _recent(d: dict, key: str, window: float) -> list[float]:
+    now = time.time()
+    d[key] = [t for t in d.get(key, []) if now - t < window]
+    if not d[key]:
+        d.pop(key)
+        return []
+    return d[key]
+
+
+def outside_fails_blocked(ip: str, username: str) -> bool:
+    per_ip = g.db.get_int("web", "outside_fails_per_hour", 10)
+    return (len(_recent(_fails_ip, ip, 3600)) >= per_ip
+            or (bool(username) and len(_recent(_fails_user, username, OUTSIDE_USER_S)) >= OUTSIDE_USER_FAILS))
+
+
+def outside_fail(ip: str, username: str) -> None:
+    _fails_ip.setdefault(ip, []).append(time.time())
+    if username:
+        _fails_user.setdefault(username, []).append(time.time())
+
+
+def too_many_outside_today(db) -> bool:
+    start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    _anon_outside[:] = [t for t in _anon_outside if t >= start]
+    return len(_anon_outside) >= db.get_int("web", "outside_anonymous_per_day", 30)
+
+
+def trust_days() -> int:
+    if g.where == "outside":
+        return min(g.db.get_int("web", "outside_trust_days", 7), g.db.get_int("web", "trust_days", 30))
+    return g.db.get_int("web", "trust_days", 30)
+
+
 _lan = {"at": 0.0, "on": True}
 
 
@@ -791,12 +937,14 @@ def send_login_code(uid: int):
 
 
 def signed_in(uid: int, trust: bool):
-    token, _ = webauth.start_session(g.db, uid, request.remote_addr or "", request.user_agent.string)
+    token, _ = webauth.start_session(g.db, uid, g.ip + (" (outside)" if g.where == "outside" else ""),
+                                     request.user_agent.string)
     resp = redirect(url_for("me"))
     resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="Strict", secure=g.secure,
                     max_age=30 * 86400)
     if trust:
-        t = webauth.trust(g.db, uid, request.user_agent.string)
+        t = webauth.trust(g.db, uid, request.user_agent.string,
+                          days=g.db.get_int("web", "outside_trust_days", 7) if g.where == "outside" else None)
         if t:
             resp.set_cookie(TRUST_COOKIE, t[0], httponly=True, samesite="Strict", secure=g.secure, max_age=t[1])
     fsession.pop("csrf", None)

@@ -1479,7 +1479,7 @@ new-pi-setup.md when it happens.
 
 | Step | Delivers | Owner does |
 |---|---|---|
-| X1 | `g.where` / `g.ip`, page audiences, `[web] tunnel` / `outside` / `admin_host`, cookies and HSTS for outside, per-address sign-in limit, outside trust days, anonymous-from-outside switch and daily cap; tests that fake the tunnel (loopback + `CF-Connecting-IP`) and a LAN visitor forging the header | nothing |
+| X1 | **built 2026-12-10**: `g.where` / `g.ip`, page audiences, `[web] tunnel` / `outside` / `admin_host`, cookies and HSTS for outside, per-address sign-in limit, outside trust days, anonymous-from-outside switch and daily cap; tests that fake the tunnel (loopback + `CF-Connecting-IP`) and a LAN visitor forging the header | nothing |
 | X2 | domain, tunnel, `cloudflared` service, Access on the admin host; `check_live.sh` / `check_setup.sh` learn about `cloudflared` (running, connected) | buy the domain, make the tunnel and Access app in the dashboard, run the install commands I give (sudo), put the token in `secrets/` |
 | X3 | turn on: `tunnel yes`, `outside public` first, then `members`, then `admin_host` | try each from a phone off Wi-Fi |
 | X4 | `partner` trust level for peers run by others | — |

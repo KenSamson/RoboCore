@@ -631,6 +631,102 @@ async def main():
     ok(db.logdb.execute("SELECT count(*) FROM events WHERE kind = 'statrep' AND text LIKE 'deleted web%'").fetchone()[0] == 2,
        "deletions are logged")
 
+    # --- from outside through a Cloudflare Tunnel (spec 22.12, X1) ---
+    wf = WAPP.where_from
+    ok(wf("192.168.1.9", "203.0.113.7", True) == ("home", "192.168.1.9"), "a LAN visitor's CF-Connecting-IP is ignored")
+    ok(wf("127.0.0.1", "203.0.113.7", False) == ("home", "127.0.0.1"), "tunnel off: loopback is home (as before)")
+    ok(wf("127.0.0.1", "203.0.113.7", True) == ("outside", "203.0.113.7"), "tunnel on: loopback is outside, visitor from the header")
+    ok(wf("127.0.0.1", None, True) == ("outside", "127.0.0.1") and wf("::1", "junk", True)[0] == "outside",
+       "tunnel on, no or bad header: still outside (fails closed)")
+    eps = {r.endpoint for r in app.url_map.iter_rules()}
+    listed = set().union(*WAPP.AUDIENCE.values())
+    ok(eps <= listed, "every page has an audience", sorted(eps - listed))
+    OUT_H = {"CF-Connecting-IP": "203.0.113.7"}
+    PUB, ADM = "https://one.example.test", "https://one-admin.example.test"
+    out = app.test_client()
+    def og(path, base=PUB, c=None): return (c or out).get(path, headers=OUT_H, base_url=base)
+    def op(path, data, base=PUB, c=None): return (c or out).post(path, data=data, headers=OUT_H, base_url=base)
+    ok(clo.get("/owner", headers=OUT_H).status_code == 200, "tunnel off: a header from loopback changes nothing")
+    db.set("web", "tunnel", "yes", "t")
+    r = og("/")
+    ok(r.status_code == 403 and "From home only" in r.get_data(as_text=True), "tunnel on, [web] outside off: nothing from outside")
+    ok(clo.get("/owner", environ_base={"REMOTE_ADDR": "192.168.1.9"}, headers=OUT_H).status_code == 200,
+       "...home is unchanged (even with a forged header)")
+    db.set("web", "outside", "public", "t")
+    r = og("/")
+    ok(r.status_code == 200 and "max-age" in r.headers.get("Strict-Transport-Security", ""), "outside public: home page, with HSTS")
+    ok(og("/board").status_code == 200 and og("/static/style.css").status_code == 200, "...the board and the stylesheet")
+    ok(og("/login").status_code == 403 and og("/statreps").status_code == 403 and og("/owner", c=clo).status_code == 403,
+       "...not sign-in, STATREPs or owner pages")
+    ok("Strict-Transport-Security" not in clo.get("/owner", environ_base={"REMOTE_ADDR": "192.168.1.9"}).headers, "no HSTS at home")
+    page = og("/statrep").get_data(as_text=True)
+    r = op("/statrep", {"csrf": csrf_of(page), "who": "Stranger Dan", "overall": "Y", "status_text": "tree down"})
+    ok(r.status_code == 403 and "need an account" in r.get_data(as_text=True)
+       and not db.state.execute("SELECT 1 FROM users WHERE name = 'Stranger Dan'").fetchone(),
+       "signed-out STATREPs from outside are off unless [web] outside_anonymous")
+    db.set("web", "outside_anonymous", "yes", "t"); db.set("web", "outside_anonymous_per_day", "1", "t")
+    WAPP._anon_sent.clear(); WAPP._anon_outside.clear()
+    r = op("/statrep", {"csrf": csrf_of(page), "who": "Stranger Dan", "overall": "Y", "status_text": "tree down"})
+    ok(r.status_code == 200 and db.state.execute("SELECT 1 FROM users WHERE name = 'Stranger Dan'").fetchone(),
+       "...with it on: saved, web not verified")
+    ok("203.0.113.7 (outside)" in WAPP.LOG_FILE.read_text(), "...logged with the visitor's real address")
+    ok("203.0.113.7" in WAPP._anon_sent and "127.0.0.1" not in WAPP._anon_sent, "...the hourly limit counts the visitor, not 127.0.0.1")
+    r = out.post("/statrep", data={"csrf": csrf_of(page), "who": "Other Eve", "overall": "G", "status_text": "fine"},
+                 headers={"CF-Connecting-IP": "198.51.100.4"}, base_url=PUB)
+    ok(r.status_code == 429, "...and the daily cap from outside holds across addresses")
+    db.set("web", "outside_anonymous", "no", "t")
+    # members: sign in from outside
+    db.set("web", "outside", "members", "t")
+    ok(og("/login").status_code == 200 and og("/statreps").status_code == 403, "outside members: sign-in yes, STATREPs no")
+    WAPP._fails_ip.clear(); WAPP._fails_user.clear()
+    db.state.execute("UPDATE web_accounts SET fails = 0, locked_until = NULL WHERE user_id = ?", (uid(BOB),))
+    tok_ = csrf_of(og("/login").get_data(as_text=True))
+    codes = [op("/login", {"username": "bob", "password": "wrong wrong wrong", "csrf": tok_}).status_code for _ in range(6)]
+    a_ = W.account(db, uid(BOB))
+    ok(codes[:5] == [401] * 5 and codes[5] == 429 and a_["fails"] == 0 and not a_["locked_until"],
+       "outside: 5 wrong passwords hold that name back outside, but don't lock the account at home", codes)
+    WAPP._fails_user.clear()
+    ok(W.login(db, "bob", PW)[0] == uid(BOB), "...Bob can still sign in at home")
+    db.set("web", "outside_fails_per_hour", "5", "t")
+    ok(op("/login", {"username": "nobody", "password": "x" * 12, "csrf": tok_}).status_code == 429,
+       "...and too many wrong tries from one address hold it back")
+    WAPP._fails_ip.clear()
+    db.state.execute("DELETE FROM web_codes WHERE user_id = ? AND purpose = 'login'", (uid(BOB),))  # code rate limit
+    r = op("/login", {"username": "bob", "password": PW, "csrf": tok_})
+    ok(r.status_code == 302 and r.headers["Location"].endswith("/login/code"), "outside: right password, then a code by DM")
+    page = og("/login/code").get_data(as_text=True)
+    ok("for 7 days" in page, "...trusting this browser lasts 7 days from outside", re.findall(r"for \d+ days", page))
+    r = op("/login/code", {"code": last_code(BOB), "trust": "1", "csrf": csrf_of(page)})
+    ck = r.headers.getlist("Set-Cookie")
+    ok(r.status_code == 302 and all("Secure" in c for c in ck if c.startswith(("rc_session=", "rc_trust=", "rc_form=")))
+       and any(c.startswith("rc_trust=") and "Max-Age=604800" in c for c in ck), "...cookies are Secure; trust for 7 days", ck)
+    ok(og("/me").status_code == 200, "...Bob's Me page from outside")
+    ok(db.state.execute("SELECT 1 FROM web_sessions WHERE user_id = ? AND ip = '203.0.113.7 (outside)'",
+                        (uid(BOB),)).fetchone(), "...his session shows where he signed in from")
+    ok(db.logdb.execute("SELECT count(*) FROM events WHERE kind = 'web' AND info LIKE ?", ('%"where":"outside"%',)).fetchone()[0] >= 5,
+       "sign-in failures from outside are logged as outside")
+    # owners' pages: only on the admin hostname
+    oc = app.test_client()
+    tok_o = W.start_session(db, uid(OWNER))[0]
+    for dom in ("one.example.test", "one-admin.example.test"):
+        oc.set_cookie("rc_session", tok_o, domain=dom)
+    page = og("/me", c=oc).get_data(as_text=True)
+    ok(og("/owner", c=oc).status_code == 403 and "🛠️ Owner" not in page, "public address: no owner pages, no Owner link (no admin host)")
+    db.set("web", "admin_host", "one-admin.example.test", "t")
+    ok(f'href="{ADM}/owner"' in og("/me", c=oc).get_data(as_text=True), "...with an admin host, the Owner link goes there")
+    ok(og("/owner", ADM, oc).status_code == 200 and og("/statreps", ADM, oc).status_code == 200
+       and og("/settings", ADM, oc).status_code == 200, "admin address: owner and STATREP pages open")
+    out.set_cookie("rc_session", out.get_cookie("rc_session", domain="one.example.test").value, domain="one-admin.example.test")
+    ok(og("/owner", ADM, out).status_code == 403 and og("/statreps", ADM, out).status_code == 403,
+       "...still only for owners and the statrep tag (Bob isn't)")
+    ok("set_config.py" in (WS.save_setting(db, "web", "tunnel", "no", "t") or "")
+       and "set_config.py" in (WS.save_setting(db, "web", "outside", "off", "t") or ""),
+       "Settings page can't open or close the tunnel")
+    for f_ in ("tunnel", "outside", "admin_host", "outside_fails_per_hour", "outside_anonymous_per_day"):
+        db.state.execute("DELETE FROM config WHERE topic = 'web' AND field = ?", (f_,))
+    ok(og("/owner", ADM, oc).status_code == 200 and WAPP.where_from("127.0.0.1", "1.2.3.4", False)[0] == "home",
+       "tunnel off again: back to home-only behaviour")
+
     texts = [t for (t,) in db.logdb.execute("SELECT text FROM events WHERE kind = 'web'")]
     ok(texts and not any(PW in (t or "") or NEW in (t or "") for t in texts), "web events never hold a password", texts[-4:])
 

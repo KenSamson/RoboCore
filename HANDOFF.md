@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (696 cases in
+**Test without airtime first: `python tests/run_tests.py`** (729 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -252,12 +252,15 @@ across a reboot; radio clock after full power loss.
 
 Spec §22.12: web pages through a Cloudflare Tunnel (free plan; domain
 the owner buys), page audiences, home vs outside decided from loopback +
-`CF-Connecting-IP` (today loopback counts as home, so **don't run
-`cloudflared` before X1 is built**), an admin hostname behind Cloudflare
+`CF-Connecting-IP`, an admin hostname behind Cloudflare
 Access, a `partner` trust level for peers run by other people, and
 `AutoInterface` for home-network peers. Federation already crosses the
 internet over Reticulum; it never goes through Cloudflare. Build order
-X1-X6; X1 changes nothing until `[web] tunnel` = yes.
+X1-X6. **X1 is built** (2026-12-10): it changes nothing until `[web]
+tunnel` = yes; then loopback is outside, and `[web] outside` (off /
+public / members) and `[web] admin_host` say what opens. The owner's
+domain is in the Cloudflare account, never in git. Next: X2 (the owner
+installs `cloudflared`; I give the commands).
 
 ## 8. What's next (plan as of 2026-12-09, 15:35)
 
@@ -295,7 +298,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 696 cases in 12 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 729 cases in 12 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
