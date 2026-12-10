@@ -270,7 +270,28 @@ with a web account signs in on the public host (password + mesh code;
 STATREP detail and owner pages stay on the admin host). Next if wanted:
 X4 partner peers; X5 AutoInterface; X6 Access JWT check.
 
-## 8. What's next (plan as of 2026-12-09, 15:35)
+## 7y. Action item (owner, 2026-12-10): post to rooms and channels from the web
+
+Not designed or built yet. Let signed-in people write into a room or a
+channel from the web, as they would over the mesh. Points to settle when
+designing (spec §22 gets a section first):
+
+- **Rooms**: the same rules as `>ROOM text`: members only, read-only and
+  bans respected, the post goes through `rooms.post` (numbered parts,
+  delivery to every member, federation for shared rooms), labelled as
+  coming from the web. A room page could show the recent posts the
+  person may already read (`last`), and only for rooms they're in.
+- **Channels**: the bot's radio posts it (the web never touches the
+  radio: queue it for the listener), 130 bytes, prefixed with the
+  person's name; only channels they've joined (private ones need
+  membership); a per-person rate limit so the radio isn't flooded.
+  Reading a channel on the web follows the recording rules (logged ones
+  only; never RAM-only text).
+- Who may: users and owners (not guests); from outside only with
+  `outside members`; everything logged with who posted, and one-time
+  codes masked as usual.
+
+
 
 Phases 0–2 of the spec are built: the delivery engine, playback,
 profiles, membership, rooms and the local DM relay. Phases 3–5
