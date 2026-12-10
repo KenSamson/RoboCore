@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 2026-12-10 10:01 | **M3/M4 follow-ups built and deployed** (both Pis): relay limit counts relays via peers; `mute`, `last`/`days`, catch-up and room admin (room owners only) from another bot; parked messages handed to the bot that hears the person; post summaries per bot (ROOM_RESULT). `4b76c86` `e5e749e`. Tests 376/376. Not yet on air |
 | 2026-12-10 09:46 | **Radio only for people heard here within 24 h** (spec §10.1, `[federation] near_h`): others park straight away, no airtime. **Sideband people's names travel** to peer bots (HEARD rns-net), so `@Bob` works on a bot Bob never messaged. `1a93692`, listeners restarted on both Pis. Tests 362/362 |
 | 22:40 | Owner chose **Mega** for future cloud backups (after comparing with Google Drive); plan written to [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md), not built. Also `docs/system-overview.md` (MeshCore + LXMF + federation big picture, guest → user) |
 | 22:27 | Docs pass for federation: HANDOFF §15 + code map/settings/plan, user guide "Other RoboCores", spec §10/§20 status, README, CLAUDE.md. On-air relay and room tests left for 2026-12-10 |
@@ -708,4 +709,6 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `e4fb6ab` `a663037` | System overview |
 | `6a132fd` | Cloud backup plan (Mega) |
 | `1a93692` | near_h radio rule; LXMF names travel |
-| (this commit) | Docs: near_h rule, LXMF names |
+| `6238091` `da5295d` | Docs: near_h rule, LXMF names |
+| `4b76c86` `e5e749e` | M3/M4 follow-ups |
+| (this commit) | Docs: M3/M4 follow-ups |

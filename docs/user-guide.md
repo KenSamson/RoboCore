@@ -1047,8 +1047,16 @@ and more can join. They talk to each other over Reticulum, so:
   `>lobby text`, `use lobby` and `who lobby`. The room's home bot
   decides (passwords, bans, read-only) and its answer comes to you
   through your bot. If your bot has its own room with the same name, use
-  `lobby@One` for the shared one. Not yet from another bot: `last lobby`,
-  `mute`, catching up after you come back, and room admin commands.
+  `lobby@One` for the shared one. These work from another bot too:
+  `mute lobby 2h`, `last lobby 20` / `days lobby 2` (`stop` works),
+  catching up on what you missed when you re-join, and, if you're one of
+  the room's owners, `rset`, `rpw`, `kick` and `member`. Being an owner
+  of your own bot gives no rights in another bot's room. If you post and
+  some members are near another bot, you get a second summary from it:
+  `lobby #42 via Two: 1/2 delivered (Dan held)`.
+- **Waiting messages follow you.** If a bot couldn't reach you (you're
+  parked there) and then another bot hears you, your waiting relays, notes
+  and room posts move to that bot and come from it, with their times.
 - **Owner:** `peers` (each bot: up or DOWN, last seen, anything waiting),
   `peer add TAG <its LXMF address>` and `peer del TAG` (both bots must add
   each other), `rset ROOM federate yes|no` (share a room or make it local

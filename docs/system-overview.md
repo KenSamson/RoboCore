@@ -286,9 +286,8 @@ bot's mesh. Today:
 
 Known gaps (also in [federation-build.md](federation-build.md)):
 
-- Relays parked on one bot aren't handed to another bot that later hears
-  the person.
-- From another bot: no catch-up on re-joining a shared room, no
-  `last ROOM`, no `mute`, no room admin.
+- Built 2026-12-10 (not yet on air): waiting messages move to the bot
+  that hears the person; `mute`, `last`/`days`, catch-up and room admin
+  (room owners only) from another bot; post summaries from each bot.
 - Ann's radio and Ann's Sideband are two people; linking them is an idea,
   not planned.

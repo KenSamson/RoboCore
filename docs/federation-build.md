@@ -153,7 +153,8 @@ queued outbox sent at once.
     still tries MeshCore DM + flood to anyone queued here, even if this
     bot hasn't heard them within `near_h` (the §10.1 rule; plan: park
     straight away instead of sending when not heard within near_h).
-    **(c) done 2026-12-10 09:46** (`1a93692`, see the log).
+    **(c) done 2026-12-10 09:46** (`1a93692`); **(a) and (b) done
+    10:01** (`4b76c86`, see the log).
 - (Times above marked ~ were estimates written before checking the Pi
   clock; the ones below are from `date` on the Pi.)
 - **22:15 M2 + M3 deployed** (`325dbce`) on both Pis: listener restarted
@@ -201,7 +202,7 @@ queued outbox sent at once.
     `enqueue_many(kind room, origin_bot_id)`.
   - `name@TAG` picks a proxy when this bot has a local room of the same
     name.
-  - Not in M4 (note for later): catch-up for remote members on re-join,
+  - (All built 2026-12-10, see the log at the end.) Not in M4 (note for later): catch-up for remote members on re-join,
     `last ROOM` playback from a peer, room summaries/progress counting
     remote deliveries, mute from a peer (mute is per membership at home:
     forward later), remote room owners administering (`rset`, `kick`) from
@@ -257,4 +258,43 @@ queued outbox sent at once.
   - Watch for: someone allowed long ago who never adverts and hasn't DMed
     in a day now waits (parked) instead of being tried. That's the rule;
     `unpark NAME` sends anyway.
+- **2026-12-10 10:01 deployed `4b76c86` + `e5e749e`** (listeners only,
+  no schema change; HELLO both ways after the restart). All the M3/M4
+  follow-ups, in the owner's order:
+  1. relay limit: `relay.check` adds the parts of `fed_out` DMs (kind
+     relay, `author_key` = the sender) in the last hour;
+  2. `mute ROOM` from a peer → ROOM_CMD op `mute` (rooms.mute at home);
+  3. catch-up: home `_cmd` join → `_catchup()` sends the missed posts as
+     a ROOM_DELIVER to that peer (no `report`), moves their place;
+  4. handover: `Federation.hand_over(uid, key, bot)` from `_heard` (how
+     meshcore): only if the person is **parked here** and `route()` now
+     names that peer; kinds relay/receipt/room (`HANDOVER_KINDS`) go as
+     DMs with the original time prefix (if older than late_after_s) and
+     the relay's author (so receipts and `re` work), cancelled here.
+     `_dm` accepts those kinds plus playback;
+  5. `last`/`days ROOM` from a peer → op `last`/`days` with words; home
+     `rooms.playback_plan()` (moved out of listener `_room_playback`),
+     DMs kind playback through the peer, then the summary line;
+  6. room admin: `rset`/`rpw`/`kick`/`member` with a proxy room →
+     `listener._remote_admin()` forwards op `admin` with the words (room
+     word made bare); home `FedRooms._admin` needs `room_members.role =
+     'owner'` (not left). A bot owner elsewhere has no rights here;
+  7. summaries: home fanout sends ROOM_DELIVER `report=1`; the peer
+     stores it with `enqueue_room(proxy room, seq)` and sets
+     `origin_bot_id`; when all copies settle, `on_room_done` →
+     `FedRooms.room_done()` → ROOM_RESULT {room, seq, ok, held}; home
+     `_result` → `ROOM #n via TAG: x/y delivered (A held)` to the author
+     (mode all/held; split posts: last part only; via the author's peer
+     if they're near one).
+  - Tests: federation 73 (mute, catch-up, handover incl. "not parked:
+    nothing moves" and "replies stay", last + bad last, admin refused for
+    a plain member / done by a room owner / kick / member add, summary
+    via Two, relay limit across peers). All 376 pass.
+  - Watch for on air: a handed-over relay shows `12/10 9:41a [Ann] ...`
+    from Two; the author's receipt comes back through Two. A re-delivery
+    of the same seq on the peer (catch-up after a reported post) reuses
+    the message row and is not reported again (by design).
+  - Still not done: channel links (Phase 5); a person reached by two
+    bots' radios at the same time isn't de-duplicated beyond "most
+    recently heard wins".
 

@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (362 cases in
+**Test without airtime first: `python tests/run_tests.py`** (376 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -276,7 +276,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 362 cases in 9 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 376 cases in 9 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -353,12 +353,10 @@ open questions.
 2. **Phase 4, federation (bot ↔ bot over LXMF) — BUILT 2026-12-09
    22:00–22:23** (M1–M4, §15, build log [docs/federation-build.md](docs/federation-build.md)).
    One and Two are peered; hellos and heartbeats verified on air.
-   **Next:** the owner's on-air tests (relay via Two; a federated room),
-   then the follow-ups listed in the build log (hand parked relays to a
-   peer that hears the person; relay limit counting relays sent to a peer;
-   catch-up, `last`,
-   `mute` and room admin from a peer). Real `ROOM_DELIVER` to a peer's
-   MeshCore people needs RoboCore-Two's radio.
+   The M3/M4 follow-ups were built 2026-12-10 (`4b76c86`, `e5e749e`, see
+   §15). **Next:** the owner's on-air tests (relay via Two; a federated
+   room; mute/last/catch-up/admin from Two). Real `ROOM_DELIVER` and
+   handover to a peer's MeshCore people need RoboCore-Two's radio.
 3. **Cloud backups to Mega (future work, owner's choice 2026-12-09):**
    plan and design in [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md)
    (rclone + crypt, nightly 03:45 on both Pis, keep 30, restore test).
@@ -749,7 +747,26 @@ RoboCore-One listener ── fed_out ──> lxmf_queue (kind fed) ──> lxmf_
 - **LXMF people's names travel** (same commit): `HEARD` with `how
   rns-net` from `handle_lxmf`; the peer makes them a guest and takes the
   name while it hasn't heard them itself.
-- **Tests:** `tests/test_federation.py` (59 cases: two DBs, a fake wire); engine rule in `test_engine.py` §8.
+- **M3/M4 follow-ups** (2026-12-10 10:01, `4b76c86` `e5e749e`, both Pis):
+  - relay `per_hour` also counts parts in `fed_out` DMs (kind relay, by
+    author key);
+  - `Federation.hand_over()` (from `_heard`, MeshCore only): a person
+    **parked here** whom a peer now routes to gets their waiting relay /
+    receipt / room deliveries sent there as DMs (with the original time
+    prefix), cancelled here (`last_error 'handed to TAG'`). Replies and
+    playback stay;
+  - ROOM_CMD ops `mute`, `last`/`days` (`rooms.playback_plan`, shared
+    with the local `_room_playback`; sent as DM kind playback), `admin`
+    (`rset`/`rpw`/`kick`/`member`, words forwarded; `FedRooms._admin`
+    allows only the room's own owners, `room_members.role 'owner'`);
+    catch-up on re-join (`FedRooms._catchup` → ROOM_DELIVER without
+    report);
+  - post summaries: ROOM_DELIVER `report=1` is stored on the peer as
+    messages of the proxy room (`enqueue_room`), so `engine.on_room_done`
+    → `froom.room_done()` sends **ROOM_RESULT** {room, seq, ok, held};
+    the home bot tells the author `ROOM #n via TAG: x/y delivered (...)`
+    per the room's `summary` setting.
+- **Tests:** `tests/test_federation.py` (73 cases: two DBs, a fake wire); engine rule in `test_engine.py` §8.
 - **Verified on air:** peering, HELLO both ways, PING/PONG, up/down
   (22:07). **Not yet:** a relay via a peer, a federated room (steps in the
   build log, 22:15 and 22:23 entries).
