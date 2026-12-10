@@ -224,7 +224,8 @@ def channels_rooms(db, days: int = 30) -> dict:
         chans.append({"name": name, "kind": kind, "slot": slot, "active": active, "heard": heard,
                       "members": dict(members), "logged": _cfg(db, f"channel:{name}", "logged", "yes"),
                       "description": _cfg(db, f"channel:{name}", "description", ""),
-                      "posts": chan_n.get(name, 0)})
+                      "posts": chan_n.get(name, 0), "recorded": is_recorded(db, "channel", name),
+                      "n_recorded": recorded_count(db, "channel", name)})
     rooms = []
     for rid, name, home, pw, inv, ro, closed in db.state.execute(
             "SELECT r.id, r.name, (SELECT COALESCE(name, tag) FROM bots WHERE id = r.home_bot_id), r.pw_hash IS NOT NULL,"
@@ -232,16 +233,86 @@ def channels_rooms(db, days: int = 30) -> dict:
         n_mem = db.state.execute("SELECT count(*) FROM room_members WHERE room_id = ? AND left_at IS NULL",
                                  (rid,)).fetchone()[0]
         posts = db.state.execute("SELECT count(*), max(ts) FROM room_posts WHERE room_id = ?", (rid,)).fetchone()
-        last = db.state.execute("SELECT author_label, text, ts FROM room_posts WHERE room_id = ?"
-                                " ORDER BY seq DESC LIMIT 3", (rid,)).fetchall()
         rooms.append({"name": name, "home": home, "password": bool(pw), "invite_only": inv, "read_only": ro,
-                      "closed": closed, "members": n_mem, "posts": posts[0], "last_post": posts[1], "last": last,
+                      "closed": closed, "members": n_mem, "posts": posts[0], "last_post": posts[1],
+                      "recorded": is_recorded(db, "room", name), "n_recorded": recorded_count(db, "room", name),
                       "logged": _cfg(db, f"room:{name}", "logged", "yes"),
                       "federate": _cfg(db, f"room:{name}", "federate", "no"),
                       "summary": _cfg(db, f"room:{name}", "summary", "held"),
                       "description": _cfg(db, f"room:{name}", "description", ""),
                       "in_30d": room_n.get(name, 0)})
     return {"channels": chans, "rooms": rooms, "days": days}
+
+
+YES = ("yes", "on", "1", "true")
+
+
+def is_recorded(db, what: str, name: str) -> bool:
+    """Is this channel / room logged (recorded) right now? Unlogged ones keep
+    text in RAM only (channels) or only for catch-up (rooms): never shown."""
+    if what == "channel":
+        return db.chan_logged(name)
+    if what == "room":
+        return _cfg(db, f"room:{name}", "logged", _cfg(db, "room:*", "logged", "yes")).strip().lower() in YES
+    return False
+
+
+def set_recorded(db, what: str, name: str, on: bool, by: str) -> str:
+    """Start or stop recording a channel or room on this bot (from now on;
+    what was recorded stays, what wasn't is never recovered)."""
+    if what == "channel":
+        known = db.state.execute("SELECT name FROM channels WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+    elif what == "room":
+        known = db.state.execute("SELECT name FROM rooms WHERE name = ? COLLATE NOCASE AND closed_at IS NULL",
+                                 (name,)).fetchone()
+    else:
+        known = None
+    if not known:
+        return f"No {what} {name}."
+    name = known[0]
+    if is_recorded(db, what, name) == on:
+        return f"{name} is already {'recorded' if on else 'not recorded'}."
+    db.set(f"{what}:{name}", "logged", "yes" if on else "no", by)
+    return (f"{name} is recorded from now on." if on else
+            f"{name} isn't recorded from now on (what was recorded before stays in the log).")
+
+
+def history(db, what: str, name: str, q: str = "", before: int | None = None, days: int = 0,
+            limit: int = 100) -> list[dict]:
+    """What the log recorded in a channel or room, newest first: only for one
+    that is recorded now, and only events whose text was written down."""
+    if not is_recorded(db, what, name):
+        return []
+    if what == "channel":
+        sql = ("SELECT id, ts, direction, peer_name, text, snr, path_len FROM events WHERE kind = 'chan'"
+               " AND channel = ? COLLATE NOCASE AND text IS NOT NULL AND text <> ''")
+    else:
+        sql = ("SELECT id, ts, direction, peer_name, text, snr, path_len FROM events WHERE kind = 'room'"
+               " AND direction = 'in' AND room = ? COLLATE NOCASE AND text IS NOT NULL AND text <> ''")
+    args: list = [name]
+    if q:
+        sql += " AND (text LIKE ? OR peer_name LIKE ?)"
+        args += [f"%{q}%", f"%{q}%"]
+    if days:
+        sql += " AND ts >= ?"
+        args.append(_now() - days * 86400)
+    if before:
+        sql += " AND id < ?"
+        args.append(before)
+    rows = db.logdb.execute(sql + " ORDER BY id DESC LIMIT ?", (*args, limit)).fetchall()
+    return [{"id": i, "ts": ts, "dir": d, "who": who or "?", "text": t, "snr": snr, "hops": hops}
+            for i, ts, d, who, t, snr, hops in rows]
+
+
+def recorded_count(db, what: str, name: str) -> int:
+    if not is_recorded(db, what, name):
+        return 0
+    if what == "channel":
+        q = "SELECT count(*) FROM events WHERE kind = 'chan' AND channel = ? COLLATE NOCASE AND text IS NOT NULL AND text <> ''"
+    else:
+        q = ("SELECT count(*) FROM events WHERE kind = 'room' AND direction = 'in' AND room = ? COLLATE NOCASE"
+             " AND text IS NOT NULL AND text <> ''")
+    return db.logdb.execute(q, (name,)).fetchone()[0]
 
 
 def _cfg(db, topic: str, field: str, default: str) -> str:

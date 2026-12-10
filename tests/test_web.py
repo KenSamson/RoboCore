@@ -559,6 +559,78 @@ async def main():
     ok(cl2.post(f"/statreps/link/{pat}", data={"csrf": csrf_of(cl2.get('/me').get_data(as_text=True)), "to": 1}).status_code == 403,
        "linking is for owners and the statrep tag")
 
+    # --- recorded channel and room traffic (owners); unlogged ones never shown ---
+    if not db.state.execute("SELECT 1 FROM channels WHERE name = '#open'").fetchone():
+        db.state.execute("INSERT INTO channels (radio_id, name, kind) VALUES (?, '#open', 'hashtag'), (?, '#quiet', 'hashtag')",
+                         (rid_, rid_))
+    db.set("channel:#quiet", "logged", "no", "t")
+    db.event("chan", "in", channel="#open", peer_name="Hank", text="road open on 24")
+    db.event("chan", "in", channel="#quiet", peer_name="Hank", text=None)
+    db.remember("#quiet", "Hank", "secret meeting at 5")
+    RM.create(db, "hush", uid(OWNER), "RadioManAlpha", [])
+    db.set("room:hush", "logged", "no", "t")
+    RM.join(db, uid(ANN), "user", "hush", None); RM.join(db, uid(ANN), "user", "net", None)
+    RM.post(db, uid(ANN), "Ann", "user", "hush", "private plans", 150)
+    RM.post(db, uid(ANN), "Ann", "user", "net", "net check-in", 150)
+    page = clo.get("/channels").get_data(as_text=True)
+    ok("private plans" not in page and "secret meeting" not in page and "🔒 not recorded" in page and "📜" in page,
+       "channels and rooms: no unrecorded text anywhere, links to what's recorded")
+    page = clo.get("/channels/channel/#open".replace("#", "%23")).get_data(as_text=True)
+    ok("road open on 24" in page and "Hank" in page, "a recorded channel's history")
+    page = clo.get("/channels/channel/%23quiet").get_data(as_text=True)
+    ok("Not recorded" in page and "secret meeting" not in page, "an unrecorded channel: nothing shown (not even RAM)")
+    page = clo.get("/channels/room/net").get_data(as_text=True)
+    ok("net check-in" in page, "a recorded room's posts")
+    page = clo.get("/channels/room/hush").get_data(as_text=True)
+    ok("Not recorded" in page and "private plans" not in page, "an unrecorded room: its catch-up posts aren't shown")
+    ok(cl2.get("/channels/room/net").status_code == 403, "history is for owners")
+    ok("road open" in clo.get("/channels/channel/%23open?q=road").get_data(as_text=True)
+       and "road open" not in clo.get("/channels/channel/%23open?q=zebra").get_data(as_text=True), "history search")
+    # owners turn recording on and off
+    page = clo.get("/channels").get_data(as_text=True)
+    clo.post("/channels/record", data={"csrf": csrf_of(page), "what": "room", "name": "hush", "on": "1"})
+    ok(not WS.is_recorded(db, "room", "hush"), "recording needs the 'they've been told' box")
+    clo.post("/channels/record", data={"csrf": csrf_of(page), "what": "room", "name": "hush", "on": "1", "told": "1"})
+    ok(WS.is_recorded(db, "room", "hush"), "record a room from now on")
+    ok("private plans" not in clo.get("/channels/room/hush").get_data(as_text=True), "...earlier unrecorded posts stay unrecorded")
+    RM.post(db, uid(ANN), "Ann", "user", "hush", "now on the record", 150)
+    ok("now on the record" in clo.get("/channels/room/hush").get_data(as_text=True), "...new posts are recorded")
+    clo.post("/channels/record", data={"csrf": csrf_of(page), "what": "channel", "name": "#open", "on": "0"})
+    ok(not WS.is_recorded(db, "channel", "#open") and not db.chan_logged("#open"), "stop recording a channel")
+    ok("road open" not in clo.get("/channels/channel/%23open").get_data(as_text=True), "...and its history is hidden")
+    ok(WS.set_recorded(db, "room", "nosuch", True, "t").startswith("No room"), "unknown room")
+    ok(db.logdb.execute("SELECT count(*) FROM events WHERE kind = 'config' AND text LIKE '[room:hush] logged%'").fetchone()[0] >= 2,
+       "recording changes are in the audit log")
+    # owners delete web spam
+    WAPP._anon_sent.clear()
+    page = cla.get("/statrep").get_data(as_text=True)
+    cla.post("/statrep", data={"csrf": csrf_of(page), "who": "Spammy", "overall": "R", "status_text": "buy stuff"})
+    cla.post("/statrep", data={"csrf": csrf_of(page), "who": "Spammy", "overall": "R", "status_text": "buy more"})
+    cla.post("/statrep", data={"csrf": csrf_of(page), "who": "Real Neighbor", "overall": "Y", "status_text": "gas leak"})
+    spam = db.state.execute("SELECT id FROM users WHERE name = 'Spammy'").fetchone()[0]
+    page = clo.get("/statreps/review?days=1").get_data(as_text=True)
+    ok("🗑️ Delete" in page, "review: owners get delete buttons for web reports")
+    ok('name="rid"' not in clo.get(f"/statreps/review?person={uid(BOB)}").get_data(as_text=True), "...not for real people's reports")
+    clo.post("/statreps/delete", data={"csrf": csrf_of(page), "web_uid": spam})
+    ok(db.state.execute("SELECT count(*) FROM statreps WHERE user_id = ?", (spam,)).fetchone()[0] == 2, "delete needs the confirm box")
+    clo.post("/statreps/delete", data={"csrf": csrf_of(page), "web_uid": spam, "sure": "1"})
+    ok(not db.state.execute("SELECT 1 FROM users WHERE id = ?", (spam,)).fetchone()
+       and not db.state.execute("SELECT 1 FROM statreps WHERE user_id = ?", (spam,)).fetchone(), "delete a web name and its reports")
+    real = db.state.execute("SELECT id FROM users WHERE name = 'Real Neighbor'").fetchone()[0]
+    rr = db.state.execute("SELECT id FROM statreps WHERE user_id = ?", (real,)).fetchone()[0]
+    clo.post("/statreps/delete", data={"csrf": csrf_of(page), "rid": rr, "sure": "1"})
+    ok(not db.state.execute("SELECT 1 FROM statreps WHERE id = ?", (rr,)).fetchone()
+       and not db.state.execute("SELECT 1 FROM users WHERE id = ?", (real,)).fetchone(), "delete one report (the last: the name goes too)")
+    bob_r = db.state.execute("SELECT id FROM statreps WHERE user_id = ? LIMIT 1", (uid(BOB),)).fetchone()[0]
+    ok(SR.delete_web(db, rid=bob_r, by="t").startswith("Only web") and SR.delete_web(db, web_uid=uid(BOB), by="t").startswith("Only web")
+       and db.state.execute("SELECT 1 FROM statreps WHERE id = ?", (bob_r,)).fetchone(), "real people's reports can't be deleted this way")
+    db.state.execute("INSERT INTO user_tags (user_id, tag) VALUES (?, 'statrep')", (uid(ANN),))
+    ok(cl2.post("/statreps/delete", data={"csrf": csrf_of(cl2.get('/me').get_data(as_text=True)), "web_uid": 1, "sure": "1"}).status_code == 403,
+       "deleting is for owners only (not the statrep tag)")
+    db.state.execute("DELETE FROM user_tags WHERE user_id = ?", (uid(ANN),))
+    ok(db.logdb.execute("SELECT count(*) FROM events WHERE kind = 'statrep' AND text LIKE 'deleted web%'").fetchone()[0] == 2,
+       "deletions are logged")
+
     texts = [t for (t,) in db.logdb.execute("SELECT text FROM events WHERE kind = 'web'")]
     ok(texts and not any(PW in (t or "") or NEW in (t or "") for t in texts), "web events never hold a password", texts[-4:])
 

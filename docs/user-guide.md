@@ -1006,7 +1006,10 @@ yellow note at the top asks for yours until you've sent it.
 the bot already knows that name, it asks you to sign in (or send it from
 your radio or Sideband: `st g a few words`), so nobody can report under
 someone else's name. Any other name is saved and marked *web, not
-verified* until an owner links it to a person (on Review).
+verified* until an owner links it to a person (on Review). Owners can
+also delete spam there: a web name with all its reports, or one report
+(tick the confirm box; it can't be undone; real people's reports can't
+be deleted this way).
 
 **🟢 Board** (anyone, no sign-in): everyone's current colour and few
 words, red first, with counts. The details stay with the owners and
@@ -1038,8 +1041,14 @@ in, and
   and out), relays between Sideband and the radio, the commands people
   use, delivery results, the ACK rate and the busiest hours; 7 days to a
   year.
-- **💬 Channels and rooms**: members, posts, settings, the last posts in
-  each room.
+- **💬 Channels and rooms**: members, post counts and settings. **📜**
+  opens what the bot *recorded* in a logged channel or room (search,
+  last day / 7 / 30 days). Channels and rooms that aren't recorded (🔒)
+  never show their messages here: channel text kept in memory for
+  playback and room posts kept for members catching up stay private.
+  Owners can **record** a channel or room from now on (tick "they've
+  been told" first) or **stop recording** it; earlier unrecorded
+  messages are never recovered.
 - **🛰️ System**: the `check_live.sh` checks as green / yellow / red
   tiles (services, radio, peers, queue, errors, backups, power, disk),
   the delivery queue, parked people and the peer bots.

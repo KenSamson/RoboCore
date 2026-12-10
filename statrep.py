@@ -421,6 +421,30 @@ def link(db, web_uid: int, to_uid: int, by: str) -> str:
     return f"{n} report(s) from '{name}' are now {to[0]}'s."
 
 
+def delete_web(db, web_uid: int | None = None, rid: int | None = None, by: str = "?") -> str:
+    """Owners clean up spam: delete one web, not-verified report, or a web
+    name with all its reports. Only web-only names; logged."""
+    if rid is not None:
+        row = db.state.execute("SELECT user_id FROM statreps WHERE id = ?", (rid,)).fetchone()
+        if not row or not is_web(db, row[0]):
+            return "Only web, not-verified reports can be deleted."
+        web_uid = row[0]
+        db.state.execute("DELETE FROM statreps WHERE id = ?", (rid,))
+        what = f"report #{rid}"
+        if not db.state.execute("SELECT 1 FROM statreps WHERE user_id = ?", (web_uid,)).fetchone():
+            db.state.execute("DELETE FROM users WHERE id = ?", (web_uid,))
+    else:
+        if web_uid is None or not is_web(db, web_uid):
+            return "Only web, not-verified names can be deleted."
+        n = db.state.execute("DELETE FROM statreps WHERE user_id = ?", (web_uid,)).rowcount
+        what = f"{n} report(s)"
+        db.state.execute("DELETE FROM users WHERE id = ?", (web_uid,))
+    ev = getattr(db, "event", None)
+    if ev:
+        ev("statrep", "sys", text=f"deleted web {what}", transport="web", info={"by": by})
+    return f"Deleted {what}."
+
+
 def _update(db, rid: int, field: str, value) -> None:
     if field in report_columns(db):
         db.state.execute(f"UPDATE statreps SET {field} = ? WHERE id = ?", (value, rid))

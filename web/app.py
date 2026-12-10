@@ -321,6 +321,17 @@ def create_app() -> Flask:
         return render_template("statrep.html", s=None, qs=qs, values=values, errors=errors, anonymous=True,
                                last=None, call=call_info(None)), (400 if errors else 200)
 
+    @app.post("/statreps/delete")
+    def delete_web():
+        s = need_owner()
+        f = request.form
+        if not f.get("sure"):
+            flash("Tick the box to confirm: deleting can't be undone.", "bad")
+        else:
+            flash(statrep.delete_web(g.db, f.get("web_uid", type=int), f.get("rid", type=int),
+                                     f"{s['name']} (web)"), "good")
+        return redirect(request.referrer if (request.referrer or "").startswith(request.host_url) else url_for("review"))
+
     @app.post("/statreps/link/<int:web_uid>")
     def link_web(web_uid: int):
         s = need_detail()
@@ -553,6 +564,31 @@ def create_app() -> Flask:
     def channels():
         s = need_owner()
         return render_template("channels.html", s=s, d=webstats.channels_rooms(g.db))
+
+    @app.post("/channels/record")
+    def set_recorded():
+        s = need_owner()
+        f = request.form
+        on = f.get("on") == "1"
+        if on and not f.get("told"):
+            flash("Tick the box first: the people there should know it's being recorded.", "bad")
+        else:
+            flash(webstats.set_recorded(g.db, f.get("what", ""), f.get("name", ""), on, f"{s['name']} (web)"), "good")
+        return redirect(url_for("channels"))
+
+    @app.get("/channels/<what>/<path:name>")
+    def chat_history(what: str, name: str):
+        """Recorded traffic of a logged channel or room (owners). Unlogged ones
+        show nothing: their text is RAM-only / catch-up only, and private."""
+        s = need_owner()
+        if what not in ("channel", "room"):
+            abort(404)
+        a = request.args
+        rec = webstats.is_recorded(g.db, what, name)
+        rows = webstats.history(g.db, what, name, a.get("q", "").strip(), a.get("before", type=int),
+                                a.get("days", 0, type=int))
+        weblog(f"{s['name']} read the {what} {name} history ({len(rows)} rows)")
+        return render_template("history.html", s=s, what=what, name=name, rows=rows, recorded=rec, f=a)
 
     @app.get("/system")
     def system():

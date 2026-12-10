@@ -34,6 +34,14 @@
     <button class="btn small">Link</button>
     <a class="small" href="{{ url_for('review', person=wid, days=3650) }}">see them</a>
   </form>
+  {% if s.role == 'owner' %}
+  <form method="post" action="{{ url_for('delete_web') }}" class="filters delete">
+    <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="web_uid" value="{{ wid }}">
+    <span class="muted small">Spam?</span>
+    <label class="check small"><input type="checkbox" name="sure" value="1"> delete "{{ wname }}" and its {{ n }} report(s) for good</label>
+    <button class="btn ghost danger small">🗑️ Delete</button>
+  </form>
+  {% endif %}
   {% endfor %}
 </section>
 {% endif %}
@@ -52,6 +60,13 @@
     {% for q in cats if r[q.field] %}<span class="chip"><span class="ball {{ r[q.field]|lower }}"></span> {{ q.icon }} {{ q.label }}</span>{% endfor %}
   </div>
   {% for q in texts if r[q.field] %}<p class="extra">{{ q.icon }} <b>{{ q.label }}:</b> {{ r[q.field] }}</p>{% endfor %}
+  {% if r.web and s.role == 'owner' %}
+  <form method="post" action="{{ url_for('delete_web') }}" class="filters delete">
+    <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="rid" value="{{ r.id }}">
+    <label class="check small"><input type="checkbox" name="sure" value="1"> delete this web report for good</label>
+    <button class="btn ghost danger small">🗑️ Delete</button>
+  </form>
+  {% endif %}
 </section>
 {% else %}
 <section class="card"><p>No reports match.</p></section>
