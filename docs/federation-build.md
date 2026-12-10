@@ -73,8 +73,9 @@ queued outbox sent at once.
 - [x] M3 relay routing (core; follow-ups a-c in the log): `@name` for someone near a peer goes as a DM to
       that peer; held/delivered notes come back as receipts; `re` works
       back; parked local relays handed to a peer that hears the person
-- [ ] M4 federated rooms
-- [ ] Deployed to both Pis, peered, tested One ↔ Two
+- [x] M4 federated rooms (built + deployed 22:23; not tested on air)
+- [x] Deployed to both Pis, peered (22:07); hellos/heartbeats verified
+- [ ] On-air tests (owner, 2026-12-10): relay via Two, federated room
 - [ ] Docs: HANDOFF §15, user guide, spec status, SESSION_NOTES
 
 ## Log
@@ -204,4 +205,34 @@ queued outbox sent at once.
     remote deliveries, mute from a peer (mute is per membership at home:
     forward later), remote room owners administering (`rset`, `kick`) from
     a peer.
+- **~22:20 M4 built** (`51b36db`): `fedrooms.py` (`FedRooms`: federate
+  flag, offers on change and on every peer HELLO via
+  `fed.hello_hooks`, proxy rows, `remote(name)` with `name@TAG`,
+  `forward()`, `fanout()`, handlers ROOM_OFFER/CLOSE/CMD/DELIVER).
+  Listener: `froom` global; `cmd_post` uses `froom.fanout` for local posts
+  too (non-federated rooms: exactly the old enqueue_room path); join /
+  leave / post / who / use / rooms / `rset ROOM federate yes|no` know
+  proxy rooms. `rooms.current()` returns `lobby@One` for a proxy. Seed
+  `room:* federate no`. Tests: federation 55, all 354 pass.
+- **22:23 M4 deployed** on both Pis (listener, then robocore-lxmf).
+- **Tomorrow's on-air tests** (owner said "more testing tomorrow, along
+  with other docs"):
+  1. Relay via Two (steps in the 22:15 entry above).
+  2. Federated room: on RoboCore-One (MeshCore or Sideband as owner):
+     `radd fedtest`, `join fedtest`, `rset fedtest federate yes` →
+     "offered to 1 peer bot(s)". In Sideband to **RoboCore-Two**: `rooms`
+     → lists `fedtest@One`; `join fedtest` → "asked it to add you", then
+     One's answer "You're in fedtest (2 members)" arrives (sent by Two).
+     `>fedtest hello from Two` → MeshCore radio gets
+     `[fedtest] RadioManAlpha_p: hello from Two` from RoboCore-One.
+     MeshCore `>fedtest hi back` → Sideband gets it. Note: Sideband
+     people are LXMF, so One delivers to them directly (route() keeps
+     LXMF "here"); the ROOM_DELIVER path to a peer only runs for MeshCore
+     people heard near the peer, which needs RoboCore-Two's radio.
+  3. `rset fedtest federate no` → Two's `rooms` no longer lists it.
+- **Still to do after the tests:** user guide (peers, federated rooms,
+  `name@TAG`), HANDOFF §15 "Federation: how it works" + §2/§4/§5 rows,
+  spec §20 phase 4 status, SESSION_NOTES timeline + commits, README test
+  count (354), CLAUDE.md line about federation; the M3 follow-ups (a)-(c)
+  and the M4 "not in M4" list.
 
