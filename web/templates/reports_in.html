@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Reports in{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head">
+    <h1>📣 Reports in</h1>
+    <a class="btn ghost" href="{{ url_for('matrix') }}">🧮 Matrix</a>
+  </div>
+  {% if r.call %}
+    <p>📣 <b>STATREP call open</b> since {{ when(r.call) }} ({{ ago(r.call) }}); it lapses after {{ r.remind_h }} h.
+       People who DM the bot without a report since then get one reminder.</p>
+  {% else %}
+    <p class="muted">No STATREP call open: showing the last 24 hours.</p>
+  {% endif %}
+  <progress class="bar" value="{{ r.done }}" max="{{ r.total or 1 }}">{{ r.done }} of {{ r.total }}</progress>
+  <p><b>{{ r.done }} of {{ r.total }}</b> expected people have reported {{ 'since the call' if r.call else 'in 24 h' }}.</p>
+  {% if owner %}
+  <form method="post" action="{{ url_for('call_change') }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    {% if r.call %}
+      <button class="btn ghost" name="action" value="new">🔄 Restart the call</button>
+      <button class="btn ghost danger" name="action" value="off">⏹️ End the call</button>
+    {% else %}
+      <button class="btn" name="action" value="open">📣 Open a STATREP call</button>
+    {% endif %}
+  </form>
+  {% endif %}
+</section>
+
+{% macro people_table(rows, title, cls) %}
+{% if rows %}
+<section class="card">
+  <h2>{{ title }} <span class="muted">({{ rows|length }})</span></h2>
+  <table class="list">
+    {% for p in rows %}
+    <tr>
+      <td><span class="ball {{ p.last[2]|lower if p.last else 'none' }}"></span></td>
+      <td><b>{{ p.label }}</b>{% if p.area %} <span class="muted">· {{ p.area }}</span>{% endif %}
+        <div class="muted small">{% if p.last %}"{{ p.last[3] }}", {{ ago(p.last[1]) }}{% else %}never reported{% endif %}
+          · heard {{ ago(p.last_heard) }} {{ '📻' if p.kind == 'meshcore' else '🌐' }}</div></td>
+      <td class="actions">
+        <a class="btn small" href="{{ url_for('enter_for', uid=p.user_id) }}">✍️ Enter for them</a>
+        <form method="post" action="{{ url_for('expect', uid=p.user_id) }}" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="on" value="0">
+          <button class="link small" title="Don't count them">not expected</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
+{% endmacro %}
+
+{{ people_table(r.groups.never, "⚫ Never reported", "never") }}
+{{ people_table(r.groups.old, "Not in 7 days", "old") }}
+{{ people_table(r.groups.week, "1 to 7 days ago" if not r.call else "Before the call", "week") }}
+{{ people_table(r.groups.done, "✅ Reported " ~ ("since the call" if r.call else "in 24 h"), "done") }}
+
+{% if r.not_expected %}
+<section class="card">
+  <h2>Not expected to report</h2>
+  {% for uid, label in r.not_expected %}
+    <form method="post" action="{{ url_for('expect', uid=uid) }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="on" value="1">
+      <span class="chip">{{ label }} <button class="link small">expect again</button></span></form>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

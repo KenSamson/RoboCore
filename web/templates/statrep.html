@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Send a STATREP{% endblock %}
+{% block title %}{{ 'STATREP for ' ~ for_whom.name if for_whom else 'Send a STATREP' }}{% endblock %}
 {% block body %}
 {% include "_call.html" %}
 <form method="post" class="statrep">
@@ -7,10 +7,16 @@
   {% set req = qs | selectattr('required') | list %}
   {% set opt = qs | rejectattr('required') | list %}
   <section class="card">
+    {% if for_whom %}
+    <h1>✍️ STATREP for {{ for_whom.name }}</h1>
+    <p class="muted">A report taken for them (e.g. by voice on a net). It's marked as entered by you.
+      {% if last %}Their last one: <span class="ball {{ last.overall|lower }}"></span> "{{ last.status_text }}", {{ ago(last.created_at) }}.{% endif %}</p>
+    {% else %}
     <h1>📝 Send a STATREP</h1>
     <p class="muted">How are things at your place? The first two are all that's needed.
       {% if last %}Your last one: <span class="ball {{ last.overall|lower }}"></span> "{{ last.status_text }}", {{ ago(last.created_at) }}.
       <a href="{{ url_for('statrep_form', start='last') }}">Start from it</a>{% endif %}</p>
+    {% endif %}
 
     {% for q in req %}
       {% if q.type == 'gyr' %}
@@ -62,10 +68,11 @@
 
   <div class="sticky-save">
     <button class="btn">📤 Send it</button>
-    <a class="btn ghost" href="{{ url_for('statrep_history') }}">My history</a>
+    {% if for_whom %}<a class="btn ghost" href="{{ url_for('reports_in') }}">Cancel</a>
+    {% else %}<a class="btn ghost" href="{{ url_for('statrep_history') }}">My history</a>{% endif %}
   </div>
 </form>
-{% if last %}
+{% if last and not for_whom %}
 <form method="post" action="{{ url_for('statrep_same') }}" class="card narrow same">
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   Nothing changed since your last one? <button class="btn ghost">🔁 Same as last time</button>

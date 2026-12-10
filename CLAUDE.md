@@ -135,7 +135,9 @@ ssh radiomanalpha@RoboCore-One.local
   never reach a log: anything new that logs message text goes through
   `robodb.mask_codes()`. Never print `secrets/web_secret`. The web
   process never migrates the DB: after a schema change restart the
-  listener first, then robocore-web.
+  listener first, then robocore-web. Owner actions on the web
+  (`webadmin.py`) must keep the mesh commands' rules (owners unchanged,
+  roles told to peers, everything logged with who did it).
 - Use the meshcore_py version on the Pi (`meshcore` 2.3.24) as the API
   reference: read its source under `~/RoboCore/.venv/lib/python3.13/site-packages/meshcore/`
   rather than guessing. Firmware behaviour (telemetry permissions etc.) is in

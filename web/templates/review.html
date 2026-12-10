@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}STATREP review{% endblock %}
+{% block body %}
+{% set cats = qs | selectattr('type', 'equalto', 'gyr') | rejectattr('required') | list %}
+{% set texts = qs | rejectattr('type', 'equalto', 'gyr') | rejectattr('required') | list %}
+<section class="card">
+  <div class="card-head">
+    <h1>📋 STATREP review</h1>
+    <a class="btn ghost" href="{{ url_for('matrix') }}">🧮 Matrix</a>
+  </div>
+  <form method="get" class="filters">
+    <select name="person"><option value="">Everyone</option>
+      {% for uid, name in people %}<option value="{{ uid }}" {{ 'selected' if f.person == uid|string }}>{{ name }}</option>{% endfor %}</select>
+    <select name="colour"><option value="">Any colour</option>
+      {% for c, n in [('R', '🔴 red'), ('Y', '🟡 yellow'), ('G', '🟢 green')] %}<option value="{{ c }}" {{ 'selected' if f.colour == c }}>{{ n }}</option>{% endfor %}</select>
+    <select name="field"><option value="">Any problem</option>
+      {% for q in cats %}<option value="{{ q.field }}" {{ 'selected' if f.field == q.field }}>{{ q.icon }} {{ q.label }} not OK</option>{% endfor %}</select>
+    <select name="days">
+      {% for d, n in [(1, 'last day'), (7, 'last 7 days'), (30, 'last 30 days'), (3650, 'all')] %}<option value="{{ d }}" {{ 'selected' if (f.days or '7') == d|string }}>{{ n }}</option>{% endfor %}</select>
+    <button class="btn">Show</button>
+  </form>
+</section>
+{% for r in rows %}
+<section class="card report {{ r.overall|lower }}">
+  <div class="report-head">
+    <span class="ball big {{ r.overall|lower }}"></span>
+    <div>
+      <b>{{ r.label }}</b> "{{ r.status_text }}"
+      <div class="muted">#{{ r.id }} · {{ when(r.created_at) }} ({{ ago(r.created_at) }}) ·
+        {{ {'mesh': '📻 MeshCore', 'lxmf': '🌐 Sideband', 'web': '💻 web', 'owner': '✍️ entered by ' ~ (r.entered_by or 'an owner')}[r.via] }}
+        {% if r.where %}· 📍 {{ r.where }}{% endif %}</div>
+    </div>
+  </div>
+  <div class="chips">
+    {% for q in cats if r[q.field] %}<span class="chip"><span class="ball {{ r[q.field]|lower }}"></span> {{ q.icon }} {{ q.label }}</span>{% endfor %}
+  </div>
+  {% for q in texts if r[q.field] %}<p class="extra">{{ q.icon }} <b>{{ q.label }}:</b> {{ r[q.field] }}</p>{% endfor %}
+</section>
+{% else %}
+<section class="card"><p>No reports match.</p></section>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Status board{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head">
+    <h1>🟢 Status board</h1>
+    {% if detail %}<a class="btn" href="{{ url_for('matrix') }}">🧮 Full matrix</a>{% endif %}
+  </div>
+  {% if b.call %}<div class="flash call">📣 <b>A STATREP call is open</b> since {{ when(b.call) }}.</div>{% endif %}
+  <div class="counts">
+    <span><span class="ball r"></span> {{ b.n.R }} need help</span>
+    <span><span class="ball y"></span> {{ b.n.Y }} problems</span>
+    <span><span class="ball g"></span> {{ b.n.G }} OK</span>
+    <span><span class="ball none"></span> {{ b.none }} no report</span>
+  </div>
+  <p class="muted">Each person's newest STATREP from the last {{ b.days }} days; red first. Details are for
+     the bot's owners and net control.</p>
+</section>
+<section class="card">
+  {% for d in b.rows %}
+  <div class="brow {{ d.overall|lower }}">
+    <span class="ball big {{ d.overall|lower }}"></span>
+    <div class="grow"><b>{{ d.label }}</b> <span class="muted">· {{ ago(d.at) }}</span><br>"{{ d.text }}"</div>
+  </div>
+  {% else %}
+  <p>No STATREPs in the last {{ b.days }} days. Send one: <a href="{{ url_for('statrep_form') }}">on the web</a>
+     or on the mesh, <code>st g all fine</code>.</p>
+  {% endfor %}
+</section>
+{% endblock %}

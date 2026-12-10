@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}STATREP matrix{% endblock %}
+{% block bodyclass %}{{ "printing" if printing }}{% endblock %}
+{% block body %}
+{% set cats = qs | selectattr('type', 'equalto', 'gyr') | rejectattr('required') | list %}
+{% set texts = qs | rejectattr('type', 'equalto', 'gyr') | rejectattr('required') | list %}
+<section class="card{% if printing %} print-head{% endif %}">
+  <div class="card-head">
+    <h1>🧮 STATREPs</h1>
+    <span class="no-print">
+      <a class="btn ghost" href="{{ url_for('reports_in') }}">📣 Reports in</a>
+      <a class="btn ghost" href="{{ url_for('review') }}">📋 Review</a>
+    </span>
+  </div>
+  <div class="counts">
+    <span><span class="ball r"></span> {{ b.n.R }}</span><span><span class="ball y"></span> {{ b.n.Y }}</span>
+    <span><span class="ball g"></span> {{ b.n.G }}</span><span><span class="ball none"></span> {{ b.none }} no report</span>
+    {% if printing %}<span class="muted">{{ bot_name }}, {{ when(now) if now else '' }}</span>{% endif %}
+  </div>
+  <form method="get" class="filters no-print">
+    <select name="area"><option value="">Every area</option>
+      {% for a in areas %}<option {{ 'selected' if f.area == a }}>{{ a }}</option>{% endfor %}</select>
+    <select name="tag"><option value="">Every tag</option>
+      {% for t in tags %}<option {{ 'selected' if f.tag == t }}>{{ t }}</option>{% endfor %}</select>
+    <label class="check"><input type="checkbox" name="bad" value="1" {{ 'checked' if f.bad }}> red and yellow only</label>
+    {% if b.call %}<label class="check"><input type="checkbox" name="call" value="1" {{ 'checked' if f.call }}> since the call</label>{% endif %}
+    <button class="btn">Show</button>
+    <a class="btn ghost" href="{{ url_for('matrix', format='csv', **f) }}">⬇️ CSV</a>
+    <a class="btn ghost" href="{{ url_for('matrix', print=1, **f) }}">🖨️ Printable</a>
+  </form>
+</section>
+<div class="card matrix-wrap">
+<table class="matrix">
+  <thead><tr><th>Person</th><th>Overall</th>
+    {% for q in cats %}<th title="{{ q.label }}"><span class="cat-icon">{{ q.icon }}</span><small>{{ q.label }}</small></th>{% endfor %}
+  </tr></thead>
+  <tbody>
+  {% for d in rows %}
+  <tr class="{{ d.overall|lower }}">
+    <td><a href="{{ url_for('person', uid=d.user_id) if s.role == 'owner' else url_for('review', person=d.user_id) }}"><b>{{ d.label }}</b></a>
+      <div class="muted small">{{ ago(d.at) }}{% if d.where %} · 📍 {{ d.where }}{% elif d.county %} · {{ d.county }}{% endif %}</div></td>
+    <td><span class="ball {{ d.overall|lower }}"></span> {{ d.text }}</td>
+    {% for q in cats %}
+      {% set c = d.cats.get(q.field) %}
+      <td class="cell" title="{{ q.label }}{% if c %}: {{ c[0] }}, {{ ago(c[1]) }}{% endif %}">
+        <span class="ball {{ c[0]|lower if c else 'none' }}"></span>
+        {% if c and c[1] != d.at %}<small class="age">{{ ago(c[1]) }}</small>{% endif %}</td>
+    {% endfor %}
+  </tr>
+  {% if d.extra %}
+  <tr class="extra-row"><td></td><td colspan="{{ cats|length + 1 }}">
+    {% for q in texts if d.extra.get(q.field) %}<span class="chip">{{ q.icon }} <b>{{ q.label }}:</b> {{ d.extra[q.field][0] }}</span> {% endfor %}
+  </td></tr>
+  {% endif %}
+  {% else %}
+  <tr><td colspan="{{ cats|length + 2 }}">No current STATREPs match.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted small">⚪ = not answered. A small age under a ball = that answer came from an earlier report.</p>
+{% endblock %}

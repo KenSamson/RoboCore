@@ -4,6 +4,11 @@ with a mesh code, account setup from an owner's invite, password reset,
 and /profile to edit it (every field, by section, with who may see it).
 W5: /statrep (send one: the required two on top, the rest folded below),
 /statrep/same, /statrep/history (my reports, every answer, where from).
+W6: /board (the short form, anyone); for owners and the statrep tag:
+/statreps (the full matrix, filters, CSV, print), /statreps/in (who has
+and hasn't reported; owners open and end a STATREP call),
+/statreps/enter/<id> (a report taken by voice), /statreps/review; owners
+only: /people, /people/<id> (role, tags, web account), /fields.
 
 Runs as its own service (robocore-web: Gunicorn, 1 worker, 4 threads; see
 web/gunicorn_conf.py), next to the listener, on the same robocore.db. It
@@ -15,7 +20,9 @@ Try it on the PC (scratch data, never the real DB):
 """
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import hmac
 import ipaddress
 import os
@@ -26,8 +33,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from flask import (Flask, abort, flash, g, redirect, render_template, request, session as fsession,
-                   url_for)
+from flask import (Flask, Response, abort, flash, g, redirect, render_template, request,
+                   session as fsession, url_for)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -35,7 +42,9 @@ sys.path.insert(0, str(ROOT))
 import profiles  # noqa: E402
 import rooms  # noqa: E402
 import statrep  # noqa: E402
+import webadmin  # noqa: E402
 import webauth  # noqa: E402
+from federation import Federation  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
 from robodb import RoboDB, mask_codes  # noqa: E402
 
@@ -73,7 +82,8 @@ def create_app() -> Flask:
     app.config.update(SESSION_COOKIE_NAME="rc_form", SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=3600,
                       MAX_CONTENT_LENGTH=64 * 1024)
-    app.jinja_env.globals.update(bot_name=socket.gethostname(), csrf=csrf_token, ago=ago, when=when)
+    app.jinja_env.globals.update(bot_name=socket.gethostname(), csrf=csrf_token, ago=ago, when=when,
+                                 can_detail=can_detail)
 
     @app.before_request
     def before():
@@ -123,7 +133,10 @@ def create_app() -> Flask:
 
     @app.errorhandler(403)
     def forbidden(e):
-        return "Home network only.", 403
+        if not lan_ok(request.remote_addr):
+            return "Home network only.", 403
+        return render_template("message.html", title="Not for you",
+                               text="That page is for the bot's owners (or people who see full STATREPs)."), 403
 
     @app.errorhandler(404)
     def missing(e):
@@ -139,7 +152,7 @@ def create_app() -> Flask:
 
     @app.get("/")
     def home():
-        return render_template("home.html", s=g.sess)
+        return render_template("home.html", s=g.sess, b=statrep.board(g.db), detail=can_detail())
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -294,6 +307,174 @@ def create_app() -> Flask:
         return render_template("statrep_history.html", s=s, rows=rows, qs=qs, more=more,
                                next_before=rows[-1]["id"] if rows else None, call=call_info(uid))
 
+    # ---------- W6: STATREPs for owners and the statrep tag ----------
+
+    @app.get("/board")
+    def board():
+        return render_template("board.html", s=g.sess, b=statrep.board(g.db), detail=can_detail())
+
+    @app.get("/statreps")
+    def matrix():
+        s = need_detail()
+        a = request.args
+        rows = statrep.matrix(g.db, a.get("area", ""), a.get("tag", ""), bool(a.get("bad")), bool(a.get("call")))
+        qs = statrep.questions(g.db, False)
+        if a.get("format") == "csv":
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            for r in statrep.csv_rows(g.db, rows):
+                w.writerow([("'" + c) if isinstance(c, str) and c[:1] in "=+-@" else c for c in r])
+            weblog(f"STATREP csv by {s['name']}: {len(rows)} rows")
+            return Response(buf.getvalue(), mimetype="text/csv", headers={
+                "Content-Disposition": f"attachment; filename=statreps-{datetime.now():%Y%m%d-%H%M}.csv"})
+        for d in rows:
+            d["where"] = statrep.where(g.db, d["id"], exact=True).removeprefix("Where: ")
+        tags = [t for (t,) in g.db.state.execute("SELECT DISTINCT tag FROM user_tags ORDER BY tag")]
+        flt = {k: a.get(k) for k in ("area", "tag", "bad", "call") if a.get(k)}
+        return render_template("matrix.html", s=s, rows=rows, qs=qs, f=flt, areas=statrep.areas(g.db), tags=tags,
+                               b=statrep.board(g.db), printing=bool(a.get("print")), now=int(time.time()))
+
+    @app.get("/statreps/in")
+    def reports_in():
+        s = need_detail()
+        return render_template("reports_in.html", s=s, r=statrep.reports_in(g.db), owner=s["role"] == "owner")
+
+    @app.post("/statreps/call")
+    def call_change():
+        s = need_owner()
+        action = request.form.get("action", "")
+        words = {"open": [], "new": ["new"], "off": ["off"]}.get(action)
+        if words is None:
+            abort(400)
+        if action == "open" and statrep.call_open(g.db):
+            words = ["new"]
+        text = statrep.call(g.db, words, f"{s['name']} (web)")
+        weblog(f"STATREP call {action} by {s['name']}")
+        flash(text, "good")
+        return redirect(url_for("reports_in"))
+
+    @app.post("/statreps/expect/<int:uid>")
+    def expect(uid: int):
+        s = need_detail()
+        on = request.form.get("on") == "1"
+        statrep.set_expected(g.db, uid, on)
+        g.db.event("statrep", "sys", text=f"expected {'on' if on else 'off'} for #{uid}", transport="web",
+                   info={"by": s["name"]})
+        flash("Expected to report again." if on else "Marked not expected to report.", "good")
+        back = request.form.get("back", "")
+        return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("reports_in"))
+
+    @app.route("/statreps/enter/<int:uid>", methods=["GET", "POST"])
+    def enter_for(uid: int):
+        s = need_detail()
+        who = webauth.person(g.db, uid)
+        if who is None:
+            abort(404)
+        qs = statrep.web_questions(g.db)
+        errors: dict = {}
+        values: dict = {}
+        if request.method == "POST":
+            rid, errors = statrep.save_web(g.db, uid, request.form, via="owner", entered_by=s["name"])
+            if rid:
+                flash(f"Saved STATREP #{rid} for {who['name']}.", "good")
+                return redirect(url_for("reports_in"))
+            flash("Not saved yet: " + "; ".join(f"{_label(qs, f)}: {e}" for f, e in errors.items()), "bad")
+            values = dict(request.form.items())
+        last = statrep.history(g.db, uid, 1)
+        return render_template("statrep.html", s=s, qs=qs, values=values, errors=errors, for_whom=who,
+                               last=last[0] if last else None, call=None), (400 if errors else 200)
+
+    @app.get("/statreps/review")
+    def review():
+        s = need_detail()
+        a = request.args
+        rows = statrep.review(g.db, a.get("person", type=int), a.get("colour", ""), a.get("field", ""),
+                              a.get("days", 7, type=int))
+        for r in rows:
+            r["where"] = statrep.where(g.db, r["id"], exact=True).removeprefix("Where: ")
+        qs = statrep.web_questions(g.db)
+        people = g.db.state.execute("SELECT DISTINCT u.id, u.name FROM statreps r JOIN users u ON u.id = r.user_id"
+                                    " ORDER BY u.name COLLATE NOCASE").fetchall()
+        return render_template("review.html", s=s, rows=rows, qs=qs, f=a, people=people)
+
+    # ---------- W6: people and fields (owners) ----------
+
+    @app.get("/people")
+    def people():
+        s = need_owner()
+        rows = webadmin.people(g.db, request.args.get("q", ""), request.args.get("role", ""))
+        return render_template("people.html", s=s, rows=rows, f=request.args)
+
+    @app.get("/people/<int:uid>")
+    def person(uid: int):
+        s = need_owner()
+        p = webadmin.person_page(g.db, uid)
+        if p is None:
+            abort(404)
+        hist = statrep.history(g.db, uid, 10)
+        for r in hist:
+            r["where"] = statrep.where(g.db, r["id"], exact=True).removeprefix("Where: ")
+        return render_template("person.html", s=s, p=p, hist=hist, qs=statrep.web_questions(g.db),
+                               rooms=rooms.rooms_of(g.db, uid), channels=profiles.channels_of(g.db, uid))
+
+    @app.post("/people/<int:uid>/role")
+    def person_role(uid: int):
+        s = need_owner()
+        ok, text = webadmin.set_role(g.db, uid, request.form.get("action", ""), f"{s['name']} (web)",
+                                     fed=Federation(g.db, weblog), engine=engine())
+        flash(text, "good" if ok else "bad")
+        return redirect(url_for("person", uid=uid))
+
+    @app.post("/people/<int:uid>/tag")
+    def person_tag(uid: int):
+        s = need_owner()
+        flash(webadmin.set_tag(g.db, uid, request.form.get("tag", ""), request.form.get("on") == "1",
+                               f"{s['name']} (web)"), "good")
+        return redirect(url_for("person", uid=uid))
+
+    @app.post("/people/<int:uid>/web")
+    def person_web(uid: int):
+        s = need_owner()
+        p = webauth.person(g.db, uid)
+        if p is None:
+            abort(404)
+        action, by = request.form.get("action"), f"{s['name']} (web)"
+        if action == "invite":
+            if webauth.role(g.db, uid) == "blocked":
+                flash(f"{p['name']} is blocked.", "bad")
+            elif webauth.invite(g.db, uid, by) == "active":
+                flash(f"{p['name']} already has a web account.", "bad")
+            else:
+                ok, note = webauth.send_code(g.db, engine(), uid, "setup")
+                flash((f"Invited {p['name']}: a setup code is on its way by DM. " + note).strip() if ok
+                      else note, "good" if ok else "bad")
+        elif action == "disable":
+            if uid == s["user_id"]:
+                flash("That's your own account.", "bad")
+            else:
+                webauth.disable(g.db, uid, by)
+                flash(f"{p['name']}'s web account is off; every browser signed out.", "good")
+        elif action == "reset":
+            webauth.end_all(g.db, uid)
+            ok, note = webauth.send_code(g.db, engine(), uid, "reset")
+            webauth._event(g.db, "web reset forced", uid, by=by)
+            flash((f"{p['name']} is signed out everywhere; a reset code is on its way. " + note).strip() if ok
+                  else note, "good" if ok else "bad")
+        else:
+            abort(400)
+        return redirect(url_for("person", uid=uid))
+
+    @app.route("/fields", methods=["GET", "POST"])
+    def fields():
+        s = need_owner()
+        if request.method == "POST":
+            f = request.form
+            err = webadmin.save_field(g.db, f.get("which", ""), f.get("field", ""), f, f"{s['name']} (web)")
+            flash(err or f"Saved {f.get('field')}.", "bad" if err else "good")
+            return redirect(url_for("fields") + "#" + f.get("which", "") + "-" + f.get("field", ""))
+        prof, sr = webadmin.field_lists(g.db)
+        return render_template("fields.html", s=s, prof=prof, sr=sr)
+
     @app.post("/me/password")
     def me_password():
         s = need_sign_in()
@@ -399,6 +580,30 @@ def pending_uid() -> int | None:
     return int(uid)
 
 
+def can_detail() -> bool:
+    """Owners and the statrep tag see full STATREPs (spec 22.5b)."""
+    return bool(g.sess) and statrep.may_see_details(g.db, g.sess["user_id"], g.sess["role"])
+
+
+def need_detail() -> dict:
+    s = need_sign_in()
+    if not can_detail():
+        abort(403)
+    return s
+
+
+def need_owner() -> dict:
+    s = need_sign_in()
+    if s["role"] != "owner":
+        abort(403)
+    return s
+
+
+def engine() -> DeliveryEngine:
+    """Queue DMs for the listener to send (it owns the radio)."""
+    return DeliveryEngine(g.db, weblog, lambda *a, **k: None)
+
+
 def _label(qs: list[dict], field: str) -> str:
     return next((q["label"] for q in qs if q["field"] == field), field)
 
@@ -421,8 +626,7 @@ def send_login_code(uid: int):
     elif recent[0] >= 6:
         flash("Too many codes this hour. Ask an owner for a one-off code (webcode).", "bad")
     else:
-        engine = DeliveryEngine(g.db, weblog, lambda *a, **k: None)
-        ok, note = webauth.send_code(g.db, engine, uid, "login")
+        ok, note = webauth.send_code(g.db, engine(), uid, "login")
         flash(("A code is on its way to your radio or Sideband. " + note).strip() if ok else note,
               "good" if ok and not note else "bad")
     return redirect(url_for("login_code"))

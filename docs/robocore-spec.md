@@ -1304,7 +1304,7 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 | W4 | My profile, Account — **built 2026-12-10**: Me shows the profile by section (each field's visibility), rooms, channels, current STATREP and the account; Profile edits every field (web-only ones too), who sees each, and sharing. Private values aren't written to the log | yes |
 | W5 | STATREP form (required two on top, optional below) and my history — **built 2026-12-10**: big G/Y/R buttons and the few words on top, the optional questions folded below, start from the last one, same as last time; My STATREPs shows every report (how it came, answers, where from, exact spot on the web only); an open STATREP call shows on Me, the form and history. Signing in is needed for now (no anonymous STATREP) | yes |
 | W5a | public pages: Home, **Send a STATREP** (anyone, 22.9b), status board (short form) | yes |
-| W6 | owners/`statrep` tag: **STATREP matrix**, **STATREP review**, **Reports in**, enter for someone; Person, People (tags, invite), Fields | yes |
+| W6 | owners/`statrep` tag: **STATREP matrix**, **STATREP review**, **Reports in**, enter for someone; Person, People (tags, invite), Fields — **built 2026-12-10**: plus the short-form Board for anyone and counts on Home. Not built: linking unverified web reports (none exist until anonymous web STATREPs, 22.9b); Fields rewords/reorders/retires but doesn't add fields or choices (a STATREP question is a column) | yes |
 | W6a | data capture for stats (22.9a): `info.cmd`, delivery-settled events, `stats_daily` counters — **built 2026-12-10** (log DB v3) | no |
 | W7 | owners: **Seen**, **Traffic and usage**, Channels and rooms, System, Settings, Audit; `check_live.sh` and `check_setup.sh` learn about `robocore-web` | yes |
 

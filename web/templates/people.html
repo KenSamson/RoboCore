@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}People{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head">
+    <h1>👥 People</h1>
+    <a class="btn ghost" href="{{ url_for('fields') }}">🗂️ Fields</a>
+  </div>
+  <form method="get" class="filters">
+    <input name="q" value="{{ f.q or '' }}" placeholder="name, callsign or key">
+    <select name="role"><option value="">Every role</option>
+      {% for r in ['owner', 'user', 'guest', 'blocked'] %}<option {{ 'selected' if f.role == r }}>{{ r }}</option>{% endfor %}</select>
+    <button class="btn">Find</button>
+  </form>
+  <p class="muted">Everyone who has used this bot by MeshCore or Sideband, last heard first ({{ rows|length }}).</p>
+</section>
+<section class="card">
+  <table class="list">
+  {% for p in rows %}
+    <tr>
+      <td>{{ '📻' if p.kind == 'meshcore' else '🌐' }}</td>
+      <td><a href="{{ url_for('person', uid=p.id) }}"><b>{{ p.name }}</b></a>{% if p.call %} {{ p.call }}{% endif %}
+        <span class="badge role-{{ p.role }}">{{ p.role }}</span>
+        {% for t in p.tags %}<span class="badge">🏷️ {{ t }}</span>{% endfor %}
+        {% if p.web %}<span class="badge">💻 {{ p.web }}</span>{% endif %}
+        <div class="muted small">{{ p.key }}{% if p.loc %} · {{ p.loc }}{% endif %} · heard {{ ago(p.last_heard) }}
+          {% if p.last_statrep %} · STATREP {{ ago(p.last_statrep) }}{% endif %}</div></td>
+    </tr>
+  {% else %}
+    <tr><td>Nobody matches.</td></tr>
+  {% endfor %}
+  </table>
+</section>
+{% endblock %}

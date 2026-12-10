@@ -1002,6 +1002,26 @@ STATREPs** lists every report you've sent (from the radio, Sideband or
 the web), newest first. When an owner has opened a STATREP call, a
 yellow note at the top asks for yours until you've sent it.
 
+**🟢 Board** (anyone, no sign-in): everyone's current colour and few
+words, red first, with counts. The details stay with the owners and
+people tagged `statrep` (net control), who also get **🧮 STATREPs**:
+
+- **Matrix**: one row per person, a ball per category (⚪ = not
+  answered), where they sent it from; filter by area, tag, red/yellow
+  only, since the call; **CSV** for a spreadsheet, **Printable** for an
+  EOC.
+- **Reports in**: who has and hasn't reported (since the call, or the
+  last 24 h), *Enter for them* for a report taken by voice, *not
+  expected* for people who needn't report. Owners open, restart and end
+  a STATREP call here (same as `statrep call`).
+- **Review**: every report in full; filter by person, colour, a
+  category that isn't green, and age.
+
+Owners also get **👥 People** (search; each person's page: every profile
+field, tags, STATREPs, allow / back to guest / block, web account invite,
+forced reset, turn off) and **🗂️ Fields** (reword, reorder or retire
+profile fields and STATREP questions).
+
 **Getting an account.** Nobody signs themselves up: an owner sends
 `webinvite YOURNAME`. The bot DMs you (radio or Sideband) a setup code,
 good for 24 hours, and the address of the setup page. There you type your

@@ -5,6 +5,13 @@
   <h1>📻 {{ bot_name }}</h1>
   <p>A RoboCore bot: it answers MeshCore radios and Sideband (LXMF), keeps rooms,
      passes messages between people, and collects STATREPs (status reports).</p>
+  {% if b.call %}<div class="flash call">📣 <b>A STATREP call is open</b> (since {{ when(b.call) }}): please send yours.</div>{% endif %}
+  <a class="counts" href="{{ url_for('board') }}" title="The status board">
+    <span><span class="ball r"></span> {{ b.n.R }}</span>
+    <span><span class="ball y"></span> {{ b.n.Y }}</span>
+    <span><span class="ball g"></span> {{ b.n.G }}</span>
+    <span><span class="ball none"></span> {{ b.none }} <small>no report</small></span>
+  </a>
   <div class="buttons">
     {% if s %}
       <a class="btn" href="{{ url_for('statrep_form') }}">📝 Send a STATREP</a>

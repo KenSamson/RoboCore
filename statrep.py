@@ -229,6 +229,114 @@ def history(db, uid: int, limit: int = 20, before: int | None = None) -> list[di
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
+# ---------- owner pages on the web (W6) ----------
+
+def _profile(db, uid: int, fields=("call", "loc", "county")) -> dict:
+    return dict(db.state.execute(
+        f"SELECT field, value FROM user_info WHERE user_id = ? AND field IN ({','.join('?' * len(fields))})",
+        (uid, *fields)).fetchall())
+
+
+def board(db) -> dict:
+    """The short form for everyone: counts and each person's ball, words, age."""
+    cur = current(db)
+    have = {d["user_id"] for d in cur}
+    n = {c: sum(1 for d in cur if d["overall"] == c) for c in GYR}
+    return {"rows": cur, "n": n, "none": sum(1 for u in expected(db) if u not in have),
+            "days": db.get_int("statrep", "current_days", 7), "call": call_open(db)}
+
+
+def matrix(db, area: str = "", tag: str = "", bad_only: bool = False, since_call: bool = False) -> list[dict]:
+    """The full matrix: each current report with every category, filtered.
+    Each row also gets the person's area (report loc, profile county) and tags."""
+    at = call_open(db) if since_call else None
+    out = []
+    for d in current(db):
+        if bad_only and d["overall"] == "G":
+            continue
+        if at and d["at"] < at:
+            continue
+        prof = _profile(db, d["user_id"])
+        loc = db.state.execute("SELECT loc FROM statreps WHERE id = ?", (d["id"],)).fetchone()[0]
+        d = dict(d, loc=loc or prof.get("loc") or "", county=prof.get("county") or "",
+                 tags=sorted(tags_of(db, d["user_id"])))
+        if area and area.lower() not in f"{d['loc']} {d['county']}".lower():
+            continue
+        if tag and tag.lower() not in d["tags"]:
+            continue
+        out.append(d)
+    return out
+
+
+def areas(db) -> list[str]:
+    """Towns and counties people report from, for the matrix filter."""
+    rows = db.state.execute("SELECT DISTINCT value FROM user_info WHERE field IN ('loc', 'county')"
+                            " AND value <> '' ORDER BY value COLLATE NOCASE").fetchall()
+    return [r[0] for r in rows]
+
+
+def reports_in(db) -> dict:
+    """Who has and hasn't reported: since the call (or the last 24 h), 1-7
+    days ago, longer, never; and who's marked not expected."""
+    at = call_open(db)
+    t0 = at or _now() - 86400
+    week = _now() - 7 * 86400
+    groups: dict[str, list] = {"done": [], "week": [], "old": [], "never": []}
+    for uid in expected(db):
+        last = db.state.execute("SELECT id, created_at, overall, status_text, via FROM statreps WHERE user_id = ?"
+                                " ORDER BY created_at DESC, id DESC LIMIT 1", (uid,)).fetchone()
+        u = db.state.execute("SELECT name, kind, last_heard FROM users WHERE id = ?", (uid,)).fetchone()
+        prof = _profile(db, uid)
+        row = {"user_id": uid, "label": _label(db, uid), "kind": u[1], "last_heard": u[2],
+               "area": prof.get("loc") or prof.get("county") or "", "last": last}
+        key = ("never" if not last else "done" if last[1] >= t0 else "week" if last[1] >= week else "old")
+        groups[key].append(row)
+    off = [(u, _label(db, u)) for (u,) in db.state.execute(
+        "SELECT user_id FROM statrep_expect WHERE expected = 0")]
+    total = sum(len(v) for v in groups.values())
+    return {"call": at, "t0": t0, "groups": groups, "total": total, "done": len(groups["done"]),
+            "not_expected": off, "remind_h": db.get_int("statrep", "remind_h", 24)}
+
+
+def set_expected(db, uid: int, on: bool) -> None:
+    db.state.execute("INSERT INTO statrep_expect (user_id, expected) VALUES (?, ?)"
+                     " ON CONFLICT(user_id) DO UPDATE SET expected = excluded.expected", (uid, 1 if on else 0))
+
+
+def review(db, uid: int | None = None, colour: str = "", field: str = "", days: int = 7,
+           limit: int = 50) -> list[dict]:
+    """Every report as a card: newest first, filtered by person, overall
+    colour, a category that isn't green, and age."""
+    where, args = ["created_at >= ?"], [_now() - max(1, days) * 86400]
+    if uid:
+        where.append("user_id = ?")
+        args.append(uid)
+    if colour.upper() in GYR:
+        where.append("overall = ?")
+        args.append(colour.upper())
+    if field and field in {q["field"] for q in questions(db, False) if q["type"] == "gyr"}:
+        where.append(f"{field} IN ('Y', 'R')")
+    cur = db.state.execute(f"SELECT * FROM statreps WHERE {' AND '.join(where)}"
+                           " ORDER BY created_at DESC, id DESC LIMIT ?", (*args, limit))
+    cols = [c[0] for c in cur.description]
+    rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+    for r in rows:
+        r["label"] = _label(db, r["user_id"])
+    return rows
+
+
+def csv_rows(db, rows: list[dict]) -> list[list]:
+    """The matrix as spreadsheet rows (header first)."""
+    qs = questions(db, False)
+    head = ["name", "overall", "status", "when", "area", "county"] + [q["label"] for q in qs if not q["required"]]
+    out = [head]
+    for d in rows:
+        vals = {**{f: v for f, (v, _) in d["cats"].items()}, **{f: v for f, (v, _) in d["extra"].items()}}
+        out.append([d["label"], d["overall"], d["text"], time.strftime("%Y-%m-%d %H:%M", time.localtime(d["at"])),
+                    d["loc"], d["county"]] + [vals.get(q["field"], "") for q in qs if not q["required"]])
+    return out
+
+
 def _update(db, rid: int, field: str, value) -> None:
     if field in report_columns(db):
         db.state.execute(f"UPDATE statreps SET {field} = ? WHERE id = ?", (value, rid))

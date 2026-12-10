@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Fields{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>🗂️ Fields</h1>
+  <p class="muted">Reword, reorder or retire the profile fields and STATREP questions. A retired field
+     keeps what people already gave; it just isn't asked or shown. New fields and new choices are a
+     code change (ask for them).</p>
+  <p><a href="#statrep">STATREP questions</a> · <a href="#profile">Profile fields</a></p>
+</section>
+
+<section class="card" id="statrep">
+  <h2>📝 STATREP questions</h2>
+  {% for q in sr %}
+  <form method="post" class="field-row{{ ' retired' if not q.active }}" id="statrep-{{ q.field }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="which" value="statrep">
+    <input type="hidden" name="field" value="{{ q.field }}">
+    <div class="field-meta"><code>{{ q.field }}</code> <small>{{ q.type }}{{ ', required' if q.required }}{{ ', mesh' if q.mesh }}{{ ', web' if q.web }}</small></div>
+    <label>Label <input name="label" value="{{ q.label }}" maxlength="40"></label>
+    <label>Question (sent over the air) <input name="ask" value="{{ q.ask }}" maxlength="110"></label>
+    <div class="field-foot">
+      <label class="inline-lbl">Order <input name="sort" value="{{ q.sort }}" inputmode="numeric" size="4"></label>
+      <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if q.active }} {{ 'disabled' if q.required }}> in use</label>
+      {% if q.required %}<input type="hidden" name="active" value="1">{% endif %}
+      <button class="btn small">Save</button>
+    </div>
+  </form>
+  {% endfor %}
+</section>
+
+<section class="card" id="profile">
+  <h2>📇 Profile fields</h2>
+  {% for q in prof %}
+  <form method="post" class="field-row{{ ' retired' if not q.active }}" id="profile-{{ q.field }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="which" value="profile">
+    <input type="hidden" name="field" value="{{ q.field }}">
+    <div class="field-meta"><code>{{ q.field }}</code> <small>{{ q.grp }} · {{ q.type }} · {{ q.default_vis }} by default{{ ' · web only' if not q.mesh }}</small></div>
+    <label>Label <input name="label" value="{{ q.label }}" maxlength="40"></label>
+    <label>Help text <input name="help" value="{{ q.help }}" maxlength="80"></label>
+    <div class="field-foot">
+      <label class="inline-lbl">Order <input name="sort" value="{{ q.sort }}" inputmode="numeric" size="4"></label>
+      <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if q.active }}> in use</label>
+      <button class="btn small">Save</button>
+    </div>
+  </form>
+  {% endfor %}
+</section>
+{% endblock %}

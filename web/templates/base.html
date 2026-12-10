@@ -7,15 +7,18 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <link rel="icon" href="{{ url_for('static', filename='tower.svg') }}">
 </head>
-<body>
+<body class="{% block bodyclass %}{% endblock %}">
 <header class="top">
   <a class="brand" href="{{ url_for('home') }}">
     <img src="{{ url_for('static', filename='tower.svg') }}" alt="" width="28" height="28">
     <span>{{ bot_name }}</span>
   </a>
   <nav>
+    <a href="{{ url_for('board') }}">🟢 Board</a>
     {% if s or g.sess %}
       <a href="{{ url_for('statrep_form') }}">📝 STATREP</a>
+      {% if can_detail() %}<a href="{{ url_for('matrix') }}">🧮 STATREPs</a>{% endif %}
+      {% if (s or g.sess).role == 'owner' %}<a href="{{ url_for('people') }}">👥 People</a>{% endif %}
       <a href="{{ url_for('me') }}">👤 {{ (s or g.sess).name }}</a>
       <form method="post" action="{{ url_for('logout') }}" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf() }}">

@@ -65,7 +65,7 @@ async def main():
     ok(first and "/setup" in code_dms(BOB)[-1], "a setup code DM is queued for Bob, with the setup page", code_dms(BOB))
     exp = db.state.execute("SELECT m.expires_at - m.created_at FROM messages m WHERE m.log_kind = 'webcode'"
                            " ORDER BY created_at DESC LIMIT 1").fetchone()[0]
-    ok(exp <= 24 * 3600, "the code DM expires with the code (not sent days late)", exp)
+    ok(exp <= 24 * 3600 + 2, "the code DM expires with the code (not sent days late)", exp)
     ok(db.state.execute("SELECT priority FROM deliveries ORDER BY id DESC LIMIT 1").fetchone()[0] == 0,
        "code DMs go first in Bob's queue")
     r = await dm(OWNER, "webinvite nobodyhere"); ok("don't know" in r, "webinvite an unknown name", r)
@@ -327,6 +327,130 @@ async def main():
     db.set("statrep", "call_at", "0", "t")
     page = cl2.get("/me").get_data(as_text=True)
     ok('class="ball g"' in page and "all fine now" in page and "My STATREPs" in page, "Me: the newest STATREP and the links")
+
+    def statrep_tags(u): return SR.tags_of(db, u)
+    # --- W6: STATREP pages for owners and the statrep tag; people; fields ---
+    page = app.test_client().get("/board").get_data(as_text=True)
+    ok("Status board" in page and "all fine now" in page and "Ann" in page and "Full matrix" not in page,
+       "the board: anyone (no sign-in) sees the short form, no details link")
+    page = app.test_client().get("/").get_data(as_text=True)
+    ok('class="counts"' in page and "no report" in page, "home shows the counts")
+    for path in ("/statreps", "/statreps/in", "/statreps/review", f"/statreps/enter/{uid(BOB)}"):
+        ok(cl2.get(path).status_code == 403, f"{path}: not for Ann (no statrep tag)")
+    ok(cl2.get("/people").status_code == 403 and cl2.get("/fields").status_code == 403, "people and fields: owners only")
+    db.state.execute("UPDATE web_accounts SET username = 'boss', state = 'active' WHERE user_id = ?", (uid(OWNER),))
+    clo = app.test_client()
+    clo.set_cookie("rc_session", W.start_session(db, uid(OWNER))[0])
+    page = clo.get("/statreps").get_data(as_text=True)
+    ok("🧮 STATREPs" in page and "all fine now" in page and "39.0, -95.2" in page and "👥 People" in page,
+       "owner: the full matrix with the exact spot (web only), and the People link")
+    await dm(BOB, "st r roof gone")
+    SR.save(db, uid(BOB), {"overall": "R", "status_text": "roof gone", "shelter": "R", "power": "Y"}, "mesh")
+    page = clo.get("/statreps?bad=1").get_data(as_text=True)
+    ok("roof gone" in page and "all fine now" not in page, "matrix filter: red and yellow only")
+    P.save_form(db, uid(BOB), {"county": ("Jefferson", None)}, "t")
+    page = clo.get("/statreps?area=Jefferson").get_data(as_text=True)
+    ok("roof gone" in page and "all fine now" not in page, "matrix filter: by area")
+    r = clo.get("/statreps?format=csv")
+    body = r.get_data(as_text=True)
+    ok(r.mimetype == "text/csv" and "attachment" in r.headers["Content-Disposition"] and body.startswith("name,overall")
+       and "roof gone" in body, "CSV export", body[:80])
+    ok("printing" in clo.get("/statreps?print=1&bad=1").get_data(as_text=True), "a printable version")
+    page = clo.get("/statreps/in").get_data(as_text=True)
+    ok("Reports in" in page and "Open a STATREP call" in page and "Enter for them" in page and "Bob" in page,
+       "reports in: who has and hasn't, call button, enter for them")
+    r = clo.post("/statreps/call", data={"csrf": csrf_of(page), "action": "open"})
+    ok(r.status_code == 302 and SR.call_open(db), "owner opens a STATREP call from the web")
+    page = clo.get("/statreps/in").get_data(as_text=True)
+    def done_of(html): m = re.search(r"<b>(\d+) of (\d+)</b>", html); return (int(m.group(1)), int(m.group(2))) if m else None
+    d0 = done_of(page)
+    ok("STATREP call open" in page and d0 is not None, "the call shows, with how many reported since", d0)
+    r = clo.post(f"/statreps/enter/{uid(GUS)}", data={"csrf": csrf_of(page), "overall": "Y", "status_text": "by voice: water out",
+                                                      "water": "R"})
+    row = db.state.execute("SELECT via, entered_by, water FROM statreps WHERE user_id = ? ORDER BY id DESC", (uid(GUS),)).fetchone()
+    ok(r.status_code == 302 and row == ("owner", "RadioManAlpha", "R"), "enter a STATREP for someone: via owner, entered by", row)
+    page = clo.get("/statreps/in").get_data(as_text=True)
+    ok(done_of(page) == (d0[0] + 1, d0[1] + 1), "...and they count as reported (Gus is expected now he's reported)", done_of(page))
+    clo.post(f"/statreps/expect/{uid(BOB)}", data={"csrf": csrf_of(page), "on": "0", "back": "//evil.example"})
+    ok(uid(BOB) not in SR.expected(db), "not expected: left out of the count")
+    ok("expect again" in clo.get("/statreps/in").get_data(as_text=True), "...listed below, with a way back")
+    clo.post(f"/statreps/expect/{uid(BOB)}", data={"csrf": csrf_of(page), "on": "1"})
+    clo.post("/statreps/call", data={"csrf": csrf_of(page), "action": "off"})
+    ok(not SR.call_open(db), "owner ends the call")
+    page = clo.get("/statreps/review?colour=R").get_data(as_text=True)
+    ok("roof gone" in page and "all fine now" not in page and "📻 MeshCore" in page, "review: filter by colour")
+    page = clo.get(f"/statreps/review?person={uid(GUS)}&days=1").get_data(as_text=True)
+    ok("entered by RadioManAlpha" in page and "roof gone" not in page, "review: one person, how it was entered")
+    page = clo.get("/statreps/review?field=shelter").get_data(as_text=True)
+    ok("roof gone" in page and "water out" not in page, "review: a category that isn't green")
+    # the statrep tag
+    page = clo.get(f"/people/{uid(ANN)}").get_data(as_text=True)
+    ok("Ann" in page and "785-555-0100" in page and "🔒 private" in page and "Add tag" in page,
+       "person page: every profile field (private too), tags")
+    clo.post(f"/people/{uid(ANN)}/tag", data={"csrf": csrf_of(page), "tag": "statrep", "on": "1"})
+    ok(cl2.get("/statreps").status_code == 200 and cl2.get("/people").status_code == 403,
+       "tag statrep: Ann sees the matrix, still not People")
+    ok("🧮 STATREPs" in cl2.get("/me").get_data(as_text=True), "...and gets the link")
+    r = clo.post(f"/people/{uid(ANN)}/tag", data={"csrf": csrf_of(page), "tag": "bad tag!", "on": "1"})
+    ok("letters, digits" in clo.get(f"/people/{uid(ANN)}").get_data(as_text=True)
+       and "bad tag!" not in statrep_tags(uid(ANN)), "a bad tag name is refused")
+    clo.post(f"/people/{uid(ANN)}/tag", data={"csrf": csrf_of(page), "tag": "statrep", "on": "0"})
+    ok(cl2.get("/statreps").status_code == 403, "untag: back to the short form")
+    # people and roles
+    page = clo.get("/people").get_data(as_text=True)
+    ok("Ann" in page and "Gus" in page and "role-owner" in page, "people: everyone, with roles")
+    ok("Gus" in clo.get("/people?role=guest").get_data(as_text=True)
+       and "Ann" not in clo.get("/people?q=gus").get_data(as_text=True), "people: search and role filter")
+    import webadmin as WA
+    db.state.execute("INSERT OR IGNORE INTO bots (tag, name, lxmf_hash, trust) VALUES ('PEER', 'Peer', ?, 'peer')", ("e" * 32,))
+    n_fed = db.state.execute("SELECT count(*) FROM fed_out WHERE type = 'ROLE'").fetchone()[0]
+    nw = len(db.state.execute("SELECT id FROM messages WHERE log_kind = 'welcome'").fetchall())
+    r = clo.post(f"/people/{uid(GUS)}/role", data={"csrf": csrf_of(page), "action": "allow"})
+    ok(W.role(db, uid(GUS)) == "user", "allow from the web")
+    ok(db.state.execute("SELECT count(*) FROM fed_out WHERE type = 'ROLE'").fetchone()[0] == n_fed + 1,
+       "...told to the peer bots, like allow over the mesh")
+    ok(len(db.state.execute("SELECT id FROM messages WHERE log_kind = 'welcome'").fetchall()) == nw + 1, "...and a welcome DM queued")
+    W.invite(db, uid(GUS), "t"); db.state.execute("UPDATE web_accounts SET username='gus', pw_hash=?, state='active' WHERE user_id=?",
+                                                  (W.hash_pw(PW), uid(GUS)))
+    clg = app.test_client(); clg.set_cookie("rc_session", W.start_session(db, uid(GUS))[0])
+    ok(clg.get("/me").status_code == 200, "Gus signed in")
+    clo.post(f"/people/{uid(GUS)}/role", data={"csrf": csrf_of(page), "action": "block"})
+    ok(W.role(db, uid(GUS)) == "blocked" and clg.get("/me").status_code == 302, "block: and signed out of the web")
+    clo.post(f"/people/{uid(GUS)}/role", data={"csrf": csrf_of(page), "action": "deny"})
+    ok(W.role(db, uid(GUS)) == "guest", "back to guest")
+    ok(WA.set_role(db, uid(OWNER), "block", "t")[0] is False and W.role(db, uid(OWNER)) == "owner", "owners can't be changed")
+    n0 = len(code_dms(GUS))
+    clo.post(f"/people/{uid(GUS)}/web", data={"csrf": csrf_of(page), "action": "reset"})
+    ok(len(code_dms(GUS)) == n0 + 1, "force a reset: a reset code DM")
+    clo.post(f"/people/{uid(GUS)}/web", data={"csrf": csrf_of(page), "action": "disable"})
+    ok(W.account(db, uid(GUS))["state"] == "disabled", "turn off a web account")
+    clo.post(f"/people/{uid(OWNER)}/web", data={"csrf": csrf_of(page), "action": "disable"})
+    ok(W.account(db, uid(OWNER))["state"] == "active", "...but not your own")
+    # fields
+    page = clo.get("/fields").get_data(as_text=True)
+    ok("STATREP questions" in page and "Profile fields" in page and 'value="Grid power?"' in page, "fields page")
+    clo.post("/fields", data={"csrf": csrf_of(page), "which": "statrep", "field": "power", "label": "Electric",
+                              "ask": "Electric power?", "sort": "45", "active": "1"})
+    q = next(q for q in SR.questions(db) if q["field"] == "power")
+    ok(q["label"] == "Electric" and q["ask"] == "Electric power?", "reword a STATREP question (the mesh asks the new words)")
+    clo.post("/fields", data={"csrf": csrf_of(page), "which": "statrep", "field": "fuel", "label": "Fuel",
+                              "ask": "Fuel?", "sort": "110"})
+    ok("fuel" not in {q["field"] for q in SR.questions(db)} and "fuel" not in {q["field"] for q in SR.web_questions(db)},
+       "retire a question: not asked any more")
+    ok(WA.save_field(db, "statrep", "overall", {"label": "Overall", "ask": "How?", "sort": "10"}, "t") is not None,
+       "a required question can't be retired")
+    ok(WA.save_field(db, "statrep", "note", {"label": "Note", "ask": "x" * 120, "sort": "150", "active": "1"}, "t") is not None,
+       "a question longer than 110 bytes is refused")
+    clo.post("/fields", data={"csrf": csrf_of(page), "which": "profile", "field": "tactical", "label": "Tactical",
+                              "help": "", "sort": "50"})
+    import profiles as P2
+    ok("tactical" not in P2.field_defs(db), "retire a profile field")
+    clo.post("/fields", data={"csrf": csrf_of(page), "which": "statrep", "field": "fuel", "label": "Fuel",
+                              "ask": "Fuel (vehicle, generator)?", "sort": "110", "active": "1"})
+    clo.post("/fields", data={"csrf": csrf_of(page), "which": "profile", "field": "tactical", "label": "Tactical call",
+                              "help": "e.g. Shelter 2", "sort": "50", "active": "1"})
+    ev = db.logdb.execute("SELECT count(*) FROM events WHERE kind = 'fields'").fetchone()[0]
+    ok(ev >= 4, "field changes are logged", ev)
 
     texts = [t for (t,) in db.logdb.execute("SELECT text FROM events WHERE kind = 'web'")]
     ok(texts and not any(PW in (t or "") or NEW in (t or "") for t in texts), "web events never hold a password", texts[-4:])

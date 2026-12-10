@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ p.name }}{% endblock %}
+{% block body %}
+{% set cats = qs | selectattr('type', 'equalto', 'gyr') | rejectattr('required') | list %}
+<section class="card">
+  <h1>👤 {{ p.name }}</h1>
+  <p>
+    <span class="badge">{{ '📻 MeshCore' if p.kind == 'meshcore' else '🌐 Sideband / LXMF' }}</span>
+    <span class="badge role-{{ p.role }}">{{ p.role }}</span>
+    {% if p.share %}<span class="badge">🔗 listed to other RoboCores</span>{% endif %}
+    {% if not p.expected %}<span class="badge">not expected to report</span>{% endif %}
+  </p>
+  <p class="muted small">Key {{ p.key[:16] }}… · heard here {{ ago(p.last_heard) }}
+    {% for bot, how, at in p.heard_by %} · 🔗 {{ bot }} ({{ how }}) {{ ago(at) }}{% endfor %}</p>
+  {% if p.role != 'owner' %}
+  <form method="post" action="{{ url_for('person_role', uid=p.id) }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    {% if p.role != 'user' %}<button class="btn" name="action" value="allow">✅ Allow</button>{% endif %}
+    {% if p.role != 'guest' %}<button class="btn ghost" name="action" value="deny">↩️ Back to guest</button>{% endif %}
+    {% if p.role != 'blocked' %}<button class="btn ghost danger" name="action" value="block">⛔ Block</button>{% endif %}
+  </form>
+  {% else %}<p class="muted">An owner: set in the bot's settings, not here.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>🏷️ Tags</h2>
+  <p>{% for t in p.tags %}
+    <form method="post" action="{{ url_for('person_tag', uid=p.id) }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="tag" value="{{ t }}">
+      <span class="chip">{{ t }}{% if t == 'statrep' %} <small>(sees full STATREPs)</small>{% endif %}
+        <button class="link small" name="on" value="0" title="Remove">✖</button></span></form>
+  {% else %}<span class="muted">No tags.</span>{% endfor %}</p>
+  <form method="post" action="{{ url_for('person_tag', uid=p.id) }}" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="on" value="1">
+    <input name="tag" placeholder="e.g. statrep, cert" maxlength="20" list="tag-ideas">
+    <datalist id="tag-ideas"><option value="statrep"></datalist>
+    <button class="btn">Add tag</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>📇 Profile <small>(every field, private ones too)</small></h2>
+  {% for grp, items in p.sections %}
+    <h3>{{ grp }}</h3>
+    <table class="kv">{% for it in items %}<tr><th>{{ it.label }}</th><td>{{ it.value }}</td>
+      <td><span class="vis {{ it.vis }}">{{ {'private': '🔒 private', 'local': '👥 local', 'shared': '🔗 shared'}[it.vis] }}</span></td></tr>{% endfor %}</table>
+  {% else %}<p class="muted">Nothing filled in.</p>{% endfor %}
+  <p class="muted small">Rooms: {{ rooms|join(', ') or 'none' }} · Channels: {{ channels|join(', ') or 'none' }}</p>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>📝 STATREPs</h2>
+    <a class="btn small" href="{{ url_for('enter_for', uid=p.id) }}">✍️ Enter one for them</a>
+  </div>
+  {% for r in hist %}
+  <div class="brow {{ r.overall|lower }}">
+    <span class="ball {{ r.overall|lower }}"></span>
+    <div class="grow">"{{ r.status_text }}" <span class="muted small">#{{ r.id }} · {{ when(r.created_at) }} · {{ r.via }}{% if r.where %} · 📍 {{ r.where }}{% endif %}</span>
+      <div>{% for q in cats if r[q.field] %}<span class="chip"><span class="ball {{ r[q.field]|lower }}"></span> {{ q.icon }}</span>{% endfor %}</div></div>
+  </div>
+  {% else %}<p class="muted">None yet.</p>{% endfor %}
+  {% if hist %}<p><a href="{{ url_for('review', person=p.id, days=3650) }}">Every report, in full</a></p>{% endif %}
+  <form method="post" action="{{ url_for('expect', uid=p.id) }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="on" value="{{ 0 if p.expected else 1 }}">
+    <input type="hidden" name="back" value="{{ url_for('person', uid=p.id) }}">
+    <button class="link small">{{ 'Mark not expected to report' if p.expected else 'Expect them to report again' }}</button></form>
+</section>
+
+<section class="card">
+  <h2>💻 Web account</h2>
+  {% set a = p.account %}
+  {% if not a %}<p class="muted">None.</p>
+  {% else %}
+    <p>{{ a.state }}{% if a.username %} · username <b>{{ a.username }}</b>{% endif %} · invited by {{ a.invited_by or '?' }}
+      {% if a.last_login %} · last sign-in {{ ago(a.last_login) }}{% endif %} · {{ p.browsers|length }} browser(s) signed in</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('person_web', uid=p.id) }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    {% if not a or a.state != 'active' or not a.username %}<button class="btn" name="action" value="invite">✉️ {{ 'Invite' if not a else 'Send a new setup code' }}</button>{% endif %}
+    {% if a and a.username and a.state == 'active' %}<button class="btn ghost" name="action" value="reset">🔑 Force a password reset</button>{% endif %}
+    {% if a and a.state != 'disabled' and p.id != s.user_id %}<button class="btn ghost danger" name="action" value="disable">⏹️ Turn off</button>{% endif %}
+  </form>
+</section>
+{% endblock %}
