@@ -268,6 +268,53 @@ per_hour` 100. Remote addresses (`@bob@B`, `@lxmf:`) wait for §10.
   can't fill the local radio's budget.
 - `rnsd` stays transport-off (plain client), as configured now.
 
+### 10.1 Who is federated, and who sends over radio (owner decisions 2026-12-09)
+
+The main rule: **identity is shared, reachability is local.** A Pi only
+ever sends to someone over a radio when it has heard them over that radio
+itself. No Pi spends airtime on someone who isn't near it.
+
+- **Shared between peer bots:** people (name, MeshCore key / LXMF
+  address, profile) and their **role**: `allow`, `block`, `deny` etc.
+  follow a person to every peer bot (owner decision 2). Owners stay per
+  bot. Federated rooms: membership and posts.
+- **Local to each bot: where it heard someone.** A `heard` record per
+  (person, bot, how), with `how` one of:
+  - `meshcore` (this bot's MeshCore radio: adverts and DMs),
+  - `rns-radio` (a Reticulum radio interface, when one is added),
+  - `rns-net` (Reticulum over the internet).
+  Adverts and **LXMF announces count as heard**, not just messages.
+  Reticulum tells which interface a path uses (`RNS.Transport` path
+  table); check the exact call when building. Peers tell each other
+  "heard Ann over radio at 12:05" so the network knows who is near whom,
+  but that is information, never an order to send.
+- **Sending rule:**
+  - Over radio (`meshcore`, `rns-radio`): only from a bot that heard the
+    person over that radio within **24 hours** (`[federation] near_h`,
+    owner decision 3). Otherwise nothing goes on air: the message is
+    **parked** (as today) until some bot hears them, and that bot
+    delivers. Within one bot too: no flood send to someone this bot has
+    never heard.
+  - Over `rns-net`: location doesn't matter; the room's home bot (or the
+    bot the person last talked to) sends.
+  - **LXMF: no propagation node for deliveries.** Send direct; if that
+    fails, park and send when the person is heard again (message or
+    announce). Today `lxmf_bot` falls back to the propagation node and the
+    engine counts `node` as delivered: that changes with this.
+  - **One copy per person:** a federated room post reaches each member
+    once, through the bot that reaches them best (radio heard most
+    recently, else internet), not once per bot.
+- **Rooms are local by default** (owner decision 1). A room attribute
+  `federate` (`no` default / `yes`), set by its owner with
+  `rset ROOM federate yes|no`, and easy to switch either way later:
+  - `no → yes`: the room is offered to peers (`ROOM_OFFER`); its posts so
+    far stay on its home bot (`last` still works from there).
+  - `yes → no`: peers are told (`ROOM_CLOSE` for them); remote members
+    get one notice and stop getting posts; local members are untouched.
+  - The home bot keeps sequence numbers either way, so nothing renumbers.
+- **Channels** are local always unless linked (§9): a link is the
+  explicit, per-channel opt-in, off by default.
+
 ## 11. Configuration: an INI-style `config` table
 
 All settings live in one table in the state DB, organized like an INI file:

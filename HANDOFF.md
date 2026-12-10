@@ -344,7 +344,10 @@ open questions.
    parts (§11, §12; spec question 8 answered). Still to test on air: a
    long Sideband relay and room post (owner-tests.md §2, §3), and
    one side offline for a long time (parking over LXMF is covered by tests).
-2. **Phase 4, federation (bot ↔ bot over LXMF).** Needs a **second
+2. **Phase 4, federation (bot ↔ bot over LXMF).** Owner's design rules
+   (2026-12-09 21:50): spec §10.1 (identity shared, radio reachability
+   local, heard ≤ 24 h incl. announces, no propagation node, rooms local
+   by default with `federate yes|no`, roles follow people). Needs a **second
    RoboCore**: one of the owner's other machines with a companion radio,
    ideally on a different RF mesh.
    - Add bot tags and a `peer add/del/list` command.
