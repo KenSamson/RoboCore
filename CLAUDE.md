@@ -25,7 +25,7 @@ database's `config` table.
 | GitHub | https://github.com/KenSamson/RoboCore — **public**, branch `main` |
 | Pi checkout | `~/RoboCore` on the Pi (user `radiomanalpha`), venv `~/RoboCore/.venv` |
 | Databases on Pi | `~/RoboCore/data/robocore.db` (settings, channels, users/roles), `robocore-log.db` (every event, kept forever) — view with `./show_config.py`, `./show_history.py`, `./watch_channel.py`; change settings with `./set_config.py` |
-| Logs on Pi | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (old TSV log, still written), `logs/backup.log` (nightly backup). System journal: `journalctl -b -1` = the previous boot, once the journal is persistent (see HANDOFF §2) |
+| Logs on Pi | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (old TSV log, still written), `logs/backup.log` (nightly backup). System journal: `journalctl -b -1` = the previous boot (persistent since 2026-12-09, capped 200 MB) |
 | Backups on Pi | `~/RoboCore/backups/<date-time>/`, nightly at 03:30 from the user crontab (`backup_db.py --keep 30`); `./backup_db.py --list` |
 | Secrets on Pi | `~/RoboCore/secrets/` — private channel keys + QR codes (Geeks). Never print them |
 
@@ -50,7 +50,7 @@ ssh radiomanalpha@RoboCore-One.local
   Pi is off, hung or off Wi-Fi (on 2026-12-09 it dropped off at ~18:20
   while RoboCore-Two next to it stayed up). Ask the owner to look at its
   monitor / power-cycle it; it comes back by itself and DMs "rebooted".
-  Then check `journalctl -b -1 -n 50` (needs the persistent journal) and
+  Then check `journalctl -b -1 -n 50` (the journal is persistent) and
   `vcgencmd get_throttled`. Keep building on the PC meanwhile: meshcore_py
   (older, 2.2.9) is installed there for reading the API.
 - The owner also has a browser shell via Raspberry Pi Connect; the assistant
