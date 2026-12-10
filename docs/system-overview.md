@@ -216,7 +216,7 @@ Bob's Sideband announces or Bob messages One. Ann gets the "away" and
 "delivered" notes over MeshCore.
 
 **One knows who "Bob" is** as soon as Bob has messaged *any* bot: the
-bot he messaged tells its peers his name (`HEARD`, fixed 2026-12-10), so
+bot they messaged tells its peers their name (`HEARD`, fixed 2026-12-10), so
 `@Bob` works on One even if Bob only ever talked to Two.
 
 ### A shared room
