@@ -1,0 +1,194 @@
+# Setting up another RoboCore Pi
+
+Everything RoboCore-One has, in the order to do it, so a second bot (e.g.
+**RoboCore-Two**) comes out the same. When you're done,
+`bash ~/RoboCore/check_setup.sh` checks it all (read-only, no sudo) and
+says how to fix anything missing.
+
+Steps marked **(you)** need your sudo password, your phone app or physical
+access; the rest the assistant can do over SSH once step 3 is done.
+
+Write-up of RoboCore-One's own setup: [SESSION_NOTES.md](../SESSION_NOTES.md)
+("One-time setup" and "What's set up on the Pi").
+
+## What you need
+
+- Raspberry Pi Zero 2 W (RoboCore-One's model; any 64-bit Pi should do),
+  a good 5 V power supply, a microSD card (RoboCore-One: 128 GB, 4% used).
+- A MeshCore **companion radio with USB firmware** (not BLE, not a
+  repeater/room-server build), on a USB data cable.
+- This Windows PC (repo, SSH key) and the MeshCore app on RadioManAlpha.
+
+## 1. Flash the SD card (you)
+
+Raspberry Pi Imager → **Raspberry Pi OS Lite (64-bit)**, Debian 13 "trixie"
+(what RoboCore-One runs; Python 3.13 comes with it). In the Imager's
+settings (OS customisation):
+
+| Setting | Value |
+|---|---|
+| Hostname | `RoboCore-Two` (unique per Pi; it's also how SSH finds it: `RoboCore-Two.local`) |
+| Username | **`radiomanalpha`** (the service files and installers expect this name) |
+| Password | yours (needed for sudo) |
+| Wi-Fi | your network, country **US** |
+| Locale | time zone **America/Chicago** |
+| SSH | enabled, **public-key only**: paste the PC's `%USERPROFILE%\.ssh\id_ed25519.pub` |
+
+Boot it; give it 1–2 minutes (SSH and `.local` names come up last).
+
+## 2. First boot: packages (you, in the Pi shell)
+
+```bash
+sudo apt update && sudo apt full-upgrade -y
+sudo apt install -y git python3-venv sqlite3
+sudo usermod -aG dialout radiomanalpha     # serial port access (log out/in after)
+```
+
+Optional: Raspberry Pi Connect for a browser shell (RoboCore-One has it).
+
+## 3. SSH from the PC
+
+The first connection records the Pi's host key. Run once in PowerShell:
+
+```powershell
+ssh -o StrictHostKeyChecking=accept-new radiomanalpha@RoboCore-Two.local hostname
+```
+
+After that the assistant uses `ssh -o BatchMode=yes radiomanalpha@RoboCore-Two.local`.
+Add the new Pi to the "Where things are" table in [CLAUDE.md](../CLAUDE.md)
+(hostname, LAN IP).
+
+## 4. Code and Python packages
+
+```bash
+git clone https://github.com/KenSamson/RoboCore.git ~/RoboCore
+cd ~/RoboCore
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt   # meshcore, qrcode[png], lxmf (brings rns)
+mkdir -p logs
+```
+
+RoboCore-One has `meshcore` 2.3.24, `rns` 1.6.2, `lxmf` 1.3.2. A newer
+meshcore_py is usually fine; if something breaks, pin those versions.
+
+## 5. The radio
+
+1. Flash the companion **USB** firmware with the MeshCore web flasher (you).
+   RoboCore-One's radio reports 160 max contacts.
+2. Plug it in; it appears as `/dev/ttyACM0`.
+3. Name, position and LoRa settings (the settings **must match the local
+   mesh**; these are RoboCore-One's):
+
+```bash
+.venv/bin/python setup_radio.py                                  # show what it has
+.venv/bin/python setup_radio.py --name RoboCore-Two --radio 910.525,62.5,7,5 --power 20
+.venv/bin/python setup_radio.py --lat <lat> --lon <lon>           # where it sits (not in git)
+```
+
+`setup_radio.py` sends a flood advert at the end. The radio's clock is set
+from the Pi by the listener at every start (the radio has no RTC).
+
+## 6. Databases and this bot's settings
+
+```bash
+.venv/bin/python db_init.py          # creates data/ (700) and both DBs (600), seeds settings
+```
+
+The seed already carries RoboCore-One's choices (`public_commands` =
+`info, help`, the full `user_commands` list, relay `per_hour` 100, rooms
+`ttl_days` 15, `[contacts]` defaults, owner `0ef56ae89e98` in
+`allowed_senders` and `report_to`). Then set what must differ per bot:
+
+```bash
+./set_config.py bot tag R2                        # short and unique per bot (federation, later)
+./show_config.py                                  # look it over
+```
+
+**Two bots on one mesh.** Both would answer `!info` / `!help` in shared
+channels. Pick one to answer: on the other,
+`./set_config.py channel:* commands no`. Each bot has its own users,
+rooms and queue; DMs go only to the bot they're sent to.
+
+## 7. Services, permissions, log rotation, journal (you)
+
+```bash
+sudo bash ~/RoboCore/systemd/install_service.sh
+```
+
+This one script (safe to re-run) installs and starts `robocore-listener`
+(`Restart=always`), the passwordless start/stop/restart rule for it, the
+passwordless `/usr/sbin/reboot` rule (mesh `reboot` command),
+`/etc/logrotate.d/robocore`, and the **persistent journal** override
+(`/etc/systemd/journald.conf.d/50-robocore-persistent.conf`; Pi OS keeps
+the journal in RAM otherwise).
+
+The listener's first start sends a flood advert and a DM report to the
+owner.
+
+## 8. Reticulum (rnsd)
+
+1. Copy RoboCore-One's `~/.reticulum/config` (public TCP nodes, no
+   secrets) via the PC, **not** `~/.reticulum/storage` (that's the node's
+   own identity; each node makes its own):
+
+```powershell
+scp radiomanalpha@RoboCore-One.local:.reticulum/config $env:TEMP\rns-config
+ssh radiomanalpha@RoboCore-Two.local "mkdir -p ~/.reticulum"
+scp $env:TEMP\rns-config radiomanalpha@RoboCore-Two.local:.reticulum/config
+```
+
+2. Check it has `enable_transport = false` (a plain client) and the dead
+   testnet hosts disabled.
+3. **(you)** `sudo bash ~/RoboCore/systemd/install_rnsd.sh` (service +
+   passwordless restart rule). Check: `.venv/bin/rnstatus`.
+
+## 9. Nightly backup
+
+```bash
+bash ~/RoboCore/systemd/install_cron.sh    # 03:30 every night, keeps 30, log in logs/backup.log
+```
+
+## 10. Channels
+
+- `Public` is on every radio. Hashtag channels by DM from RadioManAlpha:
+  `addchan #test` (or `add_channel.py add "#test"`).
+- Private channels: only if this bot should be in them. `add_channel.py add
+  "Geeks"` asks for the secret with hidden input; get it from your app or
+  from RoboCore-One's `secrets/Geeks.txt` (copy via the PC, never print it,
+  never commit it). It writes this Pi's own `secrets/` (700/600).
+- Descriptions: `describe #test A really cool test channel` by DM (RoboCore-One
+  has `#test`: "A really cool test channel", `Geeks`: "Conversations for geeks").
+
+## 11. In the MeshCore app on RadioManAlpha (you)
+
+- Add the new bot as a contact (after its advert), DM it `ping`.
+- Telemetry: grant it location/telemetry in the app if you want `where` to
+  work both ways; on the bot side `grant_telemetry.py RadioManAlpha` (stop
+  the listener first).
+
+## 12. Check
+
+```bash
+bash ~/RoboCore/check_setup.sh          # expect "0 missing"
+```
+
+Then by DM: `ping`, `status`, `help`, `contacts`. Update CLAUDE.md,
+HANDOFF.md §2 and SESSION_NOTES.md with the new Pi.
+
+## What's deliberately *not* copied from RoboCore-One
+
+| Thing | Why |
+|---|---|
+| `data/*.db` | each bot has its own users, rooms, queue and log (copy only to *replace* a Pi: stop the listener, copy both files from a backup, start) |
+| `~/.reticulum/storage` | the node's identity |
+| the radio's private key | each radio is its own node |
+| `secrets/` | only for private channels this bot should join |
+| owner coordinates, Wi-Fi details | never in git (the repo is public) |
+
+## Replacing RoboCore-One (same bot, new hardware)
+
+Do steps 1–5 with the **same** hostname and radio (or the radio's key
+exported/imported), then instead of a fresh database copy the latest
+`backups/<date>/` from the old Pi into `data/` (listener stopped), copy
+`secrets/` and `~/.reticulum/` (storage included this time), and carry on
+from step 7.

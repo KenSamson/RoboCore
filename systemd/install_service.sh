@@ -6,7 +6,9 @@
 # - installs /etc/systemd/system/robocore-listener.service (Restart=always)
 # - adds a narrow sudo rule so radiomanalpha can start/stop/restart only
 #   this service without a password (used when updating code over SSH)
+# - adds a sudo rule for /usr/sbin/reboot only (the mesh `reboot` command)
 # - installs /etc/logrotate.d/robocore (log rotation)
+# - makes the system journal persistent (journald-robocore.conf)
 # - enables the service at boot and starts it now
 # Safe to re-run.
 set -euo pipefail
@@ -50,6 +52,22 @@ else
     echo "sudo rule failed validation; not installed" >&2
 fi
 rm -f "$TMP"
+
+echo "== installing reboot rule"
+TMP="$(mktemp)"
+echo "$USER_NAME ALL=(root) NOPASSWD: /usr/sbin/reboot" > "$TMP"
+if visudo -cf "$TMP"; then
+    install -m 440 "$TMP" /etc/sudoers.d/robocore-reboot
+else
+    echo "reboot rule failed validation; not installed" >&2
+fi
+rm -f "$TMP"
+
+echo "== making the system journal persistent"
+mkdir -p /etc/systemd/journald.conf.d /var/log/journal
+install -m 644 "$DIR/journald-robocore.conf" /etc/systemd/journald.conf.d/50-robocore-persistent.conf
+systemctl restart systemd-journald
+journalctl --flush || true
 
 echo "== installing logrotate config"
 install -m 644 "$DIR/../logrotate/robocore" /etc/logrotate.d/robocore
