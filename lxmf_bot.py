@@ -128,7 +128,7 @@ class Bot:
         try:
             text = m.content_as_string()
             title = m.title_as_string() or ""
-            self.work.put(("in", m.source_hash, text, title, METHOD.get(m.method, str(m.method)),
+            self.work.put(("in", m.source_hash, text or "", title, METHOD.get(m.method, str(m.method)),
                            m.timestamp, (m.hash or b"").hex()))
         except Exception as exc:
             log(f"message handler error: {exc}")
@@ -143,8 +143,12 @@ class Bot:
         """Main loop: an announce from someone we know counts as heard."""
         if db.state is None or h == self.dest.hash:
             return
+        now = int(time.time())
+        if db.state.execute("UPDATE bots SET last_seen = ? WHERE lxmf_hash = ? AND is_self = 0",
+                            (now, h.hex())).rowcount:
+            return  # a peer bot: federation.py resends anything queued for it
         n = db.state.execute("UPDATE users SET last_heard = ? WHERE kind = 'lxmf' AND lxmf_hash = ?",
-                             (int(time.time()), h.hex())).rowcount
+                             (now, h.hex())).rowcount
         if n:
             parked = db.state.execute("SELECT name FROM users WHERE lxmf_hash = ? AND parked = 1",
                                       (h.hex(),)).fetchone()
@@ -154,6 +158,13 @@ class Bot:
     def got(self, src: bytes, text: str, title: str, how: str, ts, mid: str) -> None:
         """Main loop: log it and queue it for the listener."""
         peer = src.hex()
+        if title == lxmfq.FED_TITLE:  # another RoboCore: federation.py reads it
+            kind = (text.split('"t":"', 1)[1].split('"', 1)[0] if '"t":"' in text else "?")
+            log(f"<- bot {RNS.prettyhexrep(src)}: {kind}")
+            if db.state is not None:
+                lxmfq.put_in(db.state, peer, text, mid or f"{peer}:{ts}:{hash(text)}",
+                             peer_name(src), kind="fed")
+            return
         name = peer_name(src)
         sent = datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if ts else "?"
         body = f"{title}: {text}" if title and text else (text or title)
@@ -169,7 +180,7 @@ class Bot:
 
     # ---------- outbound ----------
 
-    def send(self, to: bytes, text: str, row_id: int | None = None) -> None:
+    def send(self, to: bytes, text: str, row_id: int | None = None, title: str = "") -> None:
         rid = RNS.Identity.recall(to)
         if rid is None:
             RNS.Transport.request_path(to)
@@ -182,14 +193,18 @@ class Bot:
         # propagation node: if this fails the listener parks the person.
         if not RNS.Transport.has_path(to):
             RNS.Transport.request_path(to)
-        self._out(d, text, LXMF.LXMessage.DIRECT, row_id)
+        self._out(d, text, LXMF.LXMessage.DIRECT, row_id, title)
 
-    def _out(self, d, text, method, row_id):
+    def _out(self, d, text, method, row_id, title=""):
         direct = method == LXMF.LXMessage.DIRECT
-        m = LXMF.LXMessage(d, self.dest, text, title="", desired_method=method)
+        m = LXMF.LXMessage(d, self.dest, text, title=title, desired_method=method)
         m.register_delivery_callback(lambda x: self.work.put(("ok", d, row_id, direct)))
         m.register_failed_callback(lambda x: self.work.put(("fail", d, row_id)))
         self.router.handle_outbound(m)
+        if title == lxmfq.FED_TITLE:  # bot <-> bot: federation.py logs these itself
+            kind = (text.split('"t":"', 1)[1].split('"', 1)[0] if '"t":"' in text else "?")
+            log(f"-> bot {RNS.prettyhexrep(d.hash)}: {kind}")
+            return
         log(f"-> {RNS.prettyhexrep(d.hash)} ({'direct' if direct else 'via node'}): {text[:200]!r}")
         db.event("lxmf", "out", text=text, peer_key=d.hash.hex(), transport="lxmf",
                  info={"method": "direct" if direct else "via node", "row": row_id})
@@ -261,7 +276,8 @@ class Bot:
         for row in lxmfq.take_out(db.state):
             to = hexhash(row["peer"])
             if to:
-                self.send(to, row["text"], row["id"])
+                self.send(to, row["text"], row["id"],
+                          lxmfq.FED_TITLE if row.get("kind") == "fed" else "")
             else:
                 lxmfq.mark(db.state, row["id"], "failed")
         for row in lxmfq.time_out(db.state, setting_int("answer_s", 20, 5, 3600)):

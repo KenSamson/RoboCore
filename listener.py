@@ -86,6 +86,7 @@ from datetime import datetime
 from meshcore import EventType, MeshCore
 
 import contacts
+import federation
 import lxmfq
 import members
 import relay
@@ -180,6 +181,7 @@ def msglog(direction: str, kind: str, peer: str, key: str,
 
 
 engine = DeliveryEngine(db, log, msglog)  # every DM goes through its queue
+fed = federation.Federation(db, log)      # other RoboCores over LXMF (docs/federation-build.md)
 
 
 def load_settings() -> None:
@@ -624,6 +626,7 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "perms": "perms name cmd,cmd", "user": "user name",
     "setinfo": "setinfo name field value", "unpark": "unpark name",
     "contacts": "contacts [tidy|drop|add|keep name]",
+    "peer": "peer add TAG addr | del TAG",
 }
 
 
@@ -1551,6 +1554,24 @@ async def cmd_queue(mc: MeshCore, msg: dict) -> str | list[str]:
     return pack(items, "Waiting: ", tail)
 
 
+async def cmd_peers(mc: MeshCore, msg: dict) -> list[str]:
+    """peers: other RoboCore bots this one talks to (federation)."""
+    return pack_bar(fed.listing()) if db.state else ["No database."]
+
+
+async def cmd_peer(mc: MeshCore, msg: dict) -> str:
+    """peer add TAG <LXMF address> | peer del TAG  (owner)"""
+    a = (msg.get("text") or "").split()[1:]
+    by = msg.get("_sender_name", "?")
+    if db.state is None:
+        return "No database."
+    if len(a) == 3 and a[0].lower() == "add":
+        return fed.add_peer(a[1], a[2], by)
+    if len(a) == 2 and a[0].lower() in ("del", "rm", "remove"):
+        return fed.del_peer(a[1], by)
+    return "peer add TAG <LXMF address> | peer del TAG. peers lists them."
+
+
 async def cmd_unpark(mc: MeshCore, msg: dict) -> str:
     """unpark NAME: resume a parked person's messages now."""
     parts = (msg.get("text") or "").split(maxsplit=1)
@@ -1689,6 +1710,8 @@ COMMANDS = {
     "days": cmd_days,
     "stop": cmd_stop,
     "unpark": cmd_unpark,
+    "peers": cmd_peers,
+    "peer": cmd_peer,
     "help": cmd_help,
 }
 
@@ -1711,6 +1734,7 @@ LXMF_COMMANDS = {
     "unpark", "allow", "deny", "block", "perms", "member",
     "last", "days", "stop", "post", "use", "mute", "join", "leave",
     "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
+    "peers", "peer",
 }
 # ... and of those, the ones that don't need the radio connected
 RADIO_FREE = {"ping", "temp", "help", "rooms", "who", "whois", "fields",
@@ -1718,7 +1742,8 @@ RADIO_FREE = {"ping", "temp", "help", "rooms", "who", "whois", "fields",
               "rpw", "radd", "rdel", "chanpw", "setinfo",
               "last", "days", "stop", "post", "use", "mute", "join", "leave",
               "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
-              "allow", "deny", "block", "perms", "unpark", "ban", "unban", "kick", "member"}
+              "allow", "deny", "block", "perms", "unpark", "ban", "unban", "kick", "member",
+              "peers", "peer"}
 LXMF_PREFIX = "lxmf:"  # msg["pubkey_prefix"] for LXMF senders (roles, own command lists)
 _mc: MeshCore | None = None  # the connected radio, None while it's away
 
@@ -1803,6 +1828,7 @@ async def lxmf_loop() -> None:
                 if _mc is None:  # advert_loop reloads them while the radio is up
                     load_settings()
             engine.lxmf_step()  # LXMF deliveries: results, then the next ones
+            fed.step()          # other RoboCores: inbound, results, heartbeat, outbox
             for row in lxmfq.take_in(db.state) if db.state is not None else []:
                 try:
                     reply = await handle_lxmf(_mc, row)

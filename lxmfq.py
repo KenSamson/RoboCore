@@ -21,24 +21,30 @@ def addr(s) -> str:
     return str(s or "").strip().strip("<>").lower()
 
 
-def put_in(con, peer: str, text: str, lxmf_id: str, name: str | None = None) -> int | None:
-    """A message from an LXMF address; None if it was a duplicate or failed."""
+FED_TITLE = "robocore/1"  # LXMF title of bot <-> bot messages (federation.py)
+
+
+def put_in(con, peer: str, text: str, lxmf_id: str, name: str | None = None,
+           kind: str = "chat") -> int | None:
+    """A message from an LXMF address; None if it was a duplicate or failed.
+    kind 'fed' = from another RoboCore (federation.py takes those)."""
     try:
         cur = con.execute(
-            "INSERT INTO lxmf_queue (dir, peer, peer_name, text, lxmf_id) VALUES ('in', ?, ?, ?, ?)"
-            " ON CONFLICT(lxmf_id) DO NOTHING", (addr(peer), name, text, lxmf_id))
+            "INSERT INTO lxmf_queue (dir, peer, peer_name, text, lxmf_id, kind)"
+            " VALUES ('in', ?, ?, ?, ?, ?) ON CONFLICT(lxmf_id) DO NOTHING",
+            (addr(peer), name, text, lxmf_id, kind))
         return cur.lastrowid if cur.rowcount else None
     except sqlite3.Error:
         return None
 
 
-def take_in(con, limit: int = 10) -> list[dict]:
+def take_in(con, limit: int = 10, kind: str = "chat") -> list[dict]:
     """Claim waiting inbound messages (each is taken by one reader only)."""
     out = []
     try:
         rows = con.execute("SELECT id, peer, peer_name, text, created FROM lxmf_queue"
-                           " WHERE dir = 'in' AND state = 'new' ORDER BY id LIMIT ?",
-                           (limit,)).fetchall()
+                           " WHERE dir = 'in' AND kind = ? AND state = 'new' ORDER BY id LIMIT ?",
+                           (kind, limit)).fetchall()
         for i, peer, name, text, created in rows:
             if con.execute("UPDATE lxmf_queue SET state = 'taken', updated = ? WHERE id = ?"
                            " AND state = 'new'", (int(time.time()), i)).rowcount:
@@ -48,10 +54,11 @@ def take_in(con, limit: int = 10) -> list[dict]:
     return out
 
 
-def put_out(con, peer: str, text: str, reply_to: int | None = None) -> int | None:
+def put_out(con, peer: str, text: str, reply_to: int | None = None,
+            kind: str = "chat") -> int | None:
     try:
-        cur = con.execute("INSERT INTO lxmf_queue (dir, peer, text, reply_to) VALUES ('out', ?, ?, ?)",
-                          (addr(peer), text, reply_to))
+        cur = con.execute("INSERT INTO lxmf_queue (dir, peer, text, reply_to, kind)"
+                          " VALUES ('out', ?, ?, ?, ?)", (addr(peer), text, reply_to, kind))
         if reply_to:
             mark(con, reply_to, "done")
         return cur.lastrowid
@@ -63,12 +70,12 @@ def take_out(con, limit: int = 10) -> list[dict]:
     """Answers waiting to be sent (marked 'sending')."""
     out = []
     try:
-        rows = con.execute("SELECT id, peer, text FROM lxmf_queue WHERE dir = 'out' AND state = 'new'"
-                           " ORDER BY id LIMIT ?", (limit,)).fetchall()
-        for i, peer, text in rows:
+        rows = con.execute("SELECT id, peer, text, kind FROM lxmf_queue WHERE dir = 'out'"
+                           " AND state = 'new' ORDER BY id LIMIT ?", (limit,)).fetchall()
+        for i, peer, text, kind in rows:
             if con.execute("UPDATE lxmf_queue SET state = 'sending', updated = ? WHERE id = ?"
                            " AND state = 'new'", (int(time.time()), i)).rowcount:
-                out.append({"id": i, "peer": peer, "text": text})
+                out.append({"id": i, "peer": peer, "text": text, "kind": kind})
     except sqlite3.Error:
         pass
     return out

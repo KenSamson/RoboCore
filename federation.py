@@ -1,0 +1,313 @@
+"""Federation: RoboCore bots talking to each other over LXMF (Phase 4).
+
+Design, decisions and build log: docs/federation-build.md (read that
+first). Spec: docs/robocore-spec.md §10, §10.1.
+
+In short:
+- Peers are `bots` rows (trust 'peer'); this bot is the `is_self` row.
+  Peering is explicit on both sides: `peer add TAG <lxmf address>`.
+  Any number of peers; messages go straight to the peer they're for.
+- On the wire: an LXMF message titled `robocore/1` (lxmfq.FED_TITLE) whose
+  content is JSON {"v":1,"id","ts","from","t",...}. lxmf_bot.py carries the
+  bytes through lxmf_queue (kind 'fed'); everything else happens here, in
+  the listener process, called from lxmf_loop every second (step()).
+- Outbox `fed_out`: queued -> sending -> sent; a failed send goes back to
+  queued and is retried every [federation] retry_min, or at once when the
+  peer is seen (any message, or its LXMF announce: lxmf_bot sets
+  bots.last_seen). Dropped after [federation] ttl_days.
+- Heartbeat: PING every [federation] heartbeat_min to each peer, PONG back.
+  Up = seen within 3 heartbeats. PING/PONG/HELLO aren't retried.
+- Inbound ids are remembered in `fed_seen` (dedupe).
+
+Handlers for message types are registered with on(type, fn(bot, msg)).
+"""
+from __future__ import annotations
+
+import json
+import socket
+import time
+import uuid
+
+import lxmfq
+
+VERSION = 1
+NO_RETRY = {"PING", "PONG", "HELLO"}   # pointless to deliver late
+SEEN_KEEP_S = 14 * 86400
+SENT_KEEP_S = 2 * 86400
+BATCH = 10                             # most messages handed to lxmf_bot per peer at once
+
+
+def default_tag() -> str:
+    """'RoboCore-One' -> 'One'."""
+    return socket.gethostname().split("-")[-1][:12] or "bot"
+
+
+class Federation:
+    def __init__(self, db, log=print):
+        self.db = db
+        self.log = log
+        self.handlers: dict = {}
+        self.up: dict[int, bool] = {}       # bot id -> last known up/down (for change logs)
+        self.last_ping: dict[int, float] = {}
+        self.last_house = 0.0
+        self.started = time.time()
+        self.hello_sent = False
+        self.on("HELLO", self._hello)
+        self.on("PING", self._ping)
+        self.on("PONG", lambda bot, m: None)
+
+    # ---------- settings and peers ----------
+
+    @property
+    def sql(self):
+        return self.db.state
+
+    def tag(self) -> str:
+        return (self.db.get("federation", "tag") or "").strip() or default_tag()
+
+    def setting(self, field: str, default: int, lo: int, hi: int) -> int:
+        return max(lo, min(hi, self.db.get_int("federation", field, default)))
+
+    def self_id(self) -> int | None:
+        """This bot's `bots` row (made on first use, tag kept current)."""
+        if self.sql is None:
+            return None
+        tag = self.tag()
+        row = self.sql.execute("SELECT id, tag FROM bots WHERE is_self = 1").fetchone()
+        if row is None:
+            cur = self.sql.execute("INSERT INTO bots (tag, name, is_self, trust) VALUES (?, ?, 1, 'self')",
+                                   (tag, socket.gethostname()))
+            return cur.lastrowid
+        if row[1] != tag:
+            self.sql.execute("UPDATE bots SET tag = ? WHERE id = ?", (tag, row[0]))
+        return row[0]
+
+    def peers(self, all_trust: bool = False) -> list[dict]:
+        if self.sql is None:
+            return []
+        q = ("SELECT id, tag, lxmf_hash, name, trust, version, last_seen FROM bots WHERE is_self = 0"
+             + ("" if all_trust else " AND trust = 'peer'") + " ORDER BY tag")
+        cols = ("id", "tag", "lxmf_hash", "name", "trust", "version", "last_seen")
+        return [dict(zip(cols, r)) for r in self.sql.execute(q)]
+
+    def peer(self, tag_or_hash: str) -> dict | None:
+        t = (tag_or_hash or "").strip().lower()
+        for p in self.peers(all_trust=True):
+            if p["tag"].lower() == t or (p["lxmf_hash"] or "") == lxmfq.addr(t):
+                return p
+        return None
+
+    def is_up(self, p: dict, now: float | None = None) -> bool:
+        hb = self.setting("heartbeat_min", 10, 1, 1440) * 60
+        return bool(p.get("last_seen")) and (now or time.time()) - p["last_seen"] <= 3 * hb
+
+    def add_peer(self, tag: str, address: str, by: str) -> str:
+        a = lxmfq.addr(address)
+        if not lxmfq.is_addr(a):
+            return "peer add TAG <LXMF address, 32 hex>"
+        if not tag or len(tag) > 12 or not tag.replace("-", "").replace("_", "").isalnum():
+            return "Tag: up to 12 letters/digits, e.g. Two"
+        if tag.lower() == self.tag().lower():
+            return f"{tag} is this bot's own tag."
+        self.self_id()
+        old = self.peer(a) or self.peer(tag)
+        if old:
+            self.sql.execute("UPDATE bots SET tag = ?, lxmf_hash = ?, trust = 'peer' WHERE id = ?",
+                             (tag, a, old["id"]))
+            bid = old["id"]
+        else:
+            bid = self.sql.execute("INSERT INTO bots (tag, lxmf_hash, trust) VALUES (?, ?, 'peer')",
+                                   (tag, a)).lastrowid
+        self.db.event("fed", "sys", peer_name=tag, peer_key=a[:12], text=f"peer add {tag}",
+                      transport="lxmf", info={"by": by})
+        self.log(f"   federation: peer {tag} <{a}> added by {by}")
+        self.send(bid, "HELLO", name=socket.gethostname(), version=VERSION)
+        return (f"Peer {tag} added. Hello sent; it must add this bot too "
+                f"(peer add {self.tag()} <this bot's LXMF address>).")
+
+    def del_peer(self, tag: str, by: str) -> str:
+        p = self.peer(tag)
+        if not p:
+            return f"No peer {tag}. peers lists them."
+        self.sql.execute("UPDATE bots SET trust = 'blocked' WHERE id = ?", (p["id"],))
+        n = self.sql.execute("UPDATE fed_out SET state = 'expired' WHERE bot_id = ? AND state IN"
+                             " ('queued', 'sending')", (p["id"],)).rowcount
+        self.db.event("fed", "sys", peer_name=p["tag"], text=f"peer del {p['tag']}", transport="lxmf",
+                      info={"by": by, "dropped": n})
+        self.log(f"   federation: peer {p['tag']} removed by {by} ({n} queued dropped)")
+        return f"Peer {p['tag']} removed ({n} queued message(s) dropped). Its messages are ignored now."
+
+    def listing(self) -> list[str]:
+        ps = self.peers()
+        if not ps:
+            return [f"This bot is {self.tag()}. No peers yet: peer add TAG <LXMF address>"]
+        now = time.time()
+        out = []
+        for p in ps:
+            q = self.sql.execute("SELECT count(*) FROM fed_out WHERE bot_id = ? AND state IN"
+                                 " ('queued', 'sending')", (p["id"],)).fetchone()[0]
+            seen = (f"seen {_ago(now - p['last_seen'])} ago" if p["last_seen"] else "never seen")
+            out.append(f"{p['tag']}: {'up' if self.is_up(p, now) else 'DOWN'}, {seen}"
+                       + (f", {q} queued" if q else ""))
+        return [f"This bot is {self.tag()}. Peers: " + "; ".join(out)]
+
+    # ---------- sending ----------
+
+    def send(self, bot_id: int, type_: str, **body) -> str | None:
+        """Queue one message to a peer; returns its id."""
+        if self.sql is None:
+            return None
+        mid = uuid.uuid4().hex
+        msg = {"v": VERSION, "id": mid, "ts": int(time.time()), "from": self.tag(), "t": type_, **body}
+        self.sql.execute("INSERT INTO fed_out (id, bot_id, type, body) VALUES (?, ?, ?, ?)",
+                         (mid, bot_id, type_, json.dumps(msg, separators=(",", ":"))))
+        return mid
+
+    def broadcast(self, type_: str, **body) -> int:
+        """Queue one message to every peer."""
+        ps = self.peers()
+        for p in ps:
+            self.send(p["id"], type_, **body)
+        return len(ps)
+
+    # ---------- the loop ----------
+
+    def step(self) -> None:
+        """Called every second by the listener's lxmf_loop."""
+        if self.sql is None:
+            return
+        try:
+            self._inbound()
+            self._results()
+            now = time.time()
+            ps = self.peers()
+            if ps and not self.hello_sent:
+                self.hello_sent = True
+                self.broadcast("HELLO", name=socket.gethostname(), version=VERSION)
+            for p in ps:
+                self._heartbeat(p, now)
+                self._send_due(p, now)
+            if now - self.last_house >= 3600:
+                self.last_house = now
+                self._housekeeping(now)
+        except Exception as exc:
+            self.log(f"federation error: {exc}")
+
+    def _inbound(self) -> None:
+        for row in lxmfq.take_in(self.sql, kind="fed"):
+            try:
+                self._handle(row)
+            except Exception as exc:
+                self.log(f"federation: bad message {row['id']}: {exc}")
+            lxmfq.mark(self.sql, row["id"], "done")
+
+    def _handle(self, row: dict) -> None:
+        try:
+            msg = json.loads(row["text"])
+        except ValueError:
+            self.log(f"   federation: not JSON from <{row['peer']}>, ignored")
+            return
+        bot = self.peer(row["peer"])
+        if bot is None or bot["trust"] != "peer":
+            self.log(f"   federation: {msg.get('t')} from {msg.get('from', '?')} <{row['peer']}>, "
+                     f"not a peer: ignored (peer add {msg.get('from', 'TAG')} {row['peer']})")
+            self.db.event("fed", "in", peer_name=msg.get("from"), peer_key=row["peer"][:12],
+                          text=f"ignored {msg.get('t')}: not a peer", transport="lxmf")
+            return
+        now = int(time.time())
+        self.sql.execute("UPDATE bots SET last_seen = ? WHERE id = ?", (now, bot["id"]))
+        mid = str(msg.get("id") or "")
+        if not mid or self.sql.execute("INSERT INTO fed_seen (id, bot_id) VALUES (?, ?)"
+                                       " ON CONFLICT(id) DO NOTHING", (mid, bot["id"])).rowcount == 0:
+            return  # seen before
+        t = msg.get("t")
+        if t not in ("PING", "PONG"):
+            self.log(f"   federation: {t} from {bot['tag']}")
+        fn = self.handlers.get(t)
+        if fn is None:
+            self.log(f"   federation: unknown type {t!r} from {bot['tag']}, ignored")
+            return
+        fn(bot, msg)
+
+    def on(self, type_: str, fn) -> None:
+        self.handlers[type_] = fn
+
+    def _results(self) -> None:
+        """What lxmf_bot did with what we gave it."""
+        rows = self.sql.execute(
+            "SELECT f.id, f.type, f.bot_id, q.state FROM fed_out f JOIN lxmf_queue q ON q.id = f.lxmf_row"
+            " WHERE f.state = 'sending' AND q.state IN ('delivered', 'node', 'failed')").fetchall()
+        now = int(time.time())
+        retry = self.setting("retry_min", 5, 1, 1440) * 60
+        for fid, type_, bid, st in rows:
+            if st != "failed":
+                self.sql.execute("UPDATE fed_out SET state = 'sent', sent_at = ? WHERE id = ?", (now, fid))
+            elif type_ in NO_RETRY:
+                self.sql.execute("UPDATE fed_out SET state = 'expired' WHERE id = ?", (fid,))
+            else:
+                self.sql.execute("UPDATE fed_out SET state = 'queued', lxmf_row = NULL, next_try_at = ?"
+                                 " WHERE id = ?", (now + retry, fid))
+
+    def _send_due(self, p: dict, now: float) -> None:
+        if self.sql.execute("SELECT 1 FROM fed_out WHERE bot_id = ? AND state = 'sending' LIMIT 1",
+                            (p["id"],)).fetchone():
+            return  # one batch at a time per peer
+        retry = self.setting("retry_min", 5, 1, 1440) * 60
+        # due: never tried, retry time reached, or the peer was seen after the last try
+        rows = self.sql.execute(
+            "SELECT id, body FROM fed_out WHERE bot_id = ? AND state = 'queued'"
+            " AND (next_try_at IS NULL OR next_try_at <= ? OR ? > next_try_at - ?)"
+            " ORDER BY created_at LIMIT ?",
+            (p["id"], int(now), p["last_seen"] or 0, retry, BATCH)).fetchall()
+        for fid, body in rows:
+            q = lxmfq.put_out(self.sql, p["lxmf_hash"], body, kind="fed")
+            if q:
+                self.sql.execute("UPDATE fed_out SET state = 'sending', lxmf_row = ?, attempts = attempts + 1"
+                                 " WHERE id = ?", (q, fid))
+
+    def _heartbeat(self, p: dict, now: float) -> None:
+        hb = self.setting("heartbeat_min", 10, 1, 1440) * 60
+        if now - self.last_ping.get(p["id"], 0) >= hb and now - self.started >= 30:
+            self.last_ping[p["id"]] = now
+            self.send(p["id"], "PING")
+        up = self.is_up(p, now)
+        was = self.up.get(p["id"])
+        if was is not None and was != up:
+            self.log(f"   federation: peer {p['tag']} is {'UP' if up else 'DOWN'}")
+            self.db.event("fed", "sys", peer_name=p["tag"], text=f"peer {p['tag']} {'up' if up else 'down'}",
+                          transport="lxmf")
+        self.up[p["id"]] = up
+
+    def _housekeeping(self, now: float) -> None:
+        ttl = self.setting("ttl_days", 7, 1, 60) * 86400
+        n = self.sql.execute("UPDATE fed_out SET state = 'expired' WHERE state = 'queued' AND created_at < ?",
+                             (int(now - ttl),)).rowcount
+        if n:
+            self.log(f"   federation: {n} message(s) to peers expired (peer away {ttl // 86400} days)")
+        self.sql.execute("DELETE FROM fed_out WHERE state IN ('sent', 'expired') AND created_at < ?",
+                         (int(now - SENT_KEEP_S),))
+        self.sql.execute("DELETE FROM fed_seen WHERE at < ?", (int(now - SEEN_KEEP_S),))
+
+    # ---------- built-in handlers ----------
+
+    def _hello(self, bot: dict, msg: dict) -> None:
+        self.sql.execute("UPDATE bots SET name = ?, version = ? WHERE id = ?",
+                         (str(msg.get("name") or "")[:40], str(msg.get("version") or ""), bot["id"]))
+        if msg.get("from") and msg["from"] != bot["tag"]:
+            self.log(f"   federation: peer {bot['tag']} calls itself {msg['from']}")
+        if not msg.get("reply"):
+            self.send(bot["id"], "HELLO", name=socket.gethostname(), version=VERSION, reply=1)
+
+    def _ping(self, bot: dict, msg: dict) -> None:
+        self.send(bot["id"], "PONG", ref=msg.get("id"))
+
+
+def _ago(s: float) -> str:
+    s = int(s)
+    if s < 120:
+        return f"{s}s"
+    if s < 7200:
+        return f"{s // 60}m"
+    if s < 172800:
+        return f"{s // 3600}h"
+    return f"{s // 86400}d"

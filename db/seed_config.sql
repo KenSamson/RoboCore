@@ -91,6 +91,13 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('relay', 'held_notice', 'yes', 'tell the sender when the recipient is away (once per person per hour)', 'seed'),
 ('relay', 'max_parts',   '4',   'a relay too long for one MeshCore DM is split into at most this many parts', 'seed'),
 
+-- [federation]  bot <-> bot over LXMF (federation.py, docs/federation-build.md)
+('federation', 'tag',           '',   'this bot''s short name for peers (empty = last part of the hostname, e.g. One)', 'seed'),
+('federation', 'heartbeat_min', '10', 'PING each peer this often; down after 3 missed', 'seed'),
+('federation', 'retry_min',     '5',  'resend queued messages to a peer this often while it is down', 'seed'),
+('federation', 'ttl_days',      '7',  'drop messages to a peer that stays away this long', 'seed'),
+('federation', 'near_h',        '24', 'a bot sends to someone over its radio only if it heard them within this many hours', 'seed'),
+
 -- [contacts]  keeping room on the radio's contact list (contacts.py)
 ('contacts', 'free',     '10',  'slots kept empty so new people can be added; the least-needed contacts are dropped first', 'seed'),
 ('contacts', 'tidy_min', '10',  'how often (minutes) to check; 0 = never automatically', 'seed'),

@@ -1,0 +1,104 @@
+# Federation build log (Phase 4)
+
+Started 2026-12-09 ~22:00 on the owner's go ("LXMF it is. start building
+federation ... take good notes as you go"). **If you're picking this up
+after a pause, read this file top to bottom, then the checklist.**
+
+Rules (owner, spec §10.1): identity shared, radio reachability local;
+a bot sends over its radio only to people it heard itself within
+`[federation] near_h` (24 h, adverts/DMs/announces); bot ↔ bot over LXMF,
+direct only, queued at the sender while a peer is away; roles follow
+people to every peer (owners stay per bot); rooms local by default
+(`federate yes|no`); channels local unless linked.
+
+## Design as built
+
+**Any number of bots** (owner, 22:05: "we may end up adding a 3rd or more
+pi"). Nothing assumes two: every peer is a `bots` row; broadcasts (ROLE,
+HEARD, HELLO, heartbeat) go to every peer with trust `peer`; routing picks
+the best of all peers; a federated room's home bot sends one copy per peer
+bot that has members. Peering is a **full mesh of explicit pairs**: a new
+bot is added on each existing bot and adds each of them (later maybe an
+`introduce` message so one `peer add` spreads; not now). **No
+bot-to-bot forwarding**: messages go straight to the peer they're for
+(Reticulum already routes), so no loops and no hop lists needed yet.
+Conflicts between bots (two owners change the same person's role) are
+**last change wins**, by the time it was made (`users.role_ts`, v9).
+
+**Heartbeat** (owner, 22:05): every `[federation] heartbeat_min` (10) each
+bot sends `PING` to each peer, which answers `PONG`. Any message from a
+peer sets `bots.last_seen`; a peer is **up** if seen within
+3 × heartbeat_min, else **down** (logged when it changes, shown by
+`peers`). A peer coming back up (any message or its LXMF announce) gets its
+queued outbox sent at once.
+
+- **`federation.py`** (in the listener process; owns all federation logic
+  and DB work). `lxmf_bot.py` only carries bytes.
+- **Wire:** an LXMF message with title `robocore/1` and JSON content
+  `{"v":1,"id":uuid,"ts":unix,"from":TAG,"t":TYPE,...}`. lxmf_bot puts
+  inbound `robocore/1` messages in `lxmf_queue` with `kind='fed'`
+  (state v9 column); the listener's normal chat path only takes
+  `kind='chat'`. Outbound fed rows are sent with that title.
+- **Peers:** `bots` table (existed since v1: tag, lxmf_hash, trust,
+  last_seen). This bot's own row has `is_self = 1`, tag from
+  `[federation] tag`. Owner command `peer add TAG <lxmf address>`,
+  `peer del TAG`, `peers`. Both sides must add each other; anything from
+  a non-peer is dropped and logged.
+- **Outbox:** `fed_out` (v9): one row per message to a peer, states
+  `queued` → `sending` (lxmf_row) → `sent` / back to `queued` on failure
+  with `next_try_at` (retry every `[federation] retry_min`, and at once when
+  the peer is heard — a message or an announce). Expire after
+  `[federation] ttl_days`.
+- **Dedupe:** `fed_seen` (v9): ids already handled, pruned after 14 days.
+- **Heard:** `fed_heard` (v9): (user, bot, how, at) as reported by peers.
+  This bot's own "heard" is `users.last_heard` (MeshCore people: its radio).
+- **Message types** (see the checklist for what's built):
+  - `HELLO {name, version}`: on start and on `peer add`; answered once.
+  - `PING {}` / `PONG {ref}`: heartbeat.
+  - `ROLE {key, name, role, at}`: a role change here goes to every peer;
+    applied there with `by = 'peer:TAG'` and **not** passed on (no loops).
+    `owner` is never sent or accepted. After a HELLO, a full `ROLES` list.
+  - `HEARD {key, name, how, at}`: this bot heard someone over its radio;
+    at most every 30 min per person.
+  - `DM {to_key, to_name, author_key, author_name, kind, texts:[...]}`:
+    deliver these to someone near you. `kind` relay or receipt.
+  - `ROOM_*`: federated rooms (M4).
+
+## Checklist
+
+- [x] M1 state v9 (lxmf_queue.kind, fed_out, fed_seen, fed_heard,
+      users.role_ts), settings `[federation]`, lxmf_bot carries
+      `robocore/1`, peers + HELLO, heartbeat PING/PONG, `peers`
+- [ ] M2 ROLE/ROLES, HEARD
+- [ ] M3 relay routing: `@name` for someone near a peer goes as a DM to
+      that peer; held/delivered notes come back as receipts; `re` works
+      back; parked local relays handed to a peer that hears the person
+- [ ] M4 federated rooms
+- [ ] Deployed to both Pis, peered, tested One ↔ Two
+- [ ] Docs: HANDOFF §15, user guide, spec status, SESSION_NOTES
+
+## Log
+
+(newest last; times from the Pi)
+
+- **22:20 M1 built** (PC, not deployed): `db/state_v9.sql`, `federation.py`
+  (`Federation`: peers, send/broadcast, outbox with retry, dedupe, HELLO,
+  PING/PONG, up/down logging, housekeeping), lxmf_bot carries `robocore/1`
+  (inbound → `lxmf_queue.kind='fed'`; outbound fed rows get the title;
+  an announce from a peer bot sets `bots.last_seen` = resend now),
+  `lxmfq` kind-aware (`take_in` defaults to chat), listener: `fed` global,
+  `fed.step()` in `lxmf_loop`, commands `peers`, `peer add|del` (owner;
+  also over LXMF and without the radio). `tests/test_federation.py`: two
+  DBs + fake wire, 24 cases. All 323 pass.
+  - Gotcha: `fed_out` is WITHOUT ROWID and ordered by `created_at` (1 s);
+    messages queued in the same second may go in any order. DM parts travel
+    in one message (`texts` list), so this doesn't matter yet; if order
+    ever matters, add a sequence column.
+  - Gotcha: an expired row older than 2 days is deleted in the same
+    housekeeping pass.
+  - Deploying needs: `git pull`, restart `robocore-lxmf` AND
+    `robocore-listener` (one per sudo command; the listener migrates to
+    v9 on start: back up first with `backup_db.py`), then on each Pi
+    `peer add` the other (over MeshCore DM or LXMF, owner). Addresses:
+    `lxmf.log` first line / `lxmf_send.py --show` (stop robocore-lxmf).
+
