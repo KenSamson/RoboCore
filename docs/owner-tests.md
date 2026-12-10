@@ -150,7 +150,7 @@ Needs Geeks on both phones (user guide §1–2: scan the QR from the PC).
 |---|---|---|
 | [ ] | Bob off; you `@Bob across a restart`; wait for the away note; ask the assistant to **restart the listener**; Bob on + advert | Bob still gets it, and you get the delivered note |
 | [ ] | Ask the assistant to restart while a DM is **in flight** (just after you send `last #test 20`) | the replay carries on after the restart, nothing doubled |
-| [ ] | Full power cut of the Pi (pull the plug ~1 min, back on) | bot comes back by itself; `ping` works; the radio clock is right (`status`); `rnsd` is running |
+| [ ] | Full power cut of the Pi (pull the plug ~1 min, back on) | bot comes back by itself; `ping` works; the radio clock is right (`status`); `rnsd` is running; once the journal is persistent, `journalctl -b -1` shows the boot before the cut |
 | [ ] | Nightly backup (cron, 03:30) — nothing to send; ask the assistant to check the next morning | a new folder in `~/RoboCore/backups/` each morning, `integrity ok` in `logs/backup.log` |
 
 ---

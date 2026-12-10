@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 19:05 | Owner created `/var/log/journal`; journal still volatile (Pi OS drop-in), override command given to the owner. Docs updated (CLAUDE.md access when the Pi is unreachable, backups, journal; HANDOFF §2/§10; user guide troubleshooting) |
 | 18:48 | **Contact management** (`contacts.py`): keep `[contacts] free` (10) slots empty, drop blocked -> repeaters/strangers -> guests (oldest first), never owners/users/members/anyone with mail waiting/favourites/pins; re-add from the DB before the engine sends (relay to someone dropped works); newcomers added when full; `CONTACTS_FULL`/`CONTACT_DELETED` handled; owner `contacts [tidy|drop|add|keep]`. 41 cases (230/230 all suites). Radio reports **160** max, holds 1. Deployed |
 | ~18:20–18:37 | **Pi offline** (not reachable by name or IP; RoboCore-Two next to it was fine). Owner power-cycled it; back 18:37, all services up, throttled=0x0. No cause visible: journal isn't persistent, listener log quiet since 15:20. Not related to the backup cron (runs 03:30 only) |
 | 18:01 | **Nightly backups**: user crontab on the Pi, `30 3 * * *` `backup_db.py --keep 30 >> logs/backup.log` (tagged `# robocore-backup`). Ran the exact cron line under a bare `env -i` /bin/sh: both DBs backed up, integrity ok, listener untouched. Off-Pi copy still to do |
@@ -280,6 +281,8 @@ telemetry/location permission for the RoboCore-One contact.
 | SSH | Enabled at boot; this Windows PC's ed25519 key is in `~/.ssh/authorized_keys` (passwordless from the PC) |
 | Logs | `~/RoboCore/logs/listener.log` (everything), `~/RoboCore/logs/messages.log` (messages only, TSV), `~/RoboCore/logs/last_boot_id`; rotated copies alongside as `*.log-YYYYMMDD[.gz]` |
 | Log rotation | `/etc/logrotate.d/robocore`, run daily by Debian's `logrotate.timer` |
+| Backups | user crontab `30 3 * * * ... backup_db.py --keep 30 >> logs/backup.log 2>&1  # robocore-backup`; folders in `~/RoboCore/backups/` |
+| System journal | `/var/log/journal` exists, but Pi OS forces `Storage=volatile` (`/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`); persistent only after the owner adds `/etc/systemd/journald.conf.d/50-robocore-persistent.conf` (HANDOFF §2) |
 | User groups | `radiomanalpha` already in `dialout` (serial access) |
 | Reticulum | `~/.reticulum/config` (edited copy of the PC's; original kept as `config.from-pc-2026-12-09`), own identity in `~/.reticulum/storage`, log `~/.reticulum/logfile` |
 | rnsd service | `/etc/systemd/system/rnsd.service`, enabled; `/etc/sudoers.d/robocore-rnsd`: passwordless `systemctl start/stop/restart rnsd` |
@@ -291,6 +294,12 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
 
 ## Learnings / gotchas
 
+- **Raspberry Pi OS keeps the system journal in RAM** (`Storage=volatile`
+  in a `/usr/lib` drop-in), so after a hang or power cut there's no record
+  of why. `mkdir /var/log/journal` alone doesn't change that; an `/etc`
+  drop-in with `Storage=persistent` does. Found after the 18:20 outage.
+- **The radio reports its own contact limit** (device query
+  `max_contacts`): RoboCore-One is 160, not the 100 in the spec.
 - **Python was already there.** Raspberry Pi OS ships Python 3.13; packages must
   go in a venv (system pip is "externally managed").
 - **The radio forgets its clock** (companion firmware has no RTC). It showed

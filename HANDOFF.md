@@ -43,7 +43,12 @@ extending MeshCore *through the bot*, never by bridging packets.
 | Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
 | Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off) — both enabled at boot |
 | Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms, schema v6), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
-| Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`) |
+| Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`), `logs/backup.log` |
+| Backups | `~/RoboCore/backups/<date-time>/`, nightly 03:30 (user crontab, `# robocore-backup`), newest 30 kept; on the SD card only (no off-Pi copy yet) |
+| System journal | **Not kept across reboots yet.** Raspberry Pi OS sets `Storage=volatile` in `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`, so creating `/var/log/journal` (done 2026-12-09) isn't enough. The owner runs once: `sudo mkdir -p /etc/systemd/journald.conf.d && printf '[Journal]
+Storage=persistent
+SystemMaxUse=200M
+' | sudo tee /etc/systemd/journald.conf.d/50-robocore-persistent.conf && sudo systemctl restart systemd-journald && sudo journalctl --flush`. Then `journalctl --list-boots` shows more than one boot and `journalctl -b -1` the previous one |
 | Secrets | `~/RoboCore/secrets/` (700/600, gitignored): `Geeks.txt` + `Geeks.png` (private channel key + QR). Never print, commit or send them |
 
 Channels on the radio (8 slots): `0 Public`, `1 #test` ("A really cool
@@ -379,6 +384,9 @@ tail -f logs/listener.log                     # live runtime log
 ./show_history.py -k noack,retry,ignored -d 1 # delivery problems / refused senders today
 ./show_queue.py --done 10                     # DMs waiting / parked, last 10 delivered
 ./backup_db.py                                # back up both DBs (backups/, keeps 10; cron does it nightly at 03:30)
+./backup_db.py --list; cat logs/backup.log    # what backups there are / did last night's work
+journalctl -b -1 -n 50                        # how the previous boot ended (persistent journal)
+vcgencmd get_throttled                        # 0x0 = never under-voltage / throttled since boot
 ./watch_channel.py geeks                      # follow a channel live
 ./show_config.py                              # all settings + channel table
 ./set_config.py channel:#test logged no --new # change a setting

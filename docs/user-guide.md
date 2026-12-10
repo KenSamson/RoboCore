@@ -1021,6 +1021,7 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 
 | Problem | Likely cause |
 |---|---|
+| The bot doesn't answer anything, and my DMs get no delivered tick | The bot or its Pi is down. Owner: check the Pi (monitor, or `ssh`); if it's frozen, unplug it for 10 seconds. It starts by itself, DMs the owner `RoboCore-One rebooted...`, and anything queued for people goes out then. A DM with no delivered tick didn't reach the bot: send it again once it's back. |
 | RoboCore-One isn't in my contacts | Not heard its advert yet (every 12 h); ask the owner for `advert`. Check radio settings match. |
 | My DM shows no delivered tick | Out of range, or no path yet; the app retries. Send an advert first so the bot learns a route. |
 | The bot's answers come late, all at once | You were out of range and got **parked**; sending anything (or an advert) resumes them. Owner: `queue` shows who's waiting, `unpark <name>` retries now. |

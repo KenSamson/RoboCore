@@ -25,7 +25,8 @@ database's `config` table.
 | GitHub | https://github.com/KenSamson/RoboCore — **public**, branch `main` |
 | Pi checkout | `~/RoboCore` on the Pi (user `radiomanalpha`), venv `~/RoboCore/.venv` |
 | Databases on Pi | `~/RoboCore/data/robocore.db` (settings, channels, users/roles), `robocore-log.db` (every event, kept forever) — view with `./show_config.py`, `./show_history.py`, `./watch_channel.py`; change settings with `./set_config.py` |
-| Logs on Pi | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (old TSV log, still written) |
+| Logs on Pi | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (old TSV log, still written), `logs/backup.log` (nightly backup). System journal: `journalctl -b -1` = the previous boot, once the journal is persistent (see HANDOFF §2) |
+| Backups on Pi | `~/RoboCore/backups/<date-time>/`, nightly at 03:30 from the user crontab (`backup_db.py --keep 30`); `./backup_db.py --list` |
 | Secrets on Pi | `~/RoboCore/secrets/` — private channel keys + QR codes (Geeks). Never print them |
 
 ## How to access the Pi
@@ -42,8 +43,16 @@ ssh radiomanalpha@RoboCore-One.local
 - Run one-off commands as `ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local '<cmd>'`.
   For Python heredocs use `ssh ... '.venv/bin/python -' <<'EOF' ... EOF`.
 - If `RoboCore-One.local` doesn't resolve: the Pi may still be booting
-  (SSH/mDNS take 1–2 min after a reboot). Its LAN IP was 192.168.216.59, but
-  `known_hosts` only has the hostname, so prefer waiting over using the IP.
+  (SSH/mDNS take 1–2 min after a reboot). Its LAN IP was 192.168.216.59;
+  to use the IP without a host-key prompt, verify against the stored entry:
+  `ssh -o HostKeyAlias=RoboCore-One.local radiomanalpha@192.168.216.59`.
+- If neither the name nor the IP answers for more than a few minutes, the
+  Pi is off, hung or off Wi-Fi (on 2026-12-09 it dropped off at ~18:20
+  while RoboCore-Two next to it stayed up). Ask the owner to look at its
+  monitor / power-cycle it; it comes back by itself and DMs "rebooted".
+  Then check `journalctl -b -1 -n 50` (needs the persistent journal) and
+  `vcgencmd get_throttled`. Keep building on the PC meanwhile: meshcore_py
+  (older, 2.2.9) is installed there for reading the API.
 - The owner also has a browser shell via Raspberry Pi Connect; the assistant
   can't use that, so SSH is the way in.
 - Never print, copy or move the private key.
