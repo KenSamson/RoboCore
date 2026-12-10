@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""Build docs/RoboCore-overview.pdf: the system overview (system-overview.md)
+as a printable handout, with a picture of two bots on two Pis, MeshCore and
+LXMF crossing between them, and the commands for the three ways to talk:
+a message to one person, a shared room, a channel.
+
+    python docs/make_overview_pdf.py
+
+Needs reportlab (pip install reportlab), on the PC. Keep it in step with
+system-overview.md when federation, rooms or relays change.
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from reportlab.graphics.shapes import Drawing, Ellipse, Line, Polygon, Rect, String
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.platypus import (CondPageBreak, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,
+                                Spacer, Table, TableStyle)
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "RoboCore-overview.pdf"
+W = 7.3 * inch  # usable width
+
+MESH = colors.HexColor("#c56a12")   # MeshCore / LoRa
+LXMF = colors.HexColor("#2b6cb0")   # LXMF to a person
+FED = colors.HexColor("#7b3fa0")    # bot to bot
+INK = colors.HexColor("#1f2933")
+GREY = colors.HexColor("#6b7785")
+PI_BG = colors.HexColor("#eef2f7")
+NET_BG = colors.HexColor("#e6f0fb")
+HEAD = colors.HexColor("#1d3557")
+
+ss = getSampleStyleSheet()
+H1 = ParagraphStyle("H1", parent=ss["Heading1"], textColor=HEAD, fontSize=17, spaceBefore=6, spaceAfter=6)
+H2 = ParagraphStyle("H2", parent=ss["Heading2"], textColor=HEAD, fontSize=13, spaceBefore=10, spaceAfter=4)
+BODY = ParagraphStyle("B", parent=ss["BodyText"], fontSize=9.5, leading=12.5, spaceAfter=4)
+SMALL = ParagraphStyle("S", parent=BODY, fontSize=8, leading=10, textColor=GREY)
+CELL = ParagraphStyle("C", parent=BODY, fontSize=8.5, leading=10.5, spaceAfter=0)
+CELLB = ParagraphStyle("CB", parent=CELL, fontName="Helvetica-Bold")
+TITLE = ParagraphStyle("T", parent=H1, fontSize=26, alignment=TA_CENTER, spaceAfter=4)
+SUB = ParagraphStyle("Sub", parent=BODY, alignment=TA_CENTER, textColor=GREY, fontSize=11)
+
+
+def c(t: str) -> str:
+    """Inline command text."""
+    return f"<font face='Courier'>{t}</font>"
+
+
+def col(t: str, colour) -> str:
+    return f"<font color='{colour.hexval().replace('0x', '#')}'><b>{t}</b></font>"
+
+
+# ------------------------------------------------------------------ drawing helpers
+def box(d, x, y, w, h, text, fill=colors.white, stroke=INK, size=8, bold=False, fc=INK, sub=None):
+    d.add(Rect(x, y, w, h, rx=5, ry=5, fillColor=fill, strokeColor=stroke, strokeWidth=0.8))
+    font = "Helvetica-Bold" if bold else "Helvetica"
+    if sub:
+        d.add(String(x + w / 2, y + h / 2 + 1.5, text, fontName=font, fontSize=size, fillColor=fc, textAnchor="middle"))
+        d.add(String(x + w / 2, y + h / 2 - 7.5, sub, fontName="Helvetica", fontSize=size - 1.5, fillColor=GREY,
+                     textAnchor="middle"))
+    else:
+        d.add(String(x + w / 2, y + h / 2 - size / 3, text, fontName=font, fontSize=size, fillColor=fc,
+                     textAnchor="middle"))
+
+
+def arrow(d, x1, y1, x2, y2, colour, width=1.4, dash=None, both=False, head=6):
+    d.add(Line(x1, y1, x2, y2, strokeColor=colour, strokeWidth=width, strokeDashArray=dash))
+
+    def tip(xa, ya, xb, yb):
+        import math
+        a = math.atan2(yb - ya, xb - xa)
+        p = [xb, yb,
+             xb - head * math.cos(a - 0.4), yb - head * math.sin(a - 0.4),
+             xb - head * math.cos(a + 0.4), yb - head * math.sin(a + 0.4)]
+        d.add(Polygon(p, fillColor=colour, strokeColor=colour, strokeWidth=0.5))
+    tip(x1, y1, x2, y2)
+    if both:
+        tip(x2, y2, x1, y1)
+
+
+def text(d, x, y, t, size=7.5, colour=INK, anchor="middle", font="Helvetica"):
+    d.add(String(x, y, t, fontName=font, fontSize=size, fillColor=colour, textAnchor=anchor))
+
+
+def big_picture() -> Drawing:
+    w, h = W, 400
+    d = Drawing(w, h)
+    pw, px1 = 170, 8
+    px2 = w - pw - 8
+    # internet / Reticulum band between the Pis
+    d.add(Rect(px1 + pw + 10, 112, px2 - px1 - pw - 20, 178, rx=14, ry=14, fillColor=NET_BG,
+               strokeColor=colors.HexColor("#b8cfe8"), strokeWidth=0.8))
+    text(d, w / 2, 274, "Internet (Reticulum)", 9, LXMF, font="Helvetica-Bold")
+    for i, (px, name) in enumerate(((px1, "RoboCore-One"), (px2, "RoboCore-Two"))):
+        d.add(Rect(px, 100, pw, 200, rx=8, ry=8, fillColor=PI_BG, strokeColor=HEAD, strokeWidth=1.2))
+        text(d, px + pw / 2, 286, name + "  (Pi Zero 2 W)", 9, HEAD, font="Helvetica-Bold")
+        bx, bw = px + 12, pw - 24
+        box(d, bx, 246, bw, 28, "rnsd", sub="Reticulum: LXMF in and out", stroke=LXMF)
+        box(d, bx, 210, bw, 28, "robocore-lxmf", sub="the bot's LXMF address", stroke=LXMF)
+        box(d, bx, 174, bw, 28, "robocore.db", sub="people, rooms, queues (lxmf_queue)", fill=colors.HexColor("#fbfbf4"))
+        box(d, bx, 138, bw, 28, "robocore-listener", sub="commands, rooms, relays, delivery", bold=True)
+        box(d, bx, 106, bw, 26, "MeshCore radio (USB)" + ("" if i == 0 else " *"), stroke=MESH)
+    # bot to bot
+    arrow(d, px1 + pw - 12, 260, px2 + 12, 260, FED, width=2.4, both=True, head=8)
+    text(d, w / 2, 248, "bot to bot: LXMF robocore/1", 8, FED, font="Helvetica-Bold")
+    text(d, w / 2, 237, "roles, who heard whom (HEARD),", 7.5, FED)
+    text(d, w / 2, 227, "relays, shared rooms, receipts.", 7.5, FED)
+    text(d, w / 2, 217, "Waits if the other bot is down.", 7.5, FED)
+    text(d, w / 2, 195, "Each Pi has its own database;", 7.5, GREY)
+    text(d, w / 2, 185, "the listener and robocore-lxmf", 7.5, GREY)
+    text(d, w / 2, 175, "meet in it (lxmf_queue).", 7.5, GREY)
+    # Bob on Sideband
+    box(d, w / 2 - 75, 352, 150, 36, "Bob: Sideband phone", sub="an LXMF person, reachable from any bot",
+        stroke=LXMF, size=9, bold=True)
+    arrow(d, w / 2 + 40, 352, px2 + 14, 300, LXMF, both=True)
+    text(d, w / 2 + 78, 324, "LXMF (his usual bot)", 7.5, LXMF, anchor="start")
+    arrow(d, w / 2 - 40, 352, px1 + pw - 14, 300, LXMF, dash=[3, 2], both=True)
+    text(d, w / 2 - 78, 324, "LXMF (any bot can reach him)", 7.5, LXMF, anchor="end")
+    # the two meshes
+    for cx, who, mesh in ((px1 + pw / 2, "Ann", "One's MeshCore mesh (LoRa)"),
+                          (px2 + pw / 2, "Carol", "Two's MeshCore mesh (LoRa)")):
+        d.add(Ellipse(cx, 46, 104, 42, fillColor=colors.HexColor("#fdf3e8"), strokeColor=MESH,
+                      strokeWidth=1, strokeDashArray=[4, 3]))
+        text(d, cx + 22, 64, mesh, 7.5, MESH, font="Helvetica-Bold")
+        arrow(d, cx - 52, 106, cx - 52, 57, MESH, both=True)
+        box(d, cx - 88, 30, 72, 26, who, sub="MeshCore radio", stroke=MESH, size=8.5, bold=True)
+        box(d, cx + 2, 30, 82, 26, "channel #test", sub="broadcast, stays here", stroke=MESH,
+            fill=colors.HexColor("#fff9f2"))
+        text(d, cx - 46, 92, "DMs (LoRa)", 7, MESH, anchor="start")
+    text(d, w / 2, 52, "Channels don't cross", 8, colors.HexColor("#b03030"), font="Helvetica-Bold")
+    text(d, w / 2, 41, "between bots (not built).", 7.5, colors.HexColor("#b03030"))
+    text(d, w / 2, 30, "Use a shared room.", 7.5, colors.HexColor("#b03030"))
+    return d
+
+
+def label_on(d, x, y, label, colour, size=7.6):
+    """A label centred at x on a white patch; `code` parts in Courier-Bold."""
+    parts = [(("Courier-Bold" if i % 2 else "Helvetica"), t) for i, t in enumerate(label.split("`")) if t]
+    widths = [stringWidth(t, f, size) for f, t in parts]
+    total = sum(widths)
+    d.add(Rect(x - total / 2 - 3, y - 2.5, total + 6, size + 3, fillColor=colors.white, strokeColor=None))
+    cx = x - total / 2
+    for (f, t), wd in zip(parts, widths):
+        text(d, cx, y, t, size, colour, anchor="start", font=f)
+        cx += wd
+
+
+# ------------------------------------------------------------------ sequence strips
+LANES = [("Ann", "MeshCore radio", MESH), ("RoboCore-One", "near Ann", HEAD),
+         ("RoboCore-Two", "Bob's usual bot", HEAD), ("Bob", "Sideband (LXMF)", LXMF)]
+COLOUR = {"m": MESH, "l": LXMF, "f": FED}
+
+
+def strip(steps) -> Drawing:
+    """steps: (from, to, label, kind m/l/f) or ('note', lane, label)."""
+    step_h, top = 23, 40
+    h = top + step_h * len(steps) + 10
+    d = Drawing(W, h)
+    xs = [W * (i + 0.5) / len(LANES) for i in range(len(LANES))]
+    for x, (name, sub, colour) in zip(xs, LANES):
+        box(d, x - 62, h - 34, 124, 30, name, sub=sub, stroke=colour, bold=True, size=8.5)
+        d.add(Line(x, h - 34, x, 4, strokeColor=colors.HexColor("#c5ccd6"), strokeWidth=0.8,
+                   strokeDashArray=[2, 2]))
+    y = h - top - 8
+    for s in steps:
+        if s[0] == "note":
+            _, lane, label = s
+            tw = len(label) * 3.9 + 14
+            d.add(Rect(xs[lane] - tw / 2, y - 4, tw, 15, rx=3, ry=3, fillColor=colors.HexColor("#fffbe6"),
+                       strokeColor=colors.HexColor("#e0c860"), strokeWidth=0.6))
+            text(d, xs[lane], y + 0.5, label, 7.3, INK)
+        else:
+            a, b, label, kind = s
+            colour = COLOUR[kind]
+            x1, x2 = xs[a], xs[b]
+            off = 4 if x2 > x1 else -4
+            arrow(d, x1 + off, y - 2, x2 - off, y - 2, colour, dash=[4, 2] if kind == "f" else None)
+            label_on(d, (x1 + x2) / 2, y + 2.5, label, colour)
+        y -= step_h
+    return d
+
+
+RELAY = [
+    (1, 2, "HEARD: One's radio heard Ann", "f"),
+    (3, 2, "`@Ann are you on?`", "l"),
+    ("note", 2, "Ann was heard by One: send it there"),
+    (2, 1, "the message, for Ann (waits if One is down)", "f"),
+    (1, 0, "`[Bob] are you on?`", "m"),
+    (0, 1, "`re yes, 7pm`", "m"),
+    (1, 3, "`[Ann] yes, 7pm`  (One sends it to Bob itself)", "l"),
+]
+ROOM = [
+    ("note", 2, "owner: radd net, rset net federate yes"),
+    (2, 1, "ROOM_OFFER net  (One now lists net@Two)", "f"),
+    (0, 1, "`join net@Two`", "m"),
+    (1, 2, "join Ann", "f"),
+    (2, 1, "answer", "f"),
+    (1, 0, "`You're in net@Two...`", "m"),
+    (0, 1, "`use net@Two`", "m"),
+    (0, 1, "`hello all`  (plain text)", "m"),
+    (1, 2, "post", "f"),
+    ("note", 2, "Two is net's home: saved as net #7"),
+    (2, 3, "`[net] Ann: hello all`", "l"),
+    (3, 2, "`>net hi Ann`", "l"),
+    (2, 1, "ROOM_DELIVER #8 for Ann", "f"),
+    (1, 0, "`[net@Two] Bob: hi Ann`", "m"),
+]
+CHANNEL = [
+    ("note", 1, "Ann posts in #test in her app: a broadcast, not a DM"),
+    (0, 1, "`anyone on?`  (on #test)", "m"),
+    ("note", 1, "logged, if #test is logged"),
+    ("note", 2, "Two never sees it: channels stay on their mesh"),
+    (3, 1, "`last #test 20`", "l"),
+    (1, 3, "`#test: last 20 of 37...`  (one LXMF message)", "l"),
+]
+
+
+# ------------------------------------------------------------------ tables
+def table(rows, widths, head=True, zebra=True):
+    data = [[Paragraph(str(x), CELLB if (head and i == 0) else CELL) for x in r] for i, r in enumerate(rows)]
+    t = Table(data, colWidths=widths, repeatRows=1 if head else 0)
+    st = [("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#c5ccd6")),
+          ("VALIGN", (0, 0), (-1, -1), "TOP"),
+          ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
+    if head:
+        st.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dde5ef")))
+    if zebra:
+        for i in range(1 + head, len(rows), 2):
+            st.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor("#f6f8fb")))
+    t.setStyle(TableStyle(st))
+    return t
+
+
+def footer(canvas, doc):
+    canvas.saveState()
+    canvas.setFont("Helvetica", 7.5)
+    canvas.setFillColor(GREY)
+    canvas.drawString(0.6 * inch, 0.45 * inch, "RoboCore system overview")
+    canvas.drawRightString(letter[0] - 0.6 * inch, 0.45 * inch, f"page {doc.page}")
+    canvas.restoreState()
+
+
+def build() -> None:
+    s = []
+    s.append(Paragraph("RoboCore system overview", TITLE))
+    s.append(Paragraph("MeshCore and LXMF, two bots on two Pis, and how people on either reach each other",
+                       SUB))
+    s.append(Spacer(1, 10))
+    s.append(big_picture())
+    s.append(Spacer(1, 4))
+    s.append(Paragraph(
+        f"{col('Orange', MESH)}: MeshCore over LoRa (DMs and channels; ~150 bytes a message). "
+        f"{col('Blue', LXMF)}: LXMF to a person on Sideband, over the internet. "
+        f"{col('Purple', FED)}: bot to bot (federation), also LXMF. "
+        "* RoboCore-Two's radio isn't fitted yet; until then it serves LXMF people and its peer.", SMALL))
+    s.append(Spacer(1, 6))
+    s.append(Paragraph(
+        "Each Pi runs the same three services. <b>robocore-listener</b> owns the radio and does all the "
+        "work: commands, rights, rooms, relays, the <b>delivery engine</b> (a queue per person that waits "
+        "for people who are away) and federation. <b>robocore-lxmf</b> holds the bot's LXMF address. "
+        "<b>rnsd</b> is Reticulum. The two bots are <b>peers</b>: they keep each other up to date over "
+        "LXMF, so to the people using them they act as one.", BODY))
+
+    s.append(PageBreak())
+    s.append(Paragraph("Three ways to talk", H1))
+    s.append(table([
+        ["You want to...", "Use", "Send to your bot", "Crosses to the other bot and network?"],
+        ["reach one person, wherever they are", "a message (relay)", c("@NAME text") + ", answer with " + c("re text"),
+         "<b>Yes.</b> The bot that heard them last delivers it; it waits up to 7 days if they're away"],
+        ["talk as a group, both networks, both bots", "a shared room",
+         c("join net@Two") + ", " + c("use net@Two") + ", then plain text (or " + c(">net@Two text") + ")",
+         "<b>Yes</b>, if its owner shared it (" + c("rset ROOM federate yes") + "). Everyone gets every post, "
+         "even after being away"],
+        ["a quick call to radios nearby", "a channel",
+         "post in the channel in your MeshCore app; anyone may replay it with " + c("last #test 20"),
+         "<b>No.</b> A channel is a radio broadcast on one mesh. Sideband people can only replay it"],
+    ], [1.45 * inch, 1.0 * inch, 2.35 * inch, 2.5 * inch]))
+    s.append(Spacer(1, 4))
+    s.append(Paragraph(
+        "First, the bot has to know you: send it anything (" + c("help") + ") and, on MeshCore, an "
+        "advert. You start as a <b>guest</b> (" + c("info") + ", " + c("help") + ", STATREPs). An owner "
+        "sends " + c("allow YOURNAME") + " and you're a <b>user</b> on both bots. Your MeshCore radio and "
+        "your Sideband are two separate people to the bots: each is allowed on its own.", BODY))
+
+    s.append(Paragraph("1. A message to one person", H2))
+    s.append(Paragraph(
+        "Bob (Sideband, usually talks to Two) writes to Ann (MeshCore radio, near One). Two knows One's "
+        "radio heard Ann, so it hands the message to One, which sends it over LoRa. Ann's answer goes "
+        "straight back from One to Bob: LXMF people are reached over the internet from any bot.", BODY))
+    s.append(strip(RELAY))
+    s.append(table([
+        ["Send", "Does"],
+        [c("@Ann are you on?"), "sends Ann " + c("[Bob] are you on?") + ". The name can be the start of "
+         "theirs; it works for MeshCore and Sideband people, on either bot"],
+        [c("re yes, 7pm"), "answers whoever last wrote to you, without typing the name"],
+        [c("receipts on"), "tells you about every delivery; by default you hear only when someone is away "
+         "(\"Ann is away: kept...\") and again when it gets through"],
+    ], [1.8 * inch, 5.5 * inch]))
+    s.append(Paragraph(
+        "If Ann is out of range, One keeps the message and sends it when its radio hears her again (an "
+        "advert or a DM), with the time it was sent; Bob is told both times. Sideband people are sent "
+        "to directly; if the phone is off, the message waits until it announces or writes to a bot.", SMALL))
+
+    s.append(CondPageBreak(5 * inch))
+    s.append(Paragraph("2. A shared room", H2))
+    s.append(Paragraph(
+        "A room lives on one bot, its <b>home</b>. Here an owner made <b>net</b> on Two (from Sideband) "
+        "and shared it. One lists it as <b>net@Two</b>, so it can't be mixed up with a room of One's own "
+        "called net. Ann joins through One; Bob is on Two, where it's simply <b>net</b>. The home bot "
+        "keeps the members, numbers the posts and decides passwords, bans and read-only.", BODY))
+    s.append(strip(ROOM))
+    s.append(table([
+        ["Who", "Sends", "Does"],
+        ["owner (on the home bot)", c("radd net") + ", " + c("rset net federate yes"),
+         "makes the room and shares it with the other RoboCores"],
+        ["anyone allowed", c("rooms"), "lists rooms: " + c("net@Two") + " = lives on Two. Copy the name as shown"],
+        ["", c("join net@Two"), "joins (add the password if it has one); the answer comes from the home bot"],
+        ["", c("use net@Two"), "plain text now posts to the room; commands still work; " + c("use -") + " stops"],
+        ["", c(">net@Two text"), "posts one message without " + c("use")],
+        ["", c("who net@Two") + ", " + c("last net@Two 20") + ", " + c("mute net@Two 2h") + ", " + c("leave net@Two"),
+         "members, catch up, quiet for a while, leave"],
+    ], [1.45 * inch, 2.45 * inch, 3.4 * inch]))
+    s.append(Paragraph(
+        "On the home bot the label is " + c("[net]") + "; on the other bot it's " + c("[net@Two]") + ". "
+        "Each member's copy waits for them separately, so one person being away never holds up the rest.",
+        SMALL))
+
+    s.append(CondPageBreak(4 * inch))
+    s.append(Paragraph("3. A channel", H2))
+    s.append(Paragraph(
+        "A MeshCore channel (Public, #test, a private one) is a broadcast on one radio mesh: every radio "
+        "in range that has the channel hears it, the bot included, and nothing waits for anyone. The bot "
+        "logs it (if the channel is logged), so people on either network can replay it by DM. Channels "
+        "are <b>not</b> passed between bots (a channel link is designed, spec §9, but not built). "
+        "To talk across bots and networks, use a shared room.", BODY))
+    s.append(strip(CHANNEL))
+    s.append(table([
+        ["Send", "Does"],
+        ["(in the channel, in your MeshCore app)", "talks to every radio on that mesh that has the channel"],
+        [c("channels") + ", " + c("info #test"), "the bot's channels and whether each is logged"],
+        [c("join #test") + ", " + c("join Geeks password"), "membership; a private channel needs its password "
+         "(or " + c("verify Geeks") + " on MeshCore)"],
+        [c("last #test 20") + ", " + c("days #test 2"), "replays it by DM; over Sideband it comes as one message. "
+         "Private channels replay only to members"],
+        [c("!info") + " / " + c("!help") + " (posted in a channel)", "the bot answers in the channel"],
+    ], [2.4 * inch, 4.9 * inch]))
+
+    s.append(CondPageBreak(3.5 * inch))
+    s.append(Spacer(1, 8))
+    s.append(Paragraph("How it fits together", H1))
+    s.append(Paragraph("Two kinds of people", H2))
+    s.append(table([
+        ["", "MeshCore person (Ann)", "LXMF person (Bob)"],
+        ["Identity", "radio public key", "LXMF address (Sideband, MeshChat)"],
+        ["Reaches a bot by", "LoRa DM to that bot's radio", "LXMF over the internet, to any bot"],
+        ["Near a bot means", "that bot's radio heard them in the last 24 h", "nothing: any bot can reach them"],
+        ["Message size", "~150 bytes; long text comes in parts (1/3)...", "no limit; playback comes as one message"],
+        ["Commands", "all", "all but " + c("where") + ", " + c("verify")],
+    ], [1.3 * inch, 3.0 * inch, 3.0 * inch]))
+
+    s.append(Paragraph("Waiting for people who are away", H2))
+    s.append(Paragraph(
+        "Everything a bot sends to a person (relays, room posts, playback, notes) goes through its delivery "
+        "engine: one queue per person, in order, each message acknowledged. MeshCore: a DM, a resend, a "
+        "flood; no ACK and the person is <b>parked</b> until the radio hears them again. The radio is only "
+        "tried for people it heard in the last 24 h. LXMF: sent directly (never left at a propagation "
+        "node); a failed send parks the person until their app announces or they write. Held messages "
+        "keep for 7 days (room posts 15) and arrive with the time they were sent.", BODY))
+
+    s.append(KeepTogether([Paragraph("What the bots share", H2), table([
+        ["Shared", "How"],
+        ["Rights", "allow, deny, block go to every peer; the latest change wins. Owners and " + c("perms") +
+         " lists stay on their own bot"],
+        ["Who is near whom", "\"my radio heard Ann at 22:05\" (HEARD, at most every 30 min a person); also "
+         "carries Sideband people's names, so " + c("@Bob") + " works on every bot"],
+        ["Relays", c("@name") + " goes to the bot that heard that person most recently; notes and "
+         + c("re") + " come back"],
+        ["Rooms", "only rooms their owner shares (" + c("rset ROOM federate yes") + "); local by default"],
+        ["Channels", "not shared"],
+        ["Settings, channels' keys, logs", "each bot keeps its own"],
+    ], [1.6 * inch, 5.7 * inch])]))
+    s.append(Paragraph(
+        "The rule behind it: <b>identity is shared, reachability is local.</b> A bot uses its radio only "
+        "for people its radio heard; no bot floods the mesh for someone who isn't near it.", BODY))
+
+    s.append(Paragraph("Status", H2))
+    s.append(table([
+        ["MeshCore commands, rooms, relays, waiting for people", "built, verified on air"],
+        ["LXMF commands; LXMF people in rooms and relays; MeshCore to LXMF and back", "built, verified on air"],
+        ["Federation: peers, heartbeat, up/down", "built, verified on air (One and Two)"],
+        ["Shared rooms across the two bots, MeshCore on One and Sideband on Two", "built, verified on air "
+         "(2026-12-10, both directions)"],
+        ["Relays through the other bot's radio to its MeshCore people", "built and tested; needs "
+         "RoboCore-Two's radio to try on air"],
+        ["Channel links between bots", "not built (spec §9)"],
+    ], [4.4 * inch, 2.9 * inch], head=False))
+    s.append(Spacer(1, 8))
+    s.append(Paragraph(
+        f"Built {time.strftime('%Y-%m-%d')} by docs/make_overview_pdf.py from the design in "
+        "docs/system-overview.md. Every command: RoboCore-commands.pdf. Rooms in one page: "
+        "rooms-quick-guide.md.", SMALL))
+
+    doc = SimpleDocTemplate(str(OUT), pagesize=letter, leftMargin=0.6 * inch, rightMargin=0.6 * inch,
+                            topMargin=0.55 * inch, bottomMargin=0.7 * inch, title="RoboCore system overview",
+                            author="RoboCore")
+    doc.build(s, onFirstPage=footer, onLaterPages=footer)
+    print(f"wrote {OUT}")
+
+
+if __name__ == "__main__":
+    build()

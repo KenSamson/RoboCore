@@ -5,6 +5,17 @@ that someone on a MeshCore radio near one Pi and someone on Sideband
 talking to another Pi can message each other, share rooms, and have
 messages **wait for them** when they're out of reach.
 
+Printable version with pictures: [RoboCore-overview.pdf](RoboCore-overview.pdf)
+(built by `make_overview_pdf.py`).
+
+**Three ways to talk:**
+
+| You want to... | Send to your bot | Crosses to the other bot and network? |
+|---|---|---|
+| reach one person | `@NAME text`, answer with `re text` | yes: the bot that heard them last delivers it; waits up to 7 days |
+| talk as a group | `join net@Two`, `use net@Two`, then plain text (or `>net@Two text`) | yes, if the room's owner shared it (`rset ROOM federate yes`) |
+| a quick call to radios nearby | post in the channel in your MeshCore app; replay with `last #test 20` | no: a channel stays on its own mesh |
+
 State as of 2026-12-09 22:30. What's verified on air and what isn't is
 marked. Deeper detail: [HANDOFF.md](../HANDOFF.md) §11–§15,
 [federation-build.md](federation-build.md), the spec
@@ -239,6 +250,7 @@ sequenceDiagram
   One->>Ann: MeshCore DM "[lobby] Bob: hello all" (parks if away)
   Ann->>One: >lobby hi Bob
   One->>Bob: LXMF "[lobby] Ann: hi Bob" (direct; parks if Bob is offline)
+  Note over Two: posts sent through Two to its MeshCore people are labelled [lobby@One]
 ```
 
 - The **home bot** (One) is the only authority: members, post numbers,

@@ -13,7 +13,7 @@ built; the owner signs off the field lists first).
 [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) is the plan for
 off-site backups to Mega (future work, not built).
 [docs/system-overview.md](docs/system-overview.md) is the big picture:
-MeshCore + LXMF + several bots, who waits where, with diagrams. [docs/new-pi-setup.md](docs/new-pi-setup.md)
+MeshCore + LXMF + several bots, who waits where, with diagrams; its printable version is `docs/RoboCore-overview.pdf` (rebuild with `python docs/make_overview_pdf.py` when federation, rooms or relays change). [docs/new-pi-setup.md](docs/new-pi-setup.md)
 is how to set up another Pi the same way; `bash check_setup.sh` on a Pi
 checks it (read-only).
 

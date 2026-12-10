@@ -7,6 +7,7 @@ store-and-forward relay with rooms and Reticulum links between bots.
 
 | Read | For |
 |---|---|
+| [docs/RoboCore-overview.pdf](docs/RoboCore-overview.pdf) | **the big picture** on 5 pages: two bots, MeshCore and LXMF, and how to message someone, use a shared room or a channel (built by `docs/make_overview_pdf.py`) |
 | [docs/RoboCore-commands.pdf](docs/RoboCore-commands.pdf) | **every mesh command** with who may use it and examples (printable; built by `docs/make_command_reference.py`) |
 | [docs/rooms-quick-guide.md](docs/rooms-quick-guide.md) | rooms on one page: `rooms`, `join`, `use`, shared rooms (`NAME@Bot`) |
 | [docs/user-guide.md](docs/user-guide.md) | **using the bot**: private channels (Geeks), adding a new person, **permissions with examples**, commands, what's logged |
@@ -190,7 +191,7 @@ message (stop the service first).
 
 ## Federation (several RoboCores)
 
-The big picture, with diagrams: [docs/system-overview.md](docs/system-overview.md).
+The big picture, with diagrams: [docs/system-overview.md](docs/system-overview.md), or printable: [docs/RoboCore-overview.pdf](docs/RoboCore-overview.pdf).
 
 Bots that `peer add` each other (owner command, both sides) talk over
 LXMF (`federation.py`): a heartbeat every 10 minutes (`peers` shows up or

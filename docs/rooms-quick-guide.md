@@ -49,7 +49,8 @@ name means your bot's own room, so add `@Two`.
 
 People in a shared room can be on either bot and on either network. A
 MeshCore user joining through RoboCore-One and a Sideband user talking
-to RoboCore-Two see each other's posts as `[lxtest] Name: text`. The
+to RoboCore-Two see each other's posts: `[lxtest] Name: text` on the
+room's home bot, `[lxtest@Two] Name: text` on the other one. The
 room's home bot decides passwords, bans and read-only, even for people
 joining through another bot.
 
