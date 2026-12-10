@@ -68,7 +68,7 @@ fi
 echo "== Reticulum"
 chk "~/.reticulum/config" '[ -f ~/.reticulum/config ]' "copy and edit a config (see docs/new-pi-setup.md step 8)"
 chk "transport off (plain client)" 'grep -Eq "^\s*enable_transport\s*=\s*(false|False|no|No)" ~/.reticulum/config' "set enable_transport = false"
-n=$(.venv/bin/rnstatus 2>/dev/null | grep -c "Status  : Up")
+n=$(.venv/bin/rnstatus 2>/dev/null | grep -cE "Status +: +Up")
 [ "${n:-0}" -gt 0 ] && ok "rnstatus: $n interface(s) up" || note "rnstatus shows no interface up" "check ~/.reticulum/config and rnsd"
 
 echo
