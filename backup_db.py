@@ -9,8 +9,8 @@
 Uses SQLite's online backup, so the copy is consistent even while the bot is
 writing; then checks each copy with `PRAGMA integrity_check`. To restore:
 stop the listener, copy the two files back into data/, start it.
-For a daily backup, add to `crontab -e`:
-    30 3 * * * cd ~/RoboCore && .venv/bin/python backup_db.py >> logs/backup.log 2>&1
+Nightly at 03:30 from the user crontab on the Pi (installed 2026-12-09):
+    30 3 * * * cd $HOME/RoboCore && .venv/bin/python backup_db.py --keep 30 >> logs/backup.log 2>&1  # robocore-backup
 """
 import argparse
 import os

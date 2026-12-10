@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 18:01 | **Nightly backups**: user crontab on the Pi, `30 3 * * *` `backup_db.py --keep 30 >> logs/backup.log` (tagged `# robocore-backup`). Ran the exact cron line under a bare `env -i` /bin/sh: both DBs backed up, integrity ok, listener untouched. Off-Pi copy still to do |
 | ~15:55 | Test suites moved into the repo (`tests/`, `run_tests.py`): 188/188 on the PC and on the Pi from its checkout (real logs untouched). `docs/owner-tests.md`: the owner's on-air checklist (exact sends + expected replies) |
 | ~15:45 | User guide §5 (new): channels vs rooms vs relayed messages (table), what "parked" means, coming back after being away case by case (channels: nothing resent, use last/days; relays: arrive in order, 7 days; rooms: arrive in order, 15 days, leave/mute differ; command replies dropped after 15 min), order on return, which to use. Later sections renumbered 6-10 |
 | ~15:35 | Next-steps plan written into HANDOFF §8 (tracks: A on-air proof, B non-Reticulum dev, C Reticulum phases 3-6 after the owner's Reticulum work on other boxes, D owner decisions) |
@@ -271,7 +272,7 @@ telemetry/location permission for the RoboCore-One contact.
 | Item | Where / what |
 |---|---|
 | Project checkout | `~/RoboCore` (git clone of the GitHub repo), venv in `~/RoboCore/.venv` |
-| Service | `/etc/systemd/system/robocore-listener.service`, enabled (`multi-user.target`). The old cron `@reboot` entry was removed; crontab is empty |
+| Service | `/etc/systemd/system/robocore-listener.service`, enabled (`multi-user.target`). The old cron `@reboot` entry was removed; crontab has only the nightly backup (`# robocore-backup`, 03:30) |
 | Reboot permission | `/etc/sudoers.d/robocore-reboot`: `radiomanalpha ALL=(root) NOPASSWD: /usr/sbin/reboot` (only reboot, nothing else) |
 | Service permission | `/etc/sudoers.d/robocore-listener`: passwordless `systemctl start/stop/restart robocore-listener` only |
 | SSH | Enabled at boot; this Windows PC's ed25519 key is in `~/.ssh/authorized_keys` (passwordless from the PC) |
@@ -598,4 +599,5 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `6d28915` | HANDOFF: next-steps plan |
 | `b720501` | User guide: channels vs rooms vs relay, and being away |
 | `e3863e9` | Tests in the repo |
-| (this commit) | docs/owner-tests.md: on-air checklist |
+| `194a703` | docs/owner-tests.md: on-air checklist |
+| (this commit) | Nightly backups (cron on the Pi); docs |

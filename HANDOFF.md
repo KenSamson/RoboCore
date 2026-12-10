@@ -97,7 +97,7 @@ tested).
 | `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
 | `relay.py` | DM relay `@name text`: name resolution, checks (contact, blocked, ban, length, `[relay] per_hour`), `re` target, receipts, the held/delivered notes to the sender (engine hook `on_relay`) — §12 |
 | `rooms.py` | bot-hosted rooms: create/close, passwords, invite-only/read-only, join/leave/kick, `>room` posts numbered per room in `room_posts` (last `keep`), fan-out through the engine (`enqueue_room`: one message, a delivery per member), each member's place `last_delivered_seq` moved on ACK (engine), catch-up on rejoin, author summary (`on_room_done`), mute, `use` (current room: plain text posts), playback from `room_posts` |
-| `backup_db.py` | online backup of both DBs to `backups/<date-time>/`, integrity check, keeps 10 |
+| `backup_db.py` | online backup of both DBs to `backups/<date-time>/`, integrity check, keeps 10 (cron runs it nightly with `--keep 30`) |
 | `members.py` | channel membership: join policy (`[channel:*] join`), passwords (salted PBKDF2, 5 tries/hour), verify codes (`!verify 1234` in the channel, 10 min, single use), owner add/remove, bans (channel or all, expiry, history); logged as kind `member`. The listener masks passwords (`redact()`) before any log |
 | `profiles.py` | profile commands: fields from `[user-fields]`, `user_info` rows with visibility, `whois` (private hidden except to owner/self), `forget me` (keeps role), owner `user`/`setinfo`; changes logged as kind `profile` |
 | `playback.py` | `last`/`days` planning: parse, rights (channel `playback` setting, members for private), rate limit, fetch (log DB or RAM ring), `12/9 2:25p Name: text` lines packed into ≤150-byte DMs, `playback_requests` rows. Queued through the engine as kind `playback` (priority 2); `stop` = `engine.cancel()` |
@@ -246,10 +246,12 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
    tests/run_tests.py`, 188 cases). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
-2. **Nightly backups:** a user crontab entry on the Pi (no sudo needed),
-   `backup_db.py` at 03:30, plus an off-Pi copy (USB stick or the PC,
-   via `--dir`). Restoring is a stop / copy / start, written down in
-   `backup_db.py`.
+2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
+   `backup_db.py --keep 30` at 03:30 (log: `logs/backup.log`, a few
+   lines a night). Check with `crontab -l` and `./backup_db.py --list`.
+   Still to do: an off-Pi copy (USB stick via `--dir`, or pull to the PC)
+   so a dead SD card doesn't take the backups with it. Restoring is a
+   stop / copy / start, written down in `backup_db.py`.
 3. **Contact management** (spec §4): the radio holds about 100 contacts,
    and relay and rooms refuse people the radio doesn't hold. Keep
    owners, users and room/channel members on the radio; drop stale
@@ -332,8 +334,8 @@ The still-open questions in [spec §21](docs/robocore-spec.md#21-open-questions-
 
 ### Suggested order
 
-A (one afternoon with a second person) → B2
-nightly backups → B3 contact management → then, once the owner's
+A (one afternoon with a second person) → B3
+contact management (B2 nightly backups done) → then, once the owner's
 Reticulum boxes are ready, C1 phase 3. B4–B9 fill the gaps, B4 first if
 rooms get busy.
 
@@ -366,7 +368,7 @@ tail -f logs/listener.log                     # live runtime log
 ./show_history.py 50 -m                       # recent messages
 ./show_history.py -k noack,retry,ignored -d 1 # delivery problems / refused senders today
 ./show_queue.py --done 10                     # DMs waiting / parked, last 10 delivered
-./backup_db.py                                # back up both DBs (backups/, keeps 10)
+./backup_db.py                                # back up both DBs (backups/, keeps 10; cron does it nightly at 03:30)
 ./watch_channel.py geeks                      # follow a channel live
 ./show_config.py                              # all settings + channel table
 ./set_config.py channel:#test logged no --new # change a setting
