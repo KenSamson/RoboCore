@@ -749,7 +749,7 @@ Home network only. Username + password, plus a one-time code sent by
 mesh DM (two-factor, mesh style). Stay on the Pi Zero 2 W; a Pi 5 is the
 fallback if it gets too heavy.
 
-**Status, later 2026-12-10: W3 built** (the web skeleton: state DB v12
+**Status, later 2026-12-10: W3 built and verified live on RoboCore-One** (13:11–13:15: invite, setup, sign-in with a mesh code) (the web skeleton: state DB v12
 `web_accounts` / `web_codes` / `web_sessions` / `web_trusted`, `webauth.py`,
 `web/app.py` under Gunicorn as `robocore-web`; mesh commands `webinvite`,
 `web`, `web reset`, `webcode`). Differences from 22.7/22.8 as built:
