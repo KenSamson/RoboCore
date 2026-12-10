@@ -359,7 +359,14 @@ open questions.
    §15). **Next:** the owner's on-air tests (relay via Two; a federated
    room; mute/last/catch-up/admin from Two). Real `ROOM_DELIVER` and
    handover to a peer's MeshCore people need RoboCore-Two's radio.
-3. **Cloud backups to Mega (future work, owner's choice 2026-12-09):**
+3. **Web screens, bigger profiles, STATREP (design 2026-12-10, not built):**
+   [spec §22](docs/robocore-spec.md) — Flask + Gunicorn (HTTPS, LAN only)
+   as `robocore-web` on One; username + password (scrypt) + a login code
+   by mesh DM; STATREP as a step-by-step mesh conversation and a web form,
+   every report kept. **Waiting for the owner** to go over the profile
+   fields (§22.4), the STATREP questions (§22.5) and §22.10 before any
+   coding. Then W1 (tables), W2 (STATREP over the mesh) first.
+3a. **Cloud backups to Mega (future work, owner's choice 2026-12-09):**
    plan and design in [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md)
    (rclone + crypt, nightly 03:45 on both Pis, keep 30, restore test).
    Also covers RoboCore-Two's own backups, which aren't copied off the Pi

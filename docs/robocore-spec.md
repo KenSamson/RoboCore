@@ -709,6 +709,7 @@ text) so a copy of it alone is enough for searches and recaps.
 | 4 | Federation: peers, roster, cross-bot DMs, federated rooms | **built 2026-12-09** (M1–M4, [federation-build.md](federation-build.md)); peering and heartbeats verified on air; relay and room tests pending |
 | 5 | Private channel links | two bots on different meshes |
 | 6 | Second radio | second companion radio on the hub |
+| 7 | Web screens, bigger profiles, STATREP (mesh conversation + web form, history kept) — **design in §22, waiting for the owner's field lists** | W1–W7 in §22.11 |
 
 A **fake transport** (in-memory radio and LXMF) is built in phase 0b so
 every phase can be tested without airtime, the way the retry ladder was
@@ -737,3 +738,325 @@ Still open:
 8. Long Reticulum messages toward MeshCore: cut with `…`, or split into
    numbered parts (more airtime)?
 9. Keep the TSV `messages.log` alongside the log DB?
+
+## 22. Web screens, profiles and STATREP (design, not built)
+
+Owner's brief (2026-12-10): a light web server on RoboCore-One with admin
+screens and user screens (profile), a bigger profile, and a **STATREP**
+(status report from home) that people fill in on the web **or over the
+mesh, one question at a time**, with every old report kept as history.
+Home network only. Username + password, plus a one-time code sent by
+mesh DM (two-factor, mesh style). Stay on the Pi Zero 2 W; a Pi 5 is the
+fallback if it gets too heavy.
+
+**Status: design only. Nothing is coded until the owner has gone over
+the field lists in 22.4 and 22.5** (getting them right first saves
+rework and re-testing). Mark fields to drop, add your own, and answer
+22.10.
+
+### 22.1 Why it fits on the Zero 2 W
+
+Measured 2026-12-10: 415 MB usable, ~170 MB available; rnsd 49 MB,
+listener 36 MB, lxmf_bot 27 MB. A Flask app in its own process needs
+~30–40 MB, which leaves ~130 MB. Light traffic (a few people on forms) is
+far below what it can serve. SQLite in WAL mode handles the web app and
+the listener writing at once if every write is short and both wait a
+little when it's busy (`busy_timeout`, already used).
+
+Moving to a Pi 5 later means copying `~/RoboCore` (databases included) and
+the radio; nothing in this design depends on the Zero. On a Pi 5 the
+databases could also live in RAM-backed caches; not needed on the Zero.
+
+### 22.2 Pieces
+
+| Piece | Choice | Why |
+|---|---|---|
+| Web framework | **Flask** + its Jinja2 templates | small, well known, Python like the rest; plain HTML forms, no JavaScript framework |
+| Server | **Gunicorn**, 1 worker, 4 threads (`gthread`) | pure Python, runs fine on the Pi, and can serve **HTTPS itself** (`--certfile`), so no nginx. (Waitress is the alternative if HTTPS isn't wanted; it can't do TLS) |
+| Service | `robocore-web` (systemd), its own process | a web bug or restart never touches the radio listener; restarting it sends nothing on air |
+| Code | `web/` package: `web/app.py`, `web/auth.py`, `web/templates/`, `web/static/` (one small CSS file, no CDN) | works offline on the LAN |
+| Data | the same `robocore.db` through `robodb` | settings changes logged as now; profile code shared with `profiles.py` |
+| Address | `https://RoboCore-One.local:8443` | home network only (22.3) |
+
+### 22.3 Home network only
+
+- Gunicorn binds to the LAN; the router forwards nothing to it. If remote
+  access is ever wanted: Tailscale (or similar), never a port forward.
+- **HTTPS with a self-signed certificate** made on the Pi (`openssl`, 10
+  years, name `RoboCore-One.local`). Each browser warns once; after that
+  passwords never cross the Wi-Fi in clear text. The key lives in
+  `~/RoboCore/secrets/` (never in git, never printed).
+- A second check in the app: requests from outside private address ranges
+  (`192.168/16`, `10/8`, `172.16/12`, `fe80::/10`, localhost) are refused,
+  so a mistaken router setting still doesn't expose it.
+
+### 22.4 People profile fields (owner: review and add to)
+
+Profiles stay **one row per field** in `user_info` (as today), so adding a
+field later is data, not a schema change. What's new is a table that
+describes each field, so the web form, the mesh `set` command and the
+STATREP can all use it:
+
+`profile_fields`: `field` (key), `label`, `help`, `type` (text / choice /
+multi / number / phone / email / grid / yesno / date), `choices`
+(for choice/multi), `max_len`, `default_vis` (private / local / shared),
+`required` (yes/no), `grp` (screen section), `sort`, `mesh` (settable with
+`set` over the mesh: yes/no), `active`. Replaces the `[user-fields]`
+config topic (its five fields move over unchanged).
+
+**Proposed fields.** *Vis* = default visibility (the person can change
+it): **P** private (them + bot owners/admins), **L** local (anyone on this
+bot, `whois`), **S** shared (peer bots too, if they `share on`).
+
+| # | Field | Label | Type | Vis | Mesh `set` | Notes |
+|---|---|---|---|---|---|---|
+| **Identity** |
+| 1 | `name` | Name or handle | text 40 | L | yes | exists today |
+| 2 | `call` | Callsign | text 10 | L | yes | exists; upper-cased, checked loosely |
+| 3 | `first` | First name | text 30 | L | yes | |
+| 4 | `last` | Last name | text 30 | P | yes | |
+| 5 | `tactical` | Tactical call (e.g. "Shelter 2") | text 20 | L | yes | |
+| 6 | `license` | License class | choice: none, Tech, General, Extra, GMRS, other | L | yes | |
+| **Contact** |
+| 7 | `phone` | Phone | phone | P | no | |
+| 8 | `email` | Email | email | P | no | |
+| 9 | `alt_contact` | Other way to reach me | text 60 | P | yes | e.g. "Winlink KA0XXX" |
+| **Location** |
+| 10 | `loc` | Town or area | text 60 | L | yes | exists; not an exact location |
+| 11 | `county` | County | text 30 | L | yes | |
+| 12 | `grid` | Grid square | grid (4–6 chars) | L | yes | e.g. EM28 |
+| 13 | `address` | Street address | text 80 | P | no | for welfare checks; optional |
+| **Radio and power** |
+| 14 | `gear` | Radio / node / antenna | text 60 | L | yes | exists |
+| 15 | `bands` | Bands and modes I can use | multi: HF, 6m, 2m, 70cm, GMRS, FRS, MeshCore, Meshtastic, Reticulum, Winlink, APRS | L | yes | |
+| 16 | `backup_power` | Backup power | multi: none, battery, solar, generator, vehicle | L | yes | |
+| 17 | `power_hours` | Hours I can run without grid power | number | L | yes | |
+| **Skills and groups** |
+| 18 | `groups` | Groups | multi: ARES, RACES, CERT, Skywarn, club, other | L | yes | |
+| 19 | `skills` | Skills | multi: first aid, CPR, EMT/medic, nurse/doctor, net control, digital modes, mechanic, electrician, chainsaw, languages, other | L | yes | |
+| 20 | `languages` | Languages | text 40 | L | yes | |
+| **Household (for STATREP context)** |
+| 21 | `household` | People in household | number | P | yes | |
+| 22 | `pets` | Pets | text 40 | P | yes | |
+| 23 | `medical_needs` | Medical or mobility needs (power-dependent equipment etc.) | text 80 | P | no | sensitive: web only |
+| 24 | `emerg_contact` | Emergency contact (name, phone) | text 80 | P | no | sensitive: web only |
+| **Other** |
+| 25 | `note` | Anything else | text 60 | L | yes | exists |
+
+Fields marked *Mesh `set` = no* are set on the web only, so personal
+details don't travel over the air. **Owner: add, drop or change rows here
+first.**
+
+### 22.5 STATREP fields (owner: review and add to)
+
+A STATREP is one report from one person at one time. The categories use
+the usual **Green / Yellow / Red** scale (G = normal, Y = degraded, R =
+out / urgent; `-` = skip / don't know), so each mesh answer is one letter
+and the reports are easy to scan and count.
+
+Like profiles, the questions are rows in a table (`statrep_fields`), so
+adding or rewording one is data, not code: `field`, `label`, `ask` (the
+mesh question, ≤ 110 bytes so the step counter and choices fit in one
+DM), `type` (gyr / choice / number / text / yesno), `choices` with their
+meanings, `required`, `sort`, `mesh` (asked over the mesh), `web`,
+`active`.
+
+**Proposed questions**, in the order the mesh walks through them:
+
+| # | Field | Mesh question (short) | Answers | G / Y / R meaning |
+|---|---|---|---|---|
+| 1 | `overall` | Overall, how are you? | G Y R | G all OK · Y managing, some problems · R need help |
+| 2 | `people` | Everyone in the household OK? | G Y R | G all OK · Y minor injuries/illness · R someone hurt or missing |
+| 3 | `power` | Grid power? | G Y R | G on · Y out, on backup · R out, no backup |
+| 4 | `water` | Water? | G Y R | G normal · Y boil order / stored water · R none |
+| 5 | `food` | Food and supplies? | G Y R | G 7+ days · Y 2–7 days · R under 2 days |
+| 6 | `shelter` | Your home? | G Y R | G no damage · Y damaged, livable · R not livable |
+| 7 | `phone` | Phone / cell service? | G Y R | G working · Y patchy · R down |
+| 8 | `internet` | Internet? | G Y R | G working · Y patchy · R down |
+| 9 | `roads` | Roads near you? | G Y R | G passable · Y slow / some blocked · R impassable |
+| 10 | `fuel` | Fuel (vehicle, generator)? | G Y R | G enough · Y low · R none |
+| 11 | `medical` | Medical needs met? | G Y R | G yes · Y concern soon (meds, power for equipment) · R urgent |
+| 12 | `needs` | Anything you need? (short text, or `none`) | text 100 | |
+| 13 | `can_help` | Can you help others? | choice: no, local (neighbors), area (can travel), radio relay | |
+| 14 | `note` | Anything else? (short text, or `none`) | text 100 | |
+
+Also stored with each report (not asked): who, when, how (mesh / LXMF /
+web / entered by an owner for someone), the location (their profile
+`loc`/`grid` at that time, or a one-off override on the web), and
+whether it was completed or left part-way.
+
+**Owner: add, drop or reword questions here first.** Each mesh question
+is two DMs of airtime (question + answer), so ~10–14 questions is about
+the limit for one sitting.
+
+### 22.6 STATREP over the mesh: a step-by-step conversation
+
+```
+you:  statrep
+bot:  STATREP 1/14. Overall, how are you? G=all OK Y=problems R=need help
+      (- skip, back, stop)
+you:  g
+bot:  2/14. Everyone in the household OK? G=all OK Y=minor R=hurt/missing
+you:  g
+bot:  3/14. Grid power? G=on Y=out, on backup R=out, no backup
+...
+you:  none
+bot:  Saved STATREP #57 (all G, power Y). Thanks. statrep me to see it.
+```
+
+- **One question per DM**; the answer is one letter (or short text for the
+  text questions). `-` skips, `back` goes back one, `stop` ends and keeps
+  what's answered so far as a **partial** report.
+- **Shortcuts:** `statrep same` (repeat your last report with a new time,
+  after a one-line confirm), `statrep all g` (all categories green, then
+  only the text questions), `statrep 1g 3y 4g` (answer by number in one
+  go, for people who know the list).
+- **Timeouts:** an unanswered question waits 30 minutes, then the report
+  is saved as partial. The conversation lives in a `statrep_sessions`
+  table, so a listener restart doesn't lose it.
+- While a STATREP is in progress, other commands still work; anything
+  that isn't an answer is treated as a normal command (and the next
+  answer continues the STATREP).
+- Works over LXMF too; over LXMF the bot may send all questions in one
+  message and accept answers as `1g 2g 3y ...`.
+- Delivery: the questions are replies, so the 24 h radio rule and parking
+  apply as usual.
+- **Owner/admin over the mesh:** `statreps` (summary: how many G/Y/R per
+  category from the latest report of each person, who's red),
+  `statrep NAME` (their latest), `statrep NAME 3` (their last three).
+
+### 22.7 Tables (new, state DB)
+
+| Table | What | Key columns |
+|---|---|---|
+| `profile_fields` | field definitions (22.4) | `field` PK, `label`, `help`, `type`, `choices`, `max_len`, `default_vis`, `required`, `grp`, `sort`, `mesh`, `active` |
+| `user_info` | profile values (exists) | unchanged |
+| `statrep_fields` | question definitions (22.5) | `field` PK, `label`, `ask`, `type`, `choices`, `required`, `sort`, `mesh`, `web`, `active` |
+| `statreps` | one row per report, **never updated after saving; a correction is a new report** | `id`, `user_id`, `created_at`, `via` (mesh/lxmf/web/owner), `entered_by`, `state` (complete/partial), `loc`, `grid`, `overall` (copied for fast lists) |
+| `statrep_values` | the answers | `statrep_id`, `field`, `value`, `note`; PK (`statrep_id`, `field`) |
+| `statrep_sessions` | mesh conversations in progress | `user_id` PK, `statrep_id` (the draft), `step`, `started_at`, `last_at` |
+| `web_accounts` | web logins | `user_id` PK (the person's radio/LXMF identity in `users`), `username` UNIQUE, `pw_hash`, `pw_set_at`, `created_at`, `last_login`, `fails`, `locked_until`, `state` (active/disabled) |
+| `web_codes` | one-time codes | `id`, `user_id`, `purpose` (setup / login / reset), `code_hash`, `created_at`, `expires_at`, `used_at`, `tries` |
+| `web_sessions` | signed-in browsers | `token_hash` PK, `user_id`, `created_at`, `last_seen`, `expires_at`, `csrf`, `remember_until`, `ip`, `agent` |
+
+History is simply all `statreps` rows; "current status" is each person's
+newest complete one. Old reports are kept forever, like the log DB
+(`[statrep] keep_days`, default 0 = forever). Web logins, code use and
+admin changes are events in the log DB.
+
+### 22.8 Sign-in: username, password and a code by mesh DM
+
+**Account setup** (only people the bot already knows: anyone who has
+DMed it from a radio or Sideband; bot owners can turn on or off who may
+make an account, `[web] signup` = users / anyone known / owner-invites):
+
+1. On the mesh, DM the bot `web`. It answers with a setup code (6
+   digits, valid 15 minutes): `Web setup code 482913 (15 min). Open
+   https://RoboCore-One.local:8443/setup`.
+2. On the setup page, enter your mesh name and the code, then choose a
+   username and password (at least 10 characters; no other rules).
+3. The account is tied to the radio (or Sideband address) that asked
+   for the code: that's who you are on the web.
+
+**Signing in:**
+
+1. Username and password.
+2. The bot DMs a **login code** (6 digits, 10 minutes) to that radio or
+   Sideband; type it in. Five wrong codes and the code is void.
+3. Optional **"trust this browser for 30 days"**: skips the code (not the
+   password) on that browser. Bot owners/admins can be made to always
+   need the code (`[web] admin_always_code`).
+
+If the code can't arrive (radio not heard for 24 h, so the bot won't
+spend airtime, or no radio at hand), the page says so. A bot owner can
+then give a one-off code from the owner screen or with
+`webcode NAME` over the mesh.
+
+**Forgot password:** DM `web reset`; the bot sends a reset code; the reset
+page takes the username, the code and a new password. All of that
+person's web sessions end.
+
+**How the password is kept secure:**
+
+- Only a **hash** is stored, never the password: `scrypt` (Python's
+  built-in `hashlib.scrypt`, no extra package), a random 16-byte salt per
+  password, settings tuned to ~0.25 s and ≤ 32 MB on the Zero
+  (N=2^14, r=8, p=1), stored with its settings so they can be raised later
+  without breaking old hashes.
+- Codes and session tokens are stored hashed too (SHA-256); a stolen
+  database or backup gives no way in.
+- Nobody, owners included, can see a password; owners can only disable an
+  account or force a reset.
+- Lockout: 5 wrong passwords → 15 minutes locked; every failure is
+  logged.
+- Sessions: a random token in a cookie (`HttpOnly`, `Secure`,
+  `SameSite=Strict`), 12 h idle timeout; every form carries a CSRF token.
+- Passwords and codes are never written to logs; the repo is public, so
+  no keys or secrets in git (the TLS key and a server secret live in
+  `~/RoboCore/secrets/`).
+- The backups already copy `robocore.db` (so the hashes) to RoboCore-Two;
+  the future Mega copy is encrypted (cloud-backup-plan.md).
+
+### 22.9 Screens
+
+**Everyone signed in:**
+
+| Screen | Does |
+|---|---|
+| Home | my latest STATREP (with colours), a "send a STATREP" button, my rooms, anything waiting for me |
+| My profile | the 22.4 fields by section, each with its visibility (private / local / shared) |
+| STATREP | the 22.5 form, the answers from my last report filled in, one "save" |
+| My STATREP history | all my reports, newest first; open one to see it whole |
+| Account | change password, list and end my signed-in browsers, trusted browsers |
+
+**Bot owners/admins:**
+
+| Screen | Does |
+|---|---|
+| Status board | everyone's latest STATREP as a grid (people × categories, G/Y/R colours), oldest-report age, filter by red/yellow or by area; CSV export |
+| Person | profile (private fields too), role, rooms, channel memberships, STATREP history, last heard (and by which bot), web account (disable, force reset) |
+| People | list/search; allow, deny, block, perms (the mesh commands, as buttons) |
+| Enter a STATREP for someone | for a report taken by voice on a net (`via owner`, `entered_by`) |
+| Fields | edit `profile_fields` and `statrep_fields` (add, reword, reorder, retire; retired fields stay in old reports) |
+| Rooms and channels | list, members, settings, federate yes/no |
+| Settings | the `config` table, grouped by topic, each with its note (changes logged as with `set_config.py`) |
+| System | the `check_live.sh` items, the delivery queue, peers up/down, recent errors, last backup |
+
+### 22.10 Questions for the owner (before coding)
+
+1. **Fields:** edit the 22.4 and 22.5 tables (drop / add / reword).
+   Anything else you know you'll want later?
+2. **Who may make a web account:** anyone the bot knows, only allowed
+   users (role user and up), or only people an owner invites?
+3. **STATREP from guests:** may anyone on the mesh send a STATREP (useful
+   in an emergency), or only allowed users?
+4. **Who sees STATREPs:** only bot owners/admins, or also a new
+   "net control" role? Should people see each other's overall G/Y/R?
+5. **Federation:** keep STATREPs on the bot they were sent to, or later
+   share them to peer bots (e.g. One collects everyone's)? (Design leaves
+   room; not in the first build.)
+6. **HTTPS with a self-signed certificate** (one browser warning per
+   device), or plain HTTP on the home network?
+7. **"Trust this browser for 30 days"** for the mesh code: yes, or always
+   ask for the code?
+8. **A STATREP request:** should an owner be able to ask everyone for a
+   STATREP at once (e.g. `statrep ask`, a DM to every allowed user, or a
+   post in a channel)? Mind the airtime.
+
+### 22.11 Build order (after the owner signs off the fields)
+
+Each step is tested on the PC with fake radios before going on the Pi,
+like the rest (and added to [testing-guide.md](testing-guide.md)).
+
+| Step | Delivers | Needs the web? |
+|---|---|---|
+| W1 | schema: `profile_fields` (seeded from 22.4; `[user-fields]` moved over), `statrep_*` tables; `fields` / `set` use the new definitions | no |
+| W2 | **STATREP over the mesh** (22.6) and the owner's `statreps` / `statrep NAME` | no |
+| W3 | web skeleton: `robocore-web` service, HTTPS, LAN-only check, accounts, `web` / `web reset` / mesh login codes, sessions | yes |
+| W4 | My profile, Account | yes |
+| W5 | STATREP form and my history | yes |
+| W6 | admin: status board, person, people, enter for someone, fields | yes |
+| W7 | admin: rooms/channels, settings, system; `check_live.sh` and `check_setup.sh` learn about `robocore-web` | yes |
+
+W1 and W2 are useful on their own (STATREPs over the mesh, no web at
+all), so they come first.

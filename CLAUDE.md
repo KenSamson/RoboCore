@@ -8,6 +8,8 @@ is for the people using the bot; [docs/robocore-spec.md](docs/robocore-spec.md)
 is the design for what's not built yet.
 [docs/testing-guide.md](docs/testing-guide.md) is how the owner runs all
 the tests and health checks themselves (PC and Pis).
+Spec §22 is the design for the web screens, profiles and STATREP (not
+built; the owner signs off the field lists first).
 [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) is the plan for
 off-site backups to Mega (future work, not built).
 [docs/system-overview.md](docs/system-overview.md) is the big picture:
