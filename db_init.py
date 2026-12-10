@@ -28,7 +28,7 @@ SCHEMA_DIR = HERE / "db"
 DATABASES = {
     "robocore.db": {
         "app_id": 0x52424353,
-        "migrations": {1: ["state_schema.sql"], 2: ["state_v2.sql"], 3: ["state_v3.sql"], 4: ["state_v4.sql"], 5: ["state_v5.sql"], 6: ["state_v6.sql"], 7: ["state_v7.sql"], 8: ["state_v8.sql"], 9: ["state_v9.sql"]},
+        "migrations": {1: ["state_schema.sql"], 2: ["state_v2.sql"], 3: ["state_v3.sql"], 4: ["state_v4.sql"], 5: ["state_v5.sql"], 6: ["state_v6.sql"], 7: ["state_v7.sql"], 8: ["state_v8.sql"], 9: ["state_v9.sql"], 10: ["state_v10.sql"]},
         "seed": ["seed_config.sql"],
     },
     "robocore-log.db": {
@@ -143,7 +143,7 @@ def check(data: Path) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--data", type=Path, default=HERE / "data")
+    ap.add_argument("--data", type=Path, default=Path(os.environ.get("ROBOCORE_DATA") or HERE / "data"))
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
 

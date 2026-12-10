@@ -12,10 +12,12 @@
     user NAME               everything about someone, private fields too
     setinfo NAME FIELD VALUE|-   set or clear a field for someone
 
-Info is optional and only what people give. The allowed fields are the
-`[user-fields]` topic in the config table (seeded: name, call, loc, gear,
-note; the owner can add more with set_config.py). Values are at most
-`[users] info_max_len` (60) characters. Visibility: private = the person and
+Info is optional and only what people give. The fields are described in
+the `profile_fields` table (state DB v10, spec 22.4: label, type, length,
+default visibility, and whether it can be set over the mesh; phone,
+email, address, medical needs and emergency contact are web only). A
+field an owner adds to the old `[user-fields]` config topic still works as
+plain text (max `[users] info_max_len`). Visibility: private = the person and
 the owner; local (default, `[users] default_visibility`) = anyone on this
 bot; shared = also peer bots, once those exist.
 
@@ -24,10 +26,13 @@ Every function returns reply text; nothing here sends anything. All take
 """
 from __future__ import annotations
 
+import re
 import time
 
 VIS = ("private", "local", "shared")
 SEED_ORDER = ["name", "call", "loc", "gear", "note"]  # then the owner's own, A-Z
+GRID_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2})?$", re.I)
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def ago(ts: int | None) -> str:
@@ -43,14 +48,70 @@ def ago(ts: int | None) -> str:
     return f"{s // 86400}d ago"
 
 
-def fields(db) -> dict[str, str]:
-    """Allowed field -> description, from [user-fields]."""
+def field_defs(db) -> dict[str, dict]:
+    """Active profile fields, in order: field -> its definition (profile_fields;
+    [user-fields] entries not in that table are plain text fields)."""
     if db.state is None:
         return {}
-    rows = {f.lower(): (v or "") for f, v in db.state.execute(
+    out: dict[str, dict] = {}
+    try:
+        cur = db.state.execute(
+            "SELECT field, label, help, type, choices, max_len, default_vis, grp, mesh FROM profile_fields"
+            " WHERE active = 1 ORDER BY sort, field")
+        cols = [c[0] for c in cur.description]
+        for r in cur.fetchall():
+            d = dict(zip(cols, r))
+            d["field"] = d["field"].lower()
+            out[d["field"]] = d
+    except Exception:
+        pass  # before v10
+    maxlen = db.get_int("users", "info_max_len", 60)
+    extra = {f.lower(): (v or f) for f, v in db.state.execute(
         "SELECT field, value FROM config WHERE topic = 'user-fields'")}
-    first = [f for f in SEED_ORDER if f in rows]
-    return {f: rows[f] for f in first + sorted(set(rows) - set(first))}
+    for f in [f for f in SEED_ORDER if f in extra] + sorted(set(extra) - set(SEED_ORDER)):
+        out.setdefault(f, {"field": f, "label": extra[f], "help": "", "type": "text", "choices": "",
+                           "max_len": maxlen, "default_vis": None, "grp": "Other", "mesh": 1})
+    return out
+
+
+def fields(db) -> dict[str, str]:
+    """Allowed field -> label (in order)."""
+    return {f: d["label"] for f, d in field_defs(db).items()}
+
+
+def check_value(d: dict, value: str) -> tuple[str | None, str]:
+    """(error, cleaned value) for one field's definition."""
+    t, ch = d["type"], [c.strip() for c in (d["choices"] or "").split(",") if c.strip()]
+    if t == "grid":
+        if not GRID_RE.match(value):
+            return "A grid square is 4 or 6 characters, e.g. EM28 or EM28pv", value
+        return None, value[:4].upper() + value[4:].lower()
+    if len(value) > d["max_len"]:
+        return f"Too long ({len(value)}); {d['max_len']} characters at most.", value
+    if t == "number":
+        v = value.replace(",", "")
+        if not re.fullmatch(r"\d+(\.\d+)?", v):
+            return f"{d['field']} is a number, e.g. set {d['field']} 3", value
+        return None, v
+    if t == "email" and not EMAIL_RE.match(value):
+        return "That doesn't look like an email address.", value
+    if t == "phone" and not re.fullmatch(r"[0-9+()./ -]{7,30}", value):
+        return "That doesn't look like a phone number.", value
+    if t == "yesno":
+        v = value.lower()
+        if v not in ("yes", "no"):
+            return f"{d['field']} is yes or no", value
+        return None, v
+    if t in ("choice", "multi") and ch:
+        low = {c.lower(): c for c in ch}
+        picks = [p.strip() for p in value.split(",")] if t == "multi" else [value.strip()]
+        bad = [p for p in picks if p.lower() not in low]
+        if bad or not picks:
+            return f"{d['field']}: pick {'one' if t == 'choice' else 'any'} of {', '.join(ch)}"[:140], value
+        return None, ", ".join(dict.fromkeys(low[p.lower()] for p in picks))
+    if d["field"] == "call":
+        return None, value.upper()
+    return None, value
 
 
 def info(db, uid: int) -> list[tuple[str, str, str]]:
@@ -130,25 +191,45 @@ def me(db, uid: int, role: str) -> list[str]:
     return parts
 
 
-def list_fields(db) -> list[str]:
-    fs = fields(db)
-    maxlen = db.get_int("users", "info_max_len", 60)
-    return [f"{f} = {d}" for f, d in fs.items()] + [
-        f"set FIELD VALUE (max {maxlen}), clear FIELD, vis FIELD private|local|shared"]
+def list_fields(db, which: str | None = None) -> list[str]:
+    """fields: the field names by section; fields NAME: what that one takes."""
+    defs = field_defs(db)
+    if which:
+        d = defs.get(which.lower())
+        if d is None:
+            return [f"No field '{which[:15]}'. fields lists them."]
+        what = {"multi": "pick several, comma-separated: ", "choice": "pick one: "}.get(d["type"], "")
+        bits = [f"{d['field']}: {d['label']}"]
+        if d["help"]:
+            bits.append(d["help"])
+        if d["type"] in ("choice", "multi"):
+            bits.append(what + d["choices"].replace(",", ", "))
+        bits.append(f"max {d['max_len']}, {d['default_vis'] or 'local'} by default"
+                    + ("" if d["mesh"] else "; web only (not over the air)"))
+        return [". ".join(bits)]
+    groups: dict[str, list[str]] = {}
+    for f, d in defs.items():
+        groups.setdefault(d["grp"], []).append(f + ("" if d["mesh"] else "*"))
+    return [f"{g}: {' '.join(fs)}" for g, fs in groups.items()] + [
+        "set FIELD VALUE, fields FIELD for one, clear FIELD, vis FIELD private|local|shared."
+        " * = web only"]
 
 
-def set_field(db, uid: int, field: str, value: str, by: str) -> str:
-    fs = fields(db)
+def set_field(db, uid: int, field: str, value: str, by: str, mesh: bool = True) -> str:
+    defs = field_defs(db)
     field = field.lower()
-    if field not in fs:
-        return f"No field '{field[:15]}'. Fields: {', '.join(fs)}"
+    if field not in defs:
+        return f"No field '{field[:15]}'. fields lists them."
+    d = defs[field]
+    if mesh and not d["mesh"]:
+        return f"{field} is set on the web only, so it never goes over the air."
     value = " ".join(value.split())  # one line, single spaces
     if not value:
-        return f"set {field} WHAT? e.g. set {field} ..."
-    maxlen = db.get_int("users", "info_max_len", 60)
-    if len(value) > maxlen:
-        return f"Too long ({len(value)}); {maxlen} characters at most."
-    vis = db.get("users", "default_visibility", "local")
+        return f"set {field} WHAT? fields {field} says what it takes."
+    err, value = check_value(d, value)
+    if err:
+        return err
+    vis = d["default_vis"] or db.get("users", "default_visibility", "local")
     vis = vis if vis in VIS else "local"
     old = db.state.execute("SELECT value FROM user_info WHERE user_id = ? AND field = ?",
                            (uid, field)).fetchone()

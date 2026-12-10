@@ -1487,7 +1487,8 @@ async def cmd_me(mc: MeshCore, msg: dict) -> list[str]:
 
 
 async def cmd_fields(mc: MeshCore, msg: dict) -> list[str]:
-    return pack_bar(profiles.list_fields(db)) if db.state else "No database."
+    a = _args(msg, 1)
+    return pack_bar(profiles.list_fields(db, a[0] if a else None)) if db.state else "No database."
 
 
 async def cmd_set(mc: MeshCore, msg: dict) -> str:
