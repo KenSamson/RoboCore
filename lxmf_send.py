@@ -103,6 +103,7 @@ def main() -> int:
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--announce", action="store_true")
     ap.add_argument("--propagated", action="store_true", help="skip direct, go via the node")
+    ap.add_argument("--stamp-wait", type=float, default=1200, help="seconds to wait for the one-time announce stamp")
     a = ap.parse_args()
 
     db = robodb.RoboDB(); db.open()
@@ -116,7 +117,18 @@ def main() -> int:
     if a.show:
         return 0
     router.announce(src.hash)
-    print("announced")
+    # Reticulum 1.6 puts a proof-of-work stamp on announces. It's made once
+    # per destination and saved; the first time takes a while on a Pi Zero.
+    # Wait for it, or the worker processes outlive this program.
+    t0 = time.time()
+    if getattr(src, "stamp", 1) is None:
+        print("making this node's announce stamp (one-time proof-of-work) ...")
+        while getattr(src, "stamp", 1) is None and time.time() - t0 < a.stamp_wait:
+            time.sleep(1)
+    if getattr(src, "stamp", 1) is None:
+        print(f"announce stamp not ready after {a.stamp_wait:.0f}s; run again with a longer --stamp-wait")
+        return 4
+    print(f"announced{f' (stamp took {time.time() - t0:.0f}s)' if time.time() - t0 > 2 else ''}")
     if a.announce and not a.text:
         time.sleep(2)
         return 0
@@ -167,7 +179,8 @@ if __name__ == "__main__":
     # than --wait plus a margin.
     signal.signal(signal.SIGALRM, _deadline)
     signal.signal(signal.SIGTERM, _deadline)
-    signal.alarm(int(float(next((sys.argv[i + 1] for i, x in enumerate(sys.argv[:-1]) if x == "--wait"), 60))) * 2 + 90)
+    arg = lambda flag, d: float(next((sys.argv[i + 1] for i, x in enumerate(sys.argv[:-1]) if x == flag), d))
+    signal.alarm(int(arg("--wait", 60) * 2 + arg("--stamp-wait", 1200) + 90))
     try:
         code = main()
     except SystemExit as e:
