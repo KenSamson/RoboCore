@@ -582,8 +582,9 @@ You:  Anyone on 2m tonight?
 ```
 
 That posts to lobby. Command words still work as commands: `ping` gets
-`pong`, not a post. `use -` turns it off; `use` on its own says which room
-you're in.
+`pong`, not a post. `use -` turns it off (the word `use`, a space, a
+dash: a `-` on its own is just text and gets posted); `use` on its own
+says which room you're in.
 
 **5. When you were away.** If your radio was off or out of range, the bot
 holds your copies (up to 15 days) and sends them in order as soon as it
@@ -821,7 +822,8 @@ terms:
   and ten to Carol are 20. It doesn't matter who receives them, or how many
   people send to the same person.
 - **Every message the bot accepts counts**, including `re` answers and
-  messages held for someone who's away. They count when you send them, not
+  messages held for someone who's away. A long message split into parts
+  counts once per part. They count when you send them, not
   when they arrive.
 - **Refused messages don't count.** Too long, unknown name, no contact, or
   over the limit: none of these use up anything.
@@ -851,7 +853,8 @@ aren't lost; they just take a moment.
 |---|---|
 | `I can't reach Frank: they're not in my contacts...` | the bot has never heard Frank (or he's blocked). He needs to send an advert or DM the bot once. (If the bot heard him before but dropped him to make room, that's fine: it puts him back when it sends.) |
 | `I don't know 'Zed'...` | no one by that name |
-| `Too long: 140 bytes, 130 max for Bob. Not sent.` | one MeshCore message is ~150 bytes, minus the `[Alice] ` tag. Long messages are refused, never split |
+| `[Alice] ... (1/3)`, `(2/3)`, `(3/3)` | a message too long for one MeshCore DM (~130 bytes after the `[Alice] ` tag, e.g. typed in Sideband) arrives in numbered parts, in order. With receipts on you get one note, after the last part |
+| `Too long: 600 bytes; Bob gets at most 4 parts of ~130 bytes. Not sent.` | longer than 4 parts (`[relay] max_parts`): shorten it. To someone on Sideband (LXMF) there's no limit: it goes whole |
 | `That's 100 relays this hour (limit 100). Try later.` | you've sent 100 in the last 60 minutes: see the relay limit above |
 | `You're banned from anything on this bot` | `ban NAME all` also stops relays |
 

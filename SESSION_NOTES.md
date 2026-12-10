@@ -134,6 +134,8 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 21:33 | Owner tried `use lxtest` then `-` / `- - -` to stop: those were posted to the room (the stop is `use -`); user guide now says so. Long-relay test postponed by the owner (owner-tests.md §2, "to test later") |
+| 21:30 | **Long relays split** (`e08198e`, both listeners restarted; One's restart also made `223f999` live): to MeshCore people, `[Ann] ... (i/n)` parts up to `[relay] max_parts` 4; to LXMF people whole; one receipt per split relay. Tests 295/295. **Not tested on air yet** |
 | 21:19 | Owner tested on RoboCore-One: `last #test 5` from Sideband (one LXMF message, 1.2 s), Sideband → `@RadioManAlpha` reached the radio (0.6 s), MeshCore → `@RadioManAlpha_p` reached Sideband (1.4 s), room `lxtest` made over LXMF, joined over MeshCore, a MeshCore post reached Sideband (1.9 s). Playback reply wording for LXMF fixed after (`223f999`, live on One at its next restart) |
 | 21:10 | **Delivery engine sends over LXMF** (`0fae03a`, state v8 on both Pis, DBs backed up first): `users.addr`, `engine.lxmf_step`, all commands but where/verify over LXMF, allow/perms for LXMF people, relay/room notes on radio-less Pis. Tests 290/290 |
 | 21:00 | Owner enabled **RoboCore-Two's listener without a radio** (`15ee03d`: a missing radio is logged once, then hourly, instead of every 10 s). From Sideband: `rooms`, `queue`, `help` answered; `status` says the radio isn't connected. `check_setup.sh` on Two: only the radio missing |
@@ -666,4 +668,6 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `42542da` `8e4a35f` | Docs: RoboCore-Two's listener runs without a radio |
 | `0fae03a` | Delivery engine over LXMF (state v8) |
 | `223f999` | Playback reply wording over LXMF |
-| (this commit) | Docs: LXMF transport |
+| `44f6d70` | Docs: LXMF transport |
+| `e08198e` | Relay: long messages split into numbered parts |
+| (this commit) | Docs: long relays, `use -`, test-later list |

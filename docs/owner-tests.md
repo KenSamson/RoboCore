@@ -67,6 +67,16 @@ Have Bob advert so the bot hears him (he shows in the bot's contacts).
 This also proves an **advert** resumes delivery (only DMs had been tried)
 and the **late time prefix** on air.
 
+**Long relays, Sideband → MeshCore** (to test later; built 2026-12-09 21:30,
+passes the fake-radio tests, not yet seen on air):
+
+| ✓ | Who | Send | Expect |
+|---|---|---|---|
+| [ ] | you, in Sideband | `@RadioManAlpha` + 3–4 sentences (~300–500 characters) | on the MeshCore radio: `[RadioManAlpha_p] ... (1/3)`, `(2/3)`, `(3/3)` in order, no words lost or cut mid-word |
+| [ ] | you, in Sideband | `receipts on`, then another long `@RadioManAlpha ...` | Sideband gets **one** `Delivered to RadioManAlpha ... (N parts): <start of the message>` |
+| [ ] | you, in Sideband | `@RadioManAlpha` + ~700 characters | `Too long: ... at most 4 parts ... Not sent.` |
+| [ ] | you, MeshCore | `@RadioManAlpha_p` + a full-length DM | arrives in Sideband as **one** message (no parts to LXMF people) |
+
 ## 3. Rooms
 
 | ✓ | Who | Send | Expect |
