@@ -211,7 +211,7 @@ async def engine_tests(con):
     for i in range(12):
         L.db.event("chan", "in", channel="#test", peer_name="Bob", text=f"line {i}", ts=int(time.time()) - 600 + i)
     r = await ask(OWNER, "last #test 12", radio=None)
-    ok("#test" in r and "12" in r, "last over LXMF, radio away: queued", r)
+    ok("#test" in r and "12" in r and r.endswith("as one message"), "last over LXMF, radio away: queued", r)
     with contextlib.redirect_stdout(LOGBUF):
         E.lxmf_step()
     out = outbox(con, OWNER)

@@ -1312,6 +1312,15 @@ async def cmd_kick(mc: MeshCore, msg: dict) -> str:
     return rooms.leave(db, p[0], words[-1], msg.get("_sender_name", "owner"))
 
 
+def lxmf_wording(msg: dict, reply: str) -> str:
+    """Playback replies count MeshCore DMs and airtime; over LXMF the
+    parts go as one message."""
+    if not msg.get("_lxmf"):
+        return reply
+    reply = re.sub(r", \d+ msgs? ~\d+ ?(?:s|min)", ", as one message", reply)
+    return reply.replace(". stop to cancel", "")
+
+
 async def _room_playback(mc: MeshCore, msg: dict, mode: str, r: dict, words: list[str]) -> str:
     pubkey, name = sender_key(mc, msg)
     if not pubkey or db.state is None:
@@ -1352,8 +1361,8 @@ async def _room_playback(mc: MeshCore, msg: dict, mode: str, r: dict, words: lis
     if not engine.enqueue_many(pubkey, name, dms, "playback", request_id=rid):
         return "Playback couldn't be queued (database problem, see listener.log)"
     log(f"   playback {mode} {r['name']} for {name}: {len(rows)} lines in {len(dms)} DMs")
-    return fit(f"{r['name']}: {what}, oldest first, {len(dms)} msg{'s' if len(dms) != 1 else ''}"
-               + (". stop to cancel" if len(dms) > 3 else ""), MAX_REPLY)
+    return lxmf_wording(msg, fit(f"{r['name']}: {what}, oldest first, {len(dms)} msg{'s' if len(dms) != 1 else ''}"
+               + (". stop to cancel" if len(dms) > 3 else ""), MAX_REPLY))
 
 
 # --- Profile commands (profiles.py; spec section 14) ---------------------------
@@ -1507,7 +1516,7 @@ async def _playback(mc: MeshCore, msg: dict, mode: str) -> str:
             return "Playback couldn't be queued (database problem, see listener.log)"
         log(f"   playback {mode} {plan.channel} for {name}: {plan.shown} lines in "
             f"{len(plan.messages)} DMs")
-    return plan.reply
+    return lxmf_wording(msg, plan.reply)
 
 
 async def cmd_last(mc: MeshCore, msg: dict) -> str:
