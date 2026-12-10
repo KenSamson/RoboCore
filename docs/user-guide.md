@@ -983,10 +983,11 @@ by default.
 ## 7b. The web pages (home network)
 
 RoboCore-One also has a few web pages, at `http://RoboCore-One.local:8080`
-on the home network. (Opening some of them from the internet, through
-Cloudflare, is being set up: the owners will say when and at what
-address. From outside, owner pages stay on a separate address, a browser
-is trusted for 7 days, and STATREPs need an account.) Today: a home page,
+on the home network. From outside the home, the owners will give you the address: anyone
+can see the board there, and if you have a web account you can sign in
+(password, then the code on your radio or Sideband). From outside, a
+browser is trusted for 7 days, STATREPs need an account, and the owners'
+pages are on a separate address. Today: a home page,
 signing in, and **Me** (your account and the browsers you're signed in
 on). **Me** shows your profile, rooms, channels and current STATREP;
 **Edit** opens the profile form: every field, grouped (Identity, Contact,

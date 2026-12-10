@@ -265,9 +265,10 @@ with routes for the public and admin hostnames to `http://127.0.0.1:8080`;
 Access app `one-admin` with policy `owners` (Allow, the owner's email;
 Cloudflare-account passkey or email code); `[web] outside public`,
 `admin_host` set. The owner signed in from a phone off Wi-Fi on the admin
-host (Access, password, mesh code) and opened Me, STATREPs, Owner. Next,
-if wanted: `outside members` (others sign in from outside); X4 partner
-peers; X5 AutoInterface.
+host (Access, password, mesh code) and opened Me, STATREPs, Owner. **`outside members` on since 2026-12-10 ~15:50**: anyone
+with a web account signs in on the public host (password + mesh code;
+STATREP detail and owner pages stay on the admin host). Next if wanted:
+X4 partner peers; X5 AutoInterface; X6 Access JWT check.
 
 ## 8. What's next (plan as of 2026-12-09, 15:35)
 
