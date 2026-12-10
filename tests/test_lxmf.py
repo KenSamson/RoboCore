@@ -103,8 +103,8 @@ async def main():
     ok(u == ("lxmf", "Ken", "guest"), "LXMF person recorded (kind lxmf, name from announce)", u)
     ok(L.lxmf_role(OWNER) == "owner", "[lxmf] owner_address is an owner")
     r = await ask(OWNER, "help")
-    ok(r.startswith("Commands: ") and "reboot" in r and "last" not in r and "post" not in r,
-       "owner: help lists only what works over LXMF", r)
+    ok(r.startswith("Commands: ") and "reboot" in r and "last" in r and "where" not in r
+       and "verify" not in r, "owner: help lists only what works over LXMF", r)
     r = await ask(OWNER, "status")
     ok("radio 4.10V" in r and "up " in r, "owner: status with the radio", r)
     r = await ask(OWNER, "status", radio=None)
@@ -113,10 +113,8 @@ async def main():
     ok(r.startswith("CPU "), "radio away: temp still works", r)
     r = await ask(OWNER, "channels")
     ok("#test" in r, "owner: channels", r)
-    r = await ask(OWNER, "last #test 5")
-    ok("MeshCore only" in r, "last: MeshCore only for now", r)
-    r = await ask(OWNER, ">ham hello")
-    ok("MeshCore only" in r, ">room post: MeshCore only for now", r)
+    r = await ask(OWNER, "where")
+    ok("MeshCore only" in r, "where: MeshCore only", r)
     r = await ask(OWNER, "frobnicate")
     ok(r == "Unknown 'frobnicate'. Try: help", "unknown command", r)
     r = await ask(OWNER, "radd ham")
@@ -175,7 +173,141 @@ async def main():
     with contextlib.redirect_stdout(LOGBUF):
         await asyncio.sleep(1.5)
     task.cancel()
+    await engine_tests(con)
     print(f"\n{sum(res)}/{len(res)} passed")
+
+
+def outbox(con, peer=None):
+    """lxmf_queue 'out' rows lxmf_bot hasn't taken yet: [(id, peer, text)]."""
+    q = "SELECT id, peer, text FROM lxmf_queue WHERE dir = 'out' AND state = 'new'"
+    return con.execute(q + (" AND peer = ?" if peer else "") + " ORDER BY id",
+                       (peer,) if peer else ()).fetchall()
+
+
+def bot_sends(con, state="delivered", peer=None):
+    """Play lxmf_bot: take the waiting answers and report `state` for them."""
+    rows = Q.take_out(con)
+    for r in rows:
+        if peer is None or r["peer"] == peer:
+            Q.mark(con, r["id"], state)
+        else:
+            Q.mark(con, r["id"], "delivered")
+    return rows
+
+
+def dstates(con, peer):
+    return [s for (s,) in con.execute(
+        "SELECT d.state FROM deliveries d JOIN users u ON u.id = d.recipient_id"
+        " WHERE u.lxmf_hash = ? ORDER BY d.id", (peer,))]
+
+
+async def engine_tests(con):
+    E = L.engine
+    L._mc = None; E.mc = None
+    E.on_relay = L.on_relay; E.on_room_done = L.on_room_done  # main() sets these
+    for r in Q.take_out(con):  # clear earlier answers
+        Q.mark(con, r["id"], "delivered")
+    # --- playback over LXMF: one message, then acked ---
+    for i in range(12):
+        L.db.event("chan", "in", channel="#test", peer_name="Bob", text=f"line {i}", ts=int(time.time()) - 600 + i)
+    r = await ask(OWNER, "last #test 12", radio=None)
+    ok("#test" in r and "12" in r, "last over LXMF, radio away: queued", r)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    out = outbox(con, OWNER)
+    ok(len(out) == 1 and "line 0" in out[0][2] and "line 11" in out[0][2],
+       "playback parts go to lxmf_bot as ONE message", [o[2][:80] for o in out])
+    ok(set(dstates(con, OWNER)) == {"inflight"}, "its deliveries are in flight", dstates(con, OWNER))
+    bot_sends(con)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    ok(set(dstates(con, OWNER)) == {"acked"}, "lxmf_bot says delivered: all acked", dstates(con, OWNER))
+    ok(not E.sql.execute("SELECT count(*) FROM deliveries WHERE transport='lxmf' AND radio_id IS NOT NULL").fetchone()[0],
+       "LXMF deliveries have no radio")
+    ok(E.pick() is None, "the MeshCore loop never picks LXMF deliveries")
+
+    # --- allow an LXMF person by name; welcome over LXMF ---
+    Q.heard(con, GUEST, "Stranger")
+    r = await ask(OWNER, "allow Stranger", radio=None)
+    ok(r.startswith("Stranger (33333333) allowed"), "allow an LXMF person by name (radio away)", r)
+    ok(L.lxmf_role(GUEST) == "user", "they are a user now")
+    await asyncio.sleep(5.3)  # welcome_later
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    w = outbox(con, GUEST)
+    ok(len(w) == 1 and w[0][2].startswith("Hi Stranger"), "welcome goes over LXMF", w)
+    bot_sends(con)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    r = await ask(GUEST, "ping", radio=None)
+    ok(r == "pong", "the allowed LXMF person can use commands", r)
+    r = await ask(OWNER, "perms Stranger ping, help, relay, re, post, rooms, join, leave, last, use", radio=None)
+    ok("Stranger can use" in r and "relay" in r, "perms on an LXMF person", r)
+    ok(L.commands_for("user", L.LXMF_PREFIX + GUEST)[:3], "their own list is used")
+
+    # --- relay between LXMF people; held when they can't be reached ---
+    r = await ask(OWNER, "@Stranger hello there", radio=None)
+    ok(r == "", "@name to an LXMF person: queued, no reply", r)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    o = outbox(con, GUEST)
+    ok(len(o) == 1 and o[0][2] == "[Ken] hello there", "relay goes to them over LXMF", o)
+    bot_sends(con, "failed", peer=GUEST)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    ok(dstates(con, GUEST)[-1] == "parked" and
+       con.execute("SELECT parked FROM users WHERE lxmf_hash = ?", (GUEST,)).fetchone()[0] == 1,
+       "lxmf_bot says failed: parked", dstates(con, GUEST))
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    o = outbox(con, OWNER)
+    ok(len(o) == 1 and "is away" in o[0][2], "the sender hears they're away (over LXMF)", o)
+    bot_sends(con)
+    r = await ask(GUEST, "re thanks!", radio=None)  # they're back: resumes, then answers
+    ok(r == "", "re from the LXMF person", r)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    o = outbox(con, GUEST)
+    ok(len(o) == 1 and o[0][2].endswith("hello there"), "heard again: the held relay goes (with its time)", o)
+    o2 = outbox(con, OWNER)
+    ok(len(o2) == 1 and o2[0][2] == "[Stranger] thanks!", "their re reaches the owner over LXMF", o2)
+    bot_sends(con)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step(); E.lxmf_step()
+    o = outbox(con, OWNER)
+    ok(len(o) == 1 and o[0][2].startswith("Delivered to Stranger") and "(was held)" in o[0][2],
+       "and hears when the held one got through", o)
+    bot_sends(con)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+
+    # --- rooms over LXMF ---
+    r = await ask(OWNER, "radd lx", radio=None)
+    ok("lx" in r, "owner makes a room over LXMF", r)
+    r = await ask(GUEST, "join lx", radio=None)
+    ok("lx" in r.lower(), "the LXMF person joins it", r)
+    r = await ask(OWNER, ">lx hi all", radio=None)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    o = outbox(con, GUEST)
+    ok(len(o) == 1 and "hi all" in o[0][2], "room post reaches the LXMF member", o)
+    bot_sends(con, "node")
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    route = con.execute("SELECT q.state, d.state FROM deliveries d JOIN lxmf_queue q ON q.id = d.lxmf_row"
+                        " ORDER BY d.id DESC LIMIT 1").fetchone()
+    ok(route == ("node", "acked"), "left at the propagation node counts as delivered", route)
+    r = await ask(GUEST, "use lx", radio=None)
+    r = await ask(GUEST, "plain words to the room", radio=None)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    o = outbox(con, OWNER)
+    ok(len(o) == 1 and "plain words to the room" in o[0][2], "use ROOM: plain text posts there over LXMF", o)
+    bot_sends(con)
+    r = await ask(OWNER, "stop", radio=None)
+    ok(r == "No playback to stop.", "stop over LXMF", r)
+    r = await ask(OWNER, "users", radio=None)
+    ok("Stranger" in r, "users lists the LXMF person", r)
 
 
 asyncio.run(main())

@@ -73,10 +73,13 @@ def find_users(db, arg: str) -> list[tuple[int, str, str]]:
     arg = arg.strip()
     if not arg or db.state is None:
         return []
-    q = "SELECT id, name, COALESCE(pubkey, '') FROM users WHERE "
+    q = "SELECT id, name, COALESCE(addr, '') FROM users WHERE "
     low = arg.lower()
+    if low.startswith("lxmf:"):
+        low = low[5:]
     if len(low) >= 6 and all(c in "0123456789abcdef" for c in low):
         hits = db.state.execute(q + "pubkey >= ? AND pubkey < ?", (low, low + "g")).fetchall()
+        hits += db.state.execute(q + "lxmf_hash >= ? AND lxmf_hash < ?", (low, low + "g")).fetchall()
         if hits:
             return hits
     for cond in ("alias = ? COLLATE NOCASE", "name = ? COLLATE NOCASE"):
@@ -93,7 +96,7 @@ def pick(db, arg: str) -> tuple[tuple | None, str | None]:
     if not hits:
         return None, f"I don't know '{arg[:20]}'. They need to DM me or advert first."
     if len(hits) > 1:
-        return None, ("More than one: " + ", ".join(f"{n} {k[:8]}" for _, n, k in hits[:5])
+        return None, ("More than one: " + ", ".join(f"{n} {k.removeprefix('lxmf:')[:8]}" for _, n, k in hits[:5])
                       + ". Use a key prefix.")
     return hits[0], None
 

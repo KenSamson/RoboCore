@@ -1,10 +1,15 @@
-"""Round-robin delivery engine for MeshCore DMs (spec section 6).
+"""Round-robin delivery engine for MeshCore DMs and LXMF (spec section 6).
 
 Every DM the bot sends goes through here:
 
-    engine.enqueue(pubkey, name, text, "reply")   -> queued in robocore.db
+    engine.enqueue(key, name, text, "reply")   -> queued in robocore.db
 
-and `engine.run(mc)` sends them:
+`key` is a MeshCore public key (64 hex) or 'lxmf:' + an LXMF address
+(users.addr). MeshCore deliveries are sent by `engine.run(mc)` (below);
+LXMF deliveries by `engine.lxmf_step()`, called every second by the
+listener whether or not the radio is connected (see "LXMF" further down).
+
+MeshCore:
 
 - **One in flight per person, in order.** The next message to Bob goes only
   after the current one is ACKed (or given up). Order within a person's
@@ -33,6 +38,13 @@ and `engine.run(mc)` sends them:
   front of the text: `12/9 2:25p Report: ...`. Playback lines carry
   their own times and are left alone.
 
+LXMF: one message in flight per person, in order, no airtime ticks, no
+byte limit (a playback's parts go as one message). The answer is handed to
+lxmf_bot.py through lxmf_queue (deliveries.lxmf_row); lxmf_bot sends it
+direct, else via the propagation node. 'delivered' and 'node' (waiting at
+the propagation node) count as delivered; 'failed' parks the person like a
+MeshCore noack, and they resume when they next message the bot.
+
 Log lines keep their old shape (`OUT reply ... sent direct ack=..`,
 `OUT retry`, `IN ack`, `OUT noack`), plus `queue` events for parked /
 resumed / expired.
@@ -46,6 +58,8 @@ import time
 import uuid
 
 from meshcore import EventType
+
+import lxmfq
 
 # what the log calls it -> (messages.kind, priority; 0 goes first)
 KINDS = {
@@ -62,6 +76,16 @@ KINDS = {
 MAX_ATTEMPT = 2   # attempt numbers 0 (first), 1 (same route), 2 (flood)
 ACTIVE = ("queued", "inflight", "parked")
 NO_LATE_PREFIX = {"playback"}   # these carry their own times
+LXMF_BATCH = 60                  # playback parts joined into one LXMF message, at most
+LXMF = "lxmf:"
+
+
+def is_lxmf(key: str | None) -> bool:
+    return bool(key) and key.startswith(LXMF) and lxmfq.is_addr(key[len(LXMF):])
+
+
+def valid_key(key: str | None) -> bool:
+    return bool(key) and (len(key) == 64 or is_lxmf(key))
 
 
 def short_time(ts: int) -> str:
@@ -94,6 +118,7 @@ class DeliveryEngine:
         self.on_room_done = None       # callback(message_id) when a room post has settled
         self.on_relay = None           # callback(delivery row, 'held'|'acked') for relays
         self.ensure_contact = None     # async (pubkey) -> bool: put them on the radio if missing
+        self.last_lxmf_house = 0.0
         self.load_settings()
 
     # ---------- settings ----------
@@ -143,7 +168,13 @@ class DeliveryEngine:
                                  author_id) == 1
 
     def user_id(self, pubkey: str, name: str) -> int | None:
-        """users.id for a MeshCore key (adds a guest row if new)."""
+        """users.id for a MeshCore key or 'lxmf:<address>' (adds a guest row if new)."""
+        if is_lxmf(pubkey):
+            h = pubkey[len(LXMF):]
+            self.sql.execute(
+                "INSERT INTO users (kind, lxmf_hash, name, role) VALUES ('lxmf', ?, ?, 'guest')"
+                " ON CONFLICT(lxmf_hash) DO NOTHING", (h, name or h[:12]))
+            return self.sql.execute("SELECT id FROM users WHERE lxmf_hash = ?", (h,)).fetchone()[0]
         self.sql.execute(
             "INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, 'guest')"
             " ON CONFLICT(pubkey) DO NOTHING", (pubkey, name or pubkey[:12]))
@@ -155,8 +186,9 @@ class DeliveryEngine:
                      author_id: int | None = None) -> int:
         """Queue several DMs to one person, in order, in one transaction.
         Returns how many were queued (0 = none: no DB or no full key)."""
-        if self.sql is None or not pubkey or len(pubkey) != 64 or not texts:
+        if self.sql is None or not valid_key(pubkey) or not texts:
             return 0
+        lx = is_lxmf(pubkey)
         mkind, prio = KINDS.get(kind, ("dm", 1))
         if priority is not None:
             prio = priority
@@ -174,8 +206,9 @@ class DeliveryEngine:
                          text, prio, request_id, now, now + self.ttl_s))
                     self.sql.execute(
                         "INSERT INTO deliveries (message_id, recipient_id, transport, radio_id,"
-                        " priority, created_at) VALUES (?, ?, 'meshcore', ?, ?, ?)",
-                        (mid, uid, self.db.radio_id, prio, now))
+                        " priority, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        (mid, uid, "lxmf" if lx else "meshcore",
+                         None if lx else self.db.radio_id, prio, now))
         except Exception as exc:
             self.db._fail("queue", exc)
             return 0
@@ -205,11 +238,13 @@ class DeliveryEngine:
                         " VALUES (?, ?, 'room', ?, ?, ?, ?, ?, ?, ?, ?)",
                         (mid, mkind, author_id, author_label, room_id, seq, text, prio, now,
                          now + (ttl_s or self.ttl_s)))
-                for uid in recipients:
+                for uid in recipients:  # each by their own transport
                     self.sql.execute(
                         "INSERT INTO deliveries (message_id, recipient_id, transport, radio_id,"
-                        " priority, created_at) VALUES (?, ?, 'meshcore', ?, ?, ?)",
-                        (mid, uid, self.db.radio_id, prio, now))
+                        " priority, created_at)"
+                        " SELECT ?, id, CASE kind WHEN 'lxmf' THEN 'lxmf' ELSE 'meshcore' END,"
+                        " CASE kind WHEN 'lxmf' THEN NULL ELSE ? END, ?, ? FROM users WHERE id = ?",
+                        (mid, self.db.radio_id, prio, now, uid))
         except Exception as exc:
             self.db._fail("queue room", exc)
             return 0
@@ -252,13 +287,13 @@ class DeliveryEngine:
             n = self.sql.execute(
                 "UPDATE deliveries SET state = 'cancelled', last_error = 'stopped'"
                 " WHERE state IN ('queued', 'parked') AND recipient_id ="
-                "  (SELECT id FROM users WHERE pubkey = ?)"
+                "  (SELECT id FROM users WHERE addr = ?)"
                 " AND message_id IN (SELECT id FROM messages WHERE log_kind = ?)",
                 (pubkey, kind)).rowcount
             self.sql.execute(
                 "UPDATE playback_requests SET state = 'stopped', finished_at = unixepoch()"
                 " WHERE state IN ('queued', 'sending') AND user_id ="
-                "  (SELECT id FROM users WHERE pubkey = ?)", (pubkey,))
+                "  (SELECT id FROM users WHERE addr = ?)", (pubkey,))
         return n
 
     # ---------- the loop ----------
@@ -309,8 +344,8 @@ class DeliveryEngine:
             asyncio.get_running_loop().call_later(wait, self.wake.set)
             return
         due = self.sql.execute(
-            "SELECT id FROM deliveries WHERE state = 'inflight' AND next_try_at <= ?"
-            " ORDER BY next_try_at LIMIT 1", (now,)).fetchone()
+            "SELECT id FROM deliveries WHERE state = 'inflight' AND transport = 'meshcore'"
+            " AND next_try_at <= ? ORDER BY next_try_at LIMIT 1", (now,)).fetchone()
         if due:
             await self.timed_out(due[0])
             return
@@ -321,7 +356,8 @@ class DeliveryEngine:
     def pick(self) -> int | None:
         """Head of the queue of the next person in the ring."""
         inflight = self.sql.execute(
-            "SELECT count(*) FROM deliveries WHERE state = 'inflight'").fetchone()[0]
+            "SELECT count(*) FROM deliveries WHERE state = 'inflight' AND transport = 'meshcore'"
+        ).fetchone()[0]
         if inflight >= self.max_inflight:
             return None
         ready = self.sql.execute(
@@ -340,16 +376,16 @@ class DeliveryEngine:
         self.last_rid = rid
         row = self.sql.execute(
             "SELECT id FROM deliveries WHERE recipient_id = ? AND state = 'queued'"
-            " ORDER BY priority, id LIMIT 1", (rid,)).fetchone()
+            " AND transport = 'meshcore' ORDER BY priority, id LIMIT 1", (rid,)).fetchone()
         return row[0] if row else None
 
     def _row(self, did: int) -> dict | None:
         cur = self.sql.execute(
             "SELECT d.id, d.state, d.attempts, d.route, d.sent_ts, d.sent_at, d.ack_codes,"
-            " d.recipient_id, d.created_at, d.prefix, m.text,"
-            " m.id AS message_id, m.room_id, m.room_seq, m.author_id,"
+            " d.recipient_id, d.created_at, d.prefix, d.transport, d.lxmf_row, m.text,"
+            " m.id AS message_id, m.room_id, m.room_seq, m.author_id, m.request_id,"
             " COALESCE(m.log_kind, m.kind) AS kind,"
-            " u.pubkey, u.name"
+            " u.addr AS pubkey, u.name"
             " FROM deliveries d JOIN messages m ON m.id = d.message_id"
             " JOIN users u ON u.id = d.recipient_id WHERE d.id = ?", (did,))
         r = cur.fetchone()
@@ -542,7 +578,7 @@ class DeliveryEngine:
             return
         try:
             row = self.sql.execute(
-                "SELECT id, name FROM users WHERE pubkey >= ? AND pubkey < ? AND parked = 1",
+                "SELECT id, name FROM users WHERE addr >= ? AND addr < ? AND parked = 1",
                 (pubkey.lower(), pubkey.lower() + "g")).fetchone()
             if not row:
                 return
@@ -621,4 +657,104 @@ class DeliveryEngine:
         if self.sql is None:
             return []
         return self.sql.execute(
-            "SELECT id, name, pubkey FROM users WHERE parked = 1 ORDER BY name").fetchall()
+            "SELECT id, name, addr FROM users WHERE parked = 1 ORDER BY name").fetchall()
+
+    # ---------- LXMF ----------
+
+    def lxmf_step(self) -> None:
+        """Results from lxmf_bot first, then the next message to each LXMF
+        person with nothing in flight. Called every second by the listener,
+        radio or not; also does the housekeeping while the radio is away."""
+        if self.sql is None:
+            return
+        now = time.time()
+        if self.mc is None and now - self.last_lxmf_house >= 60:
+            self.last_lxmf_house = now
+            self.housekeeping()
+        try:
+            done = self.sql.execute(
+                "SELECT d.id, q.state FROM deliveries d JOIN lxmf_queue q ON q.id = d.lxmf_row"
+                " WHERE d.transport = 'lxmf' AND d.state = 'inflight'"
+                " AND q.state IN ('delivered', 'node', 'failed') ORDER BY d.id").fetchall()
+        except Exception as exc:
+            self.db._fail("lxmf results", exc)
+            return
+        for did, st in done:
+            if st == "failed":
+                self._lxmf_failed(did)
+            else:  # route stays NULL (direct/flood are MeshCore's); lxmf_queue says which
+                self.delivered(did, None)
+        ready = self.sql.execute(
+            "SELECT d.recipient_id, MIN(d.priority) FROM deliveries d"
+            " CROSS JOIN users u ON u.id = d.recipient_id"
+            " WHERE d.state = 'queued' AND d.transport = 'lxmf' AND u.parked = 0"
+            "  AND NOT EXISTS (SELECT 1 FROM deliveries x WHERE x.recipient_id = d.recipient_id"
+            "                  AND x.state = 'inflight' AND x.transport = 'lxmf')"
+            " GROUP BY d.recipient_id ORDER BY d.recipient_id LIMIT 20").fetchall()
+        for rid, _ in ready:
+            try:
+                self._lxmf_send(rid)
+            except Exception as exc:
+                self.log(f"lxmf delivery error: {exc}")
+
+    def _lxmf_send(self, rid: int) -> None:
+        row = self.sql.execute(
+            "SELECT id FROM deliveries WHERE recipient_id = ? AND state = 'queued'"
+            " AND transport = 'lxmf' ORDER BY priority, id LIMIT 1", (rid,)).fetchone()
+        if not row:
+            return
+        d = self._row(row[0])
+        if d is None or not is_lxmf(d["pubkey"]):
+            self._update(row[0], state="failed", last_error="no LXMF address")
+            return
+        dids = [d["id"]]
+        texts = [d["text"]]
+        if d["request_id"]:  # a playback: its waiting parts go as one message
+            more = self.sql.execute(
+                "SELECT d.id, m.text FROM deliveries d JOIN messages m ON m.id = d.message_id"
+                " WHERE d.recipient_id = ? AND d.state = 'queued' AND d.transport = 'lxmf'"
+                " AND m.request_id = ? AND d.id != ? ORDER BY d.priority, d.id LIMIT ?",
+                (rid, d["request_id"], d["id"], LXMF_BATCH - 1)).fetchall()
+            dids += [i for i, _ in more]
+            texts += [t for _, t in more]
+        now = time.time()
+        late = (self.late_after_s > 0 and d["kind"] not in NO_LATE_PREFIX
+                and now - d["created_at"] > self.late_after_s)
+        prefix = short_time(d["created_at"]) + " " if late else ""
+        text = prefix + "\n".join(texts)
+        with self.tx():
+            qid = lxmfq.put_out(self.sql, d["pubkey"][len(LXMF):], text)
+            if qid is None:
+                raise RuntimeError("couldn't queue for lxmf_bot")
+            for i in dids:
+                self.sql.execute(
+                    "UPDATE deliveries SET state = 'inflight', attempts = attempts + 1, route = NULL,"
+                    " sent_at = COALESCE(sent_at, ?), sent_ts = ?, lxmf_row = ?, prefix = ?,"
+                    " next_try_at = NULL, last_error = NULL WHERE id = ?",
+                    (int(now), int(now), qid, prefix, i))
+        key = d["pubkey"][len(LXMF):len(LXMF) + 12]
+        parts = f" ({len(dids)} parts)" if len(dids) > 1 else ""
+        self.log(f"-> {d['name']} (lxmf){parts}: {text[:100]!r}")
+        self.msglog("OUT", d["kind"], d["name"], "lxmf:" + key, text, f"lxmf queued row={qid}{parts}")
+
+    def _lxmf_failed(self, did: int) -> None:
+        d = self._row(did)
+        if d is None or d["state"] != "inflight":
+            return
+        key = (d["pubkey"] or "")[:17]
+        self.log(f"   NOT delivered to {d['name']} over LXMF (direct and propagation node failed)")
+        self.msglog("OUT", "noack", d["name"], key, d["text"][:60], f"lxmf failed ({d['kind']})")
+        if self.park:
+            self._update(did, state="parked", attempts=0, lxmf_row=None, last_error="lxmf failed")
+            self.sql.execute("UPDATE users SET parked = 1 WHERE id = ?", (d["recipient_id"],))
+            waiting = self.sql.execute(
+                "SELECT count(*) FROM deliveries WHERE recipient_id = ? AND state IN "
+                "('queued', 'parked')", (d["recipient_id"],)).fetchone()[0]
+            self.log(f"   {d['name']} parked: {waiting} message(s) wait until heard again")
+            self.db.event("queue", "sys", peer_name=d["name"], peer_key=key,
+                          text=f"parked {d['name']}: {waiting} waiting", transport="lxmf",
+                          info={"delivery": did})
+            self._relay_event(d, "held")
+        else:
+            self._update(did, state="failed", last_error="lxmf failed")
+        self._room_progress(d)

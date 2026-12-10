@@ -289,19 +289,26 @@ class RoboDB:
         return row[0] if row else None
 
     def set_role(self, pubkey: str, name: str, role: str, by: str) -> str | None:
-        """Set a MeshCore user's role; returns the old role ('' if new).
-        None means it couldn't be saved."""
-        if self.state is None or len(pubkey) != 64:
+        """Set a user's role by MeshCore key or 'lxmf:<address>'; returns the
+        old role ('' if new). None means it couldn't be saved."""
+        lx = pubkey.startswith("lxmf:") and len(pubkey) == 37
+        if self.state is None or not (len(pubkey) == 64 or lx):
             return None
         try:
-            row = self.state.execute("SELECT role FROM users WHERE pubkey = ?",
+            row = self.state.execute("SELECT role FROM users WHERE addr = ?",
                                      (pubkey,)).fetchone()
             old = row[0] if row else ""
-            self.state.execute(
-                "INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, ?)"
-                " ON CONFLICT(pubkey) DO UPDATE SET role = excluded.role,"
-                "  name = excluded.name",
-                (pubkey, name or pubkey[:12], role))
+            if lx:
+                self.state.execute(
+                    "INSERT INTO users (kind, lxmf_hash, name, role) VALUES ('lxmf', ?, ?, ?)"
+                    " ON CONFLICT(lxmf_hash) DO UPDATE SET role = excluded.role",
+                    (pubkey[5:], name or pubkey[5:17], role))
+            else:
+                self.state.execute(
+                    "INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, ?)"
+                    " ON CONFLICT(pubkey) DO UPDATE SET role = excluded.role,"
+                    "  name = excluded.name",
+                    (pubkey, name or pubkey[:12], role))
         except Exception as exc:
             self._fail("set role", exc)
             return None
@@ -317,7 +324,7 @@ class RoboDB:
             return []
         try:
             return [tuple(r) for r in self.state.execute(
-                f"SELECT name, substr(pubkey, 1, 12), role FROM users WHERE role IN"
+                f"SELECT name, substr(addr, 1, 12), role FROM users WHERE role IN"
                 f" ({','.join('?' * len(roles))}) ORDER BY name COLLATE NOCASE", roles)]
         except Exception as exc:
             self._fail("users", exc)

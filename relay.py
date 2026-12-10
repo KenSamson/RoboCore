@@ -58,7 +58,8 @@ def check(db, uid: int, bot_role: str, to: tuple, text: str, max_bytes: int,
     if ban and ban[1] == "all" and bot_role != "owner":
         return members.ban_text(ban, "relays"), ""
     role = db.state.execute("SELECT role FROM users WHERE id = ?", (to_id,)).fetchone()
-    if not to_key or len(to_key) != 64 or (role and role[0] == "blocked") or not has_contact:
+    reachable = to_key and (len(to_key) == 64 or to_key.startswith("lxmf:"))
+    if not reachable or (role and role[0] == "blocked") or not has_contact:
         return (f"I can't reach {to_name}: they're not in my contacts. "
                 f"They need to send an advert or DM me."), ""
     text = " ".join(text.split())
@@ -82,7 +83,7 @@ def check(db, uid: int, bot_role: str, to: tuple, text: str, max_bytes: int,
 def last_from(db, uid: int) -> tuple | None:
     """Who last relayed to this person (for `re`): (id, name, pubkey)."""
     return db.state.execute(
-        "SELECT u.id, u.name, u.pubkey FROM deliveries d JOIN messages m ON m.id = d.message_id"
+        "SELECT u.id, u.name, u.addr FROM deliveries d JOIN messages m ON m.id = d.message_id"
         " JOIN users u ON u.id = m.author_id WHERE d.recipient_id = ? AND m.log_kind = 'relay'"
         " ORDER BY d.id DESC LIMIT 1", (uid,)).fetchone()
 
@@ -107,7 +108,7 @@ def notice(db, d: dict, event: str) -> tuple[str, str] | None:
     (author pubkey, text) or None. `d` is the engine's delivery row."""
     if not d.get("author_id"):
         return None
-    a = db.state.execute("SELECT pubkey, receipts FROM users WHERE id = ?",
+    a = db.state.execute("SELECT addr, receipts FROM users WHERE id = ?",
                          (d["author_id"],)).fetchone()
     if not a or not a[0]:
         return None

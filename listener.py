@@ -732,14 +732,22 @@ CHAN_COMMANDS = {"!info", "!help"}
 
 # ---------- people: allow / deny / block / users ----------
 
-def find_people(mc: MeshCore, arg: str) -> list[tuple[str, str]]:
-    """(full key, name) of chat contacts matching a name or a key prefix.
-    Exact name first (any case), then names starting with it."""
+def find_people(mc: MeshCore | None, arg: str) -> list[tuple[str, str]]:
+    """(full key, name) of chat contacts on the radio, plus LXMF people the
+    bot has heard from (key 'lxmf:<address>'), matching a name or a key /
+    address prefix. Exact name first (any case), then names starting with it."""
     arg = arg.strip()
-    people = [(k, c.get("adv_name") or k[:12]) for k, c in (mc.contacts or {}).items()
+    people = [(k, c.get("adv_name") or k[:12]) for k, c in ((mc.contacts if mc else None) or {}).items()
               if c.get("type", 1) == 1 and len(k) == 64]
-    if re.fullmatch(r"[0-9a-fA-F]{6,64}", arg):
-        hits = [p for p in people if p[0].startswith(arg.lower())]
+    if db.state is not None:
+        try:
+            people += [(LXMF_PREFIX + h, n) for h, n in db.state.execute(
+                "SELECT lxmf_hash, name FROM users WHERE kind = 'lxmf' AND lxmf_hash IS NOT NULL")]
+        except Exception as exc:
+            log(f"find people: {exc}")
+    bare = arg[len(LXMF_PREFIX):] if arg.lower().startswith(LXMF_PREFIX) else arg
+    if re.fullmatch(r"[0-9a-fA-F]{6,64}", bare):
+        hits = [p for p in people if p[0].removeprefix(LXMF_PREFIX).startswith(bare.lower())]
         if hits:
             return hits
     exact = [p for p in people if p[1].lower() == arg.lower()]
@@ -758,7 +766,8 @@ async def pick_person(mc: MeshCore, msg: dict,
     if len(parts) < 2:
         return f"Usage: {word} <name or key prefix>"
     try:
-        await mc.ensure_contacts()
+        if mc is not None:
+            await mc.ensure_contacts()
     except Exception:
         pass
     hits = find_people(mc, parts[1])
@@ -766,16 +775,19 @@ async def pick_person(mc: MeshCore, msg: dict,
         return (f"No contact '{parts[1][:20]}'. They need to advert first "
                 f"(or use their key prefix).")
     if len(hits) > 1:
-        names = ", ".join(f"{n} {k[:8]}" for k, n in hits[:5])
+        names = ", ".join(f"{n} {k.removeprefix(LXMF_PREFIX)[:8]}" for k, n in hits[:5])
         return f"More than one: {names}. Use: {word} <key prefix>"[:MAX_REPLY]
     return hits[0]
 
 
-async def welcome_later(mc: MeshCore, prefix: str, name: str) -> None:
+async def welcome_later(mc: MeshCore | None, key: str, name: str) -> None:
     await asyncio.sleep(5)  # after the owner's reply
-    me = _self_info.get("name") or "the bot"
-    await send_dm(mc, prefix, f"Hi {name}, you can now use {me}. Send help "
-                  f"for commands, info for channels.", "welcome")
+    me = _self_info.get("name") or db.get("lxmf", "display_name") or "the bot"
+    text = f"Hi {name}, you can now use {me}. Send help for commands, info for channels."
+    if key.startswith(LXMF_PREFIX) or mc is None:
+        engine.enqueue(key, name, text, "welcome")  # over LXMF, or queued for the radio
+    else:
+        await send_dm(mc, key[:12], text, "welcome")
 
 
 async def change_role(mc: MeshCore, msg: dict, role: str) -> str | list[str]:
@@ -783,8 +795,8 @@ async def change_role(mc: MeshCore, msg: dict, role: str) -> str | list[str]:
     if isinstance(person, str):
         return person
     key, name = person
-    if key[:12] in ALLOWED_SENDERS:
-        return f"{name} is an owner ([bot] allowed_senders); not changed"
+    if key[:12] in ALLOWED_SENDERS or key.removeprefix(LXMF_PREFIX) in lxmf_owners():
+        return f"{name} is an owner; not changed"
     by = msg.get("_sender_name") or "?"
     old = db.set_role(key, name, role, by)
     if old is None:
@@ -796,12 +808,13 @@ async def change_role(mc: MeshCore, msg: dict, role: str) -> str | list[str]:
         db.unset(f"user:{key[:12]}", "commands", by)
     if role == "user":
         if db.get_bool("bot", "welcome_on_allow", True):
-            asyncio.create_task(welcome_later(mc, key[:12], name))
-        out = pack(commands_for("user", key[:12]), f"{name} ({key[:8]}) allowed: ")
+            asyncio.create_task(welcome_later(mc, key, name))
+        out = pack(commands_for("user", key[:12]), f"{name} ({key.removeprefix(LXMF_PREFIX)[:8]}) allowed: ")
         return out if len(out) > 1 else out[0]
+    short = key.removeprefix(LXMF_PREFIX)[:8]
     if role == "blocked":
-        return f"{name} ({key[:8]}) blocked: the bot ignores them. deny {name} to undo"
-    return f"{name} ({key[:8]}) is back to guest: {', '.join(commands_for('guest'))} only"
+        return f"{name} ({short}) blocked: the bot ignores them. deny {name} to undo"
+    return f"{name} ({short}) is back to guest: {', '.join(commands_for('guest'))} only"
 
 
 async def cmd_allow(mc: MeshCore, msg: dict) -> str | list[str]:
@@ -839,7 +852,8 @@ async def cmd_perms(mc: MeshCore, msg: dict) -> str | list[str]:
         return person
     key, name = person
     prefix = key[:12]
-    role = sender_role(prefix)
+    role = (lxmf_role(key[len(LXMF_PREFIX):]) if key.startswith(LXMF_PREFIX)
+            else sender_role(prefix))
     if not is_list:
         own = own_commands(prefix)
         what = ", ".join(commands_for(role, prefix)) or "nothing"
@@ -862,7 +876,7 @@ async def cmd_perms(mc: MeshCore, msg: dict) -> str | list[str]:
         if db.set_role(key, name, "user", by) is None:
             return "Could not save it (database problem, see listener.log)"
         if db.get_bool("bot", "welcome_on_allow", True):
-            asyncio.create_task(welcome_later(mc, prefix, name))
+            asyncio.create_task(welcome_later(mc, key, name))
     log(f"   perms for {name} ({prefix}) set by {by}: {last}")
     return pack(commands_for("user", prefix), f"{name} can use: ")[0]
 
@@ -1101,7 +1115,7 @@ def on_relay(d: dict, event: str) -> None:
     n = relay.notice(db, d, event)
     if n:
         pubkey, text = n
-        row = db.state.execute("SELECT name FROM users WHERE pubkey = ?", (pubkey,)).fetchone()
+        row = db.state.execute("SELECT name FROM users WHERE addr = ?", (pubkey,)).fetchone()
         engine.enqueue(pubkey, row[0] if row else pubkey[:12], text, "receipt")
 
 
@@ -1109,8 +1123,10 @@ async def _relay_to(mc: MeshCore, msg: dict, to: tuple, text: str) -> str | list
     uid = sender_uid(mc, msg)
     if uid is None:
         return "Relays need the database and your full contact (send an advert)."
-    has_contact = (mc.get_contact_by_key_prefix((to[2] or "")[:12]) is not None
-                   or contacts.known(db, to[2] or ""))  # re-added when it's sent
+    key = to[2] or ""
+    has_contact = (key.startswith(LXMF_PREFIX)  # LXMF: no contact list
+                   or (mc is not None and mc.get_contact_by_key_prefix(key[:12]) is not None)
+                   or contacts.known(db, key))  # re-added when it's sent
     err, out = relay.check(db, uid, msg.get("_role", "user"), to, text, MAX_REPLY, has_contact)
     if err:
         return err
@@ -1184,7 +1200,7 @@ def on_room_done(message_id: str) -> None:
         return
     if s:
         pubkey, text = s
-        row = db.state.execute("SELECT name FROM users WHERE pubkey = ?", (pubkey,)).fetchone()
+        row = db.state.execute("SELECT name FROM users WHERE addr = ?", (pubkey,)).fetchone()
         engine.enqueue(pubkey, row[0] if row else pubkey[:12], text, "receipt")
 
 
@@ -1258,7 +1274,8 @@ async def cmd_radd(mc: MeshCore, msg: dict) -> str:
     words = (msg.get("text") or "").split()
     if len(words) != 2:
         return "radd NAME (a-z 0-9 _ -, up to 20)"
-    await load_channels(mc)
+    if mc is not None:  # room names mustn't clash with channel names
+        await load_channels(mc)
     return rooms.create(db, words[1], sender_uid(mc, msg), msg.get("_sender_name", "owner"),
                         list(_channels.values()))
 
@@ -1296,12 +1313,9 @@ async def cmd_kick(mc: MeshCore, msg: dict) -> str:
 
 
 async def _room_playback(mc: MeshCore, msg: dict, mode: str, r: dict, words: list[str]) -> str:
-    prefix = msg.get("pubkey_prefix", "")
-    contact = mc.get_contact_by_key_prefix(prefix)
-    pubkey = (contact or {}).get("public_key", "")
+    pubkey, name = sender_key(mc, msg)
     if not pubkey or db.state is None:
         return "Can't queue playback for you (unknown contact or no database)."
-    name = contact.get("adv_name", prefix)
     uid = engine.user_id(pubkey, name)
     role = msg.get("_role", "user")
     _, num, explicit_all, err = playback.parse(words, mode)
@@ -1358,17 +1372,23 @@ def pack_bar(parts: list[str]) -> list[str]:
     return out + ([cur] if cur else [])
 
 
-def sender_uid(mc: MeshCore, msg: dict) -> int | None:
-    """users.id of whoever sent this DM (None without a DB or full key).
-    None for LXMF senders too: rooms, relay and playback send to users.id
-    over MeshCore, which can't reach them yet."""
-    if msg.get("_lxmf") or mc is None:
-        return None
-    contact = mc.get_contact_by_key_prefix(msg.get("pubkey_prefix", ""))
+def sender_key(mc: MeshCore | None, msg: dict) -> tuple[str, str]:
+    """(key, name) of whoever sent this: the MeshCore public key, or
+    'lxmf:<address>' for LXMF senders (users.addr). ('', name) if unknown."""
+    if msg.get("_lxmf"):
+        return LXMF_PREFIX + msg["_lxmf"], msg.get("_sender_name") or msg["_lxmf"][:12]
+    prefix = msg.get("pubkey_prefix", "")
+    contact = mc.get_contact_by_key_prefix(prefix) if mc is not None else None
     pubkey = (contact or {}).get("public_key", "")
-    if db.state is None or len(pubkey) != 64:
+    return (pubkey if len(pubkey) == 64 else ""), (contact or {}).get("adv_name", prefix)
+
+
+def sender_uid(mc: MeshCore | None, msg: dict) -> int | None:
+    """users.id of whoever sent this (None without a DB or full key)."""
+    key, name = sender_key(mc, msg)
+    if db.state is None or not key:
         return None
-    return engine.user_id(pubkey, contact.get("adv_name", ""))
+    return engine.user_id(key, name)
 
 
 def _args(msg: dict, n: int) -> list[str]:
@@ -1471,15 +1491,12 @@ async def cmd_setinfo(mc: MeshCore, msg: dict) -> str:
 
 async def _playback(mc: MeshCore, msg: dict, mode: str) -> str:
     """last / days: replay a channel to the sender by DM (spec section 13)."""
-    prefix = msg.get("pubkey_prefix", "")
-    contact = mc.get_contact_by_key_prefix(prefix)
-    pubkey = (contact or {}).get("public_key", "")
+    pubkey, name = sender_key(mc, msg)
     if not pubkey or db.state is None:
         return "Can't queue playback for you (unknown contact or no database)."
     words = (msg.get("text") or "").split()[1:]
     if words and find_channel(words[0]) is None and _room(words[0]):
         return await _room_playback(mc, msg, mode, _room(words[0]), words)
-    name = contact.get("adv_name", prefix)
     uid = engine.user_id(pubkey, name)
     plan = playback.request(db, mode=mode, words=(msg.get("text") or "").split()[1:],
                             find_channel=find_channel, role=msg.get("_role", "user"),
@@ -1503,8 +1520,7 @@ async def cmd_days(mc: MeshCore, msg: dict) -> str:
 
 async def cmd_stop(mc: MeshCore, msg: dict) -> str:
     """stop: cancel the rest of my playback."""
-    contact = mc.get_contact_by_key_prefix(msg.get("pubkey_prefix", ""))
-    n = engine.cancel((contact or {}).get("public_key", ""), "playback")
+    n = engine.cancel(sender_key(mc, msg)[0], "playback")
     return f"Stopped: {n} playback message(s) cancelled." if n else "No playback to stop."
 
 
@@ -1670,21 +1686,26 @@ COMMANDS = {
 # and puts the answers back for lxmf_bot to send. It runs whether or not
 # the radio is connected; commands that need the radio say so.
 
-# Commands that work over LXMF. Left out: the ones that queue MeshCore DMs
-# to the sender (playback, rooms posts/membership, relay, receipts,
-# channel membership, profiles) until the delivery engine can send over
-# LXMF (HANDOFF section 8 C1).
+# Commands that work over LXMF: all but `where` (needs a MeshCore contact's
+# position) and `verify` (the code is posted in a MeshCore channel). What
+# they queue (playback, room posts, relays, receipts) goes back over LXMF
+# through the delivery engine.
 LXMF_COMMANDS = {
     "ping", "temp", "status", "channels", "info", "help", "rooms", "who",
     "whois", "fields", "users", "describe", "advert", "reboot", "queue",
     "contacts", "members", "bans", "ban", "unban", "chanpw", "addchan",
     "delchan", "radd", "rdel", "rpw", "rset", "kick", "user", "setinfo",
     "unpark", "allow", "deny", "block", "perms", "member",
+    "last", "days", "stop", "post", "use", "mute", "join", "leave",
+    "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
 }
 # ... and of those, the ones that don't need the radio connected
 RADIO_FREE = {"ping", "temp", "help", "rooms", "who", "whois", "fields",
               "users", "describe", "queue", "members", "bans", "user", "rset",
-              "rpw", "radd", "rdel", "chanpw", "setinfo"}
+              "rpw", "radd", "rdel", "chanpw", "setinfo",
+              "last", "days", "stop", "post", "use", "mute", "join", "leave",
+              "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
+              "allow", "deny", "block", "perms", "unpark", "ban", "unban", "kick", "member"}
 LXMF_PREFIX = "lxmf:"  # msg["pubkey_prefix"] for LXMF senders (roles, own command lists)
 _mc: MeshCore | None = None  # the connected radio, None while it's away
 
@@ -1712,6 +1733,7 @@ async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
     name = row.get("name") or lxmfq.name_of(db.state, peer) or peer[:12]
     prefix = LXMF_PREFIX + peer
     log(f"<- {name} (lxmf {peer[:12]}): {redact(text)!r}")
+    engine.heard(LXMF_PREFIX + peer)  # resumes their parked messages, if any
     word = text.split()[0].lower() if text else ""
     if text.startswith(">") and len(text) > 1:
         word = "post"
@@ -1736,6 +1758,11 @@ async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
     _msgs_since_report += 1
     msg = {"pubkey_prefix": prefix, "text": text, "_lxmf": peer,
            "_sender_name": name, "_role": role}
+    if word not in COMMANDS and "post" in can and db.state is not None:
+        uid = sender_uid(mc, msg)  # plain text with a current room posts there
+        cur = rooms.current(db, uid) if uid else None
+        if cur:
+            word, msg["_room"] = "post", cur
     if word in can and mc is None and word not in RADIO_FREE:
         return f"'{word}' needs the radio, which isn't connected right now."
     try:
@@ -1762,6 +1789,7 @@ async def lxmf_loop() -> None:
                 last_settings = time.monotonic()
                 if _mc is None:  # advert_loop reloads them while the radio is up
                     load_settings()
+            engine.lxmf_step()  # LXMF deliveries: results, then the next ones
             for row in lxmfq.take_in(db.state) if db.state is not None else []:
                 try:
                     reply = await handle_lxmf(_mc, row)
@@ -2121,6 +2149,7 @@ async def run_once() -> None:
         log("radio disconnected")
     finally:
         _mc = None
+        engine.mc = None  # LXMF deliveries carry on; housekeeping moves to lxmf_step
         for task in (adverts, sender):
             if task is not None:
                 task.cancel()
@@ -2136,6 +2165,8 @@ async def main() -> None:
     if not await wait_for_ntp():
         log("NTP not synced; continuing, but radio clock will not be trusted")
 
+    engine.on_room_done = on_room_done  # tell authors how their room posts went
+    engine.on_relay = on_relay          # tell senders when a relay is held / delivered
     lxmf_task = asyncio.create_task(lxmf_loop())  # LXMF commands, radio or not (kept referenced)
     # A missing radio (RoboCore-Two before it has one, or unplugged) is
     # retried every RECONNECT_DELAY_S but logged only when the problem

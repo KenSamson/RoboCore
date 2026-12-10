@@ -332,7 +332,7 @@ def post(db, uid: int, author: str, bot_role: str, name: str, text: str,
         to = [u for (u,) in db.state.execute(
             "SELECT m.user_id FROM room_members m JOIN users u ON u.id = m.user_id"
             " WHERE m.room_id = ? AND m.left_at IS NULL AND m.user_id != ?"
-            " AND (m.muted_until IS NULL OR m.muted_until < ?) AND u.pubkey IS NOT NULL"
+            " AND (m.muted_until IS NULL OR m.muted_until < ?) AND u.addr IS NOT NULL"
             " AND u.role != 'blocked'", (r["id"], uid, now))]
         # the author has it already: their place moves on
         db.state.execute("UPDATE room_members SET last_delivered_seq = MAX(last_delivered_seq, ?)"
@@ -366,7 +366,7 @@ def summary(db, message_id: str) -> tuple[str, str] | None:
     """(author pubkey, text) telling the author how a post went, or None
     (setting `summary`: all / held / no)."""
     m = db.state.execute(
-        "SELECT r.name, m.room_seq, u.pubkey FROM messages m JOIN rooms r ON r.id = m.room_id"
+        "SELECT r.name, m.room_seq, u.addr FROM messages m JOIN rooms r ON r.id = m.room_id"
         " JOIN users u ON u.id = m.author_id WHERE m.id = ?", (message_id,)).fetchone()
     if not m or not m[2]:
         return None
