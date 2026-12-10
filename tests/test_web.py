@@ -78,8 +78,9 @@ async def main():
         u, e = W.setup(db, "Bob", first, "bob", PW, PW); ok(u is None, "the older setup code no longer works", e)
     u, e = W.setup(db, "Bob", second, "b", PW, PW); ok(u is None and "Username" in e, "setup: username too short", e)
     u, e = W.setup(db, "Bob", second, "bob", "short", "short"); ok(u is None and "10 characters" in e, "setup: password too short", e)
-    u, e = W.setup(db, "Ann", second, "bob", PW, PW); ok(u is None and "don't match" in e, "setup: someone else's name with the code", e)
-    u, e = W.setup(db, "Bob", "000000" if second != "000000" else "111111", "bob", PW, PW); ok(u is None, "setup: wrong code", e)
+    u, e = W.setup(db, "Ann", second, "bob", PW, PW); ok(u is None and "no invitation for Ann" in e and "webinvite Ann" in e, "setup: a name with no invitation says so", e)
+    u, e = W.setup(db, "Zelda", second, "bob", PW, PW); ok(u is None and "doesn't know that mesh name" in e, "setup: an unknown mesh name", e)
+    u, e = W.setup(db, "Bob", "000000" if second != "000000" else "111111", "bob", PW, PW); ok(u is None and "code isn't right" in e, "setup: wrong code", e)
     u, e = W.setup(db, "Bob", second, "bob", PW, PW)
     a = W.account(db, uid(BOB))
     ok(u == uid(BOB) and a["state"] == "active" and a["username"] == "bob" and W.check_pw(PW, a["pw_hash"]),

@@ -297,15 +297,24 @@ def setup(db, name: str, code: str, username: str, pw: str, pw2: str) -> tuple[i
     problem = pw_problem(pw, pw2)
     if problem:
         return None, problem
-    uid = None
-    for cand, _, _ in profiles.find_users(db, (name or "").strip())[:6]:
+    uid, found, invited = None, [], False
+    for cand, cname, _ in profiles.find_users(db, (name or "").strip())[:6]:
+        found.append(cname)
         a = account(db, cand)
+        invited = invited or bool(a and a["state"] == "invited")
         if a and a["state"] == "invited" and check_code(db, cand, "setup", code):
             uid = cand
             break
     if uid is None:
-        _event(db, "web setup failed", None, name=(name or "")[:40])
-        return None, "That mesh name and code don't match an invitation (or the code has run out: DM the bot: web)."
+        _event(db, "web setup failed", None, name=(name or "")[:40],
+               why="code" if invited else "no invite" if found else "unknown name")
+        if not found:
+            return None, ("The bot doesn't know that mesh name. Type it as your radio or Sideband shows it "
+                          "(the start of it is enough).")
+        if not invited:
+            return None, (f"There's no invitation for {found[0]} yet. An owner sends webinvite {found[0]} "
+                          "over the mesh; the setup code then comes to you by DM.")
+        return None, "That code isn't right, or it has run out. DM the bot web for a new one."
     other = by_username(db, username)
     if other and other["user_id"] != uid:
         new_code(db, uid, "setup")  # used up; they ask for another with `web`
