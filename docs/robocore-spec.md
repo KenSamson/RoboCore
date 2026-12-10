@@ -1142,7 +1142,7 @@ person's web sessions end.
 | Question | Answer |
 |---|---|
 | Short status command | **`st`** (22.5a) |
-| Who may make a web account | **owners make them** (invite with `webinvite NAME`; 22.8). *Reading: owners create accounts for people, not "only owners have accounts"; confirm* |
+| Who may make a web account | **owners invite people** (confirmed): `webinvite NAME` sends them a setup code; nobody signs themselves up (22.8) |
 | STATREPs from guests | **yes**, anyone may send (22.5b) |
 | Who sees STATREPs | **anyone sees the short form**; full details for owners and the new `statrep` **tag** (22.5b) |
 | HTTPS | **plain HTTP for now**; HTTPS later is a small switch (22.3) |
