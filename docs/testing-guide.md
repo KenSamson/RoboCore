@@ -96,7 +96,7 @@ python tests\run_tests.py -v | Tee-Object test-results.txt
 From the PC, both Pis into one file:
 
 ```powershell
-foreach ($h in "One","Two") { "=== RoboCore-$h"; ssh radiomanalpha@RoboCore-$h.local "cd ~/RoboCore && git pull -q && .venv/bin/python tests/run_tests.py" } | Tee-Object pi-test-results.txt
+& { foreach ($h in "One","Two") { "=== RoboCore-$h"; ssh radiomanalpha@RoboCore-$h.local "cd ~/RoboCore && git pull -q && .venv/bin/python tests/run_tests.py" } } *>&1 | Tee-Object pi-test-results.txt
 ```
 
 (`test-results.txt` and `pi-test-results.txt` land in the repo folder;
@@ -168,7 +168,7 @@ and each WARN or PROBLEM says what to try. The last line counts them;
 Both Pis, saved to a file:
 
 ```powershell
-foreach ($h in "One","Two") { ssh radiomanalpha@RoboCore-$h.local "bash ~/RoboCore/check_live.sh" } | Tee-Object pi-health.txt
+& { foreach ($h in "One","Two") { ssh radiomanalpha@RoboCore-$h.local "bash ~/RoboCore/check_live.sh" } } *>&1 | Tee-Object pi-health.txt
 ```
 
 ---
@@ -211,6 +211,10 @@ About 6 minutes. Look for `FAIL`, `PROBLEM` and the total lines.
   the live check reads their latest results.
 
 ## Adding a test
+
+**Keep this guide current:** when tests are added, removed or changed,
+update the counts and the suite table above (and anything about
+`check_live.sh`) in the same change. CLAUDE.md has this as a standing rule.
 
 Each suite is a plain script in `tests/` that prints `PASS name` /
 `FAIL name` per case and ends with `N/M passed`; the runner picks up any

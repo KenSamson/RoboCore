@@ -124,6 +124,8 @@ tested).
 | `lxmf_send.py` | send one LXMF message from the bot's identity (`--show` = its address; first run makes the identity). **Stop `robocore-lxmf` first** (one router per identity). First announce of a new identity makes a one-time proof-of-work stamp: ~2 min on a Pi Zero, saved after |
 | `check_setup.sh` | read-only check of a Pi against [docs/new-pi-setup.md](docs/new-pi-setup.md); RoboCore-One: 0 missing |
 | `docs/system-overview.md` | **the big picture** with diagrams: MeshCore + LXMF + federation, a MeshCore person on one Pi and a Sideband person on another, parking, rooms, channels, status and gaps |
+| `docs/testing-guide.md` | how the owner runs all tests (`tests/run_tests.py`) and the live health check (`check_live.sh`) on the PC and Pis; **keep its counts and suite table current** |
+| `check_live.sh` | read-only health check of a running Pi (services, radio, peers, queues, errors, backups) |
 | `docs/cloud-backup-plan.md` | **future work:** off-site backups to Mega (concept, design, credentials, steps) |
 | `docs/federation-build.md` | **federation build log**: design, decisions, what's built, gotchas, next steps (read before touching federation) |
 | `docs/user-guide.md` | for people: private channels, new users, **permissions with examples**, commands, logging |

@@ -6,6 +6,8 @@ is the full history (timeline, learnings, commits) — search it as needed.
 [README.md](README.md) is usage; [docs/user-guide.md](docs/user-guide.md)
 is for the people using the bot; [docs/robocore-spec.md](docs/robocore-spec.md)
 is the design for what's not built yet.
+[docs/testing-guide.md](docs/testing-guide.md) is how the owner runs all
+the tests and health checks themselves (PC and Pis).
 [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) is the plan for
 off-site backups to Mega (future work, not built).
 [docs/system-overview.md](docs/system-overview.md) is the big picture:
@@ -90,6 +92,11 @@ ssh radiomanalpha@RoboCore-One.local
 5. Ask the owner to test over the mesh; confirm in the logs.
 6. Update SESSION_NOTES.md (timeline, commit list) and HANDOFF.md (state,
    verified/untested, next) — and the user guide if users see the change.
+7. **Keep [docs/testing-guide.md](docs/testing-guide.md) up to date** (owner's
+   request, 2026-12-10) whenever tests are added, removed or changed: the
+   total case count, the per-suite table (cases and what each covers),
+   new suites or runner options, times, and `check_live.sh` items. Its
+   commands must keep working as written; try any you change.
 
 ## Rules / gotchas (each of these bit us once)
 
