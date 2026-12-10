@@ -99,6 +99,10 @@ ssh radiomanalpha@RoboCore-One.local
    total case count, the per-suite table (cases and what each covers),
    new suites or runner options, times, and `check_live.sh` items. Its
    commands must keep working as written; try any you change.
+8. **When a mesh command is added or changed**, update its entry in
+   `docs/make_command_reference.py` and rebuild the PDF
+   (`python docs/make_command_reference.py`, on the PC; needs
+   `pip install reportlab`). The script stops if a command has no entry.
 
 ## Rules / gotchas (each of these bit us once)
 

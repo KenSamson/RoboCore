@@ -982,6 +982,10 @@ by default.
 
 ## 8. Commands
 
+Every command, with examples, in one printable file:
+[RoboCore-commands.pdf](RoboCore-commands.pdf) (rebuilt from
+`docs/make_command_reference.py`).
+
 **Anyone, in a channel the bot is in**
 
 | Post | Bot answers in the channel |

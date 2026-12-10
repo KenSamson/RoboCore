@@ -7,6 +7,8 @@ store-and-forward relay with rooms and Reticulum links between bots.
 
 | Read | For |
 |---|---|
+| [docs/RoboCore-commands.pdf](docs/RoboCore-commands.pdf) | **every mesh command** with who may use it and examples (printable; built by `docs/make_command_reference.py`) |
+| [docs/rooms-quick-guide.md](docs/rooms-quick-guide.md) | rooms on one page: `rooms`, `join`, `use`, shared rooms (`NAME@Bot`) |
 | [docs/user-guide.md](docs/user-guide.md) | **using the bot**: private channels (Geeks), adding a new person, **permissions with examples**, commands, what's logged |
 | [HANDOFF.md](HANDOFF.md) | **picking the project up**: current state, code map, settings, verified/untested, what's next |
 | [docs/robocore-spec.md](docs/robocore-spec.md) | the design: config, channels, playback, users, rooms, relay, federation, databases |
