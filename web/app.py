@@ -9,6 +9,9 @@ W6: /board (the short form, anyone); for owners and the statrep tag:
 and hasn't reported; owners open and end a STATREP call),
 /statreps/enter/<id> (a report taken by voice), /statreps/review; owners
 only: /people, /people/<id> (role, tags, web account), /fields.
+W7 (owners): /owner (the hub), /seen, /traffic, /channels (channels and
+rooms), /system (check_live.sh as tiles, the queue, peers), /settings,
+/audit.
 
 Runs as its own service (robocore-web: Gunicorn, 1 worker, 4 threads; see
 web/gunicorn_conf.py), next to the listener, on the same robocore.db. It
@@ -43,6 +46,7 @@ import profiles  # noqa: E402
 import rooms  # noqa: E402
 import statrep  # noqa: E402
 import webadmin  # noqa: E402
+import webstats  # noqa: E402
 import webauth  # noqa: E402
 from federation import Federation  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
@@ -83,7 +87,8 @@ def create_app() -> Flask:
                       SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=3600,
                       MAX_CONTENT_LENGTH=64 * 1024)
     app.jinja_env.globals.update(bot_name=socket.gethostname(), csrf=csrf_token, ago=ago, when=when,
-                                 can_detail=can_detail)
+                                 can_detail=can_detail,
+                                 css_v=int((Path(__file__).parent / "static" / "style.css").stat().st_mtime))
 
     @app.before_request
     def before():
@@ -474,6 +479,66 @@ def create_app() -> Flask:
             return redirect(url_for("fields") + "#" + f.get("which", "") + "-" + f.get("field", ""))
         prof, sr = webadmin.field_lists(g.db)
         return render_template("fields.html", s=s, prof=prof, sr=sr)
+
+    # ---------- W7: owners ----------
+
+    @app.get("/owner")
+    def owner():
+        s = need_owner()
+        q = webstats.queue(g.db)
+        n_people = g.db.state.execute("SELECT count(*) FROM users WHERE kind IN ('meshcore', 'lxmf')").fetchone()[0]
+        return render_template("owner.html", s=s, q=q, n_people=n_people)
+
+    @app.get("/seen")
+    def seen():
+        s = need_owner()
+        a = request.args
+        data = webstats.seen(g.db, a.get("t", ""), a.get("role", ""), a.get("hours", 0, type=int), bool(a.get("never")))
+        return render_template("seen.html", s=s, d=data, f=a)
+
+    @app.get("/traffic")
+    def traffic():
+        s = need_owner()
+        days = request.args.get("days", 30, type=int)
+        t = webstats.traffic(g.db, days)
+        charts = {}
+        if not t["empty"]:
+            charts = {"msgs": webstats.stacked(t["msgs"]), "relays": webstats.stacked(t["relays"]),
+                      "hours": webstats.bars(t["hours"], 600, 90)}
+        return render_template("traffic.html", s=s, t=t, c=charts, days=days)
+
+    @app.get("/channels")
+    def channels():
+        s = need_owner()
+        return render_template("channels.html", s=s, d=webstats.channels_rooms(g.db))
+
+    @app.get("/system")
+    def system():
+        s = need_owner()
+        return render_template("system.html", s=s, chk=webstats.system(), q=webstats.queue(g.db))
+
+    @app.route("/settings", methods=["GET", "POST"])
+    def settings():
+        s = need_owner()
+        if request.method == "POST":
+            f = request.form
+            err = webstats.save_setting(g.db, f.get("topic", ""), f.get("field", ""), f.get("value", ""),
+                                        f"{s['name']} (web)")
+            flash(err or f"Saved [{f.get('topic')}] {f.get('field')}. The bot picks it up within a minute.",
+                  "bad" if err else "good")
+            return redirect(url_for("settings", q=request.args.get("q", "")) + "#t-" + f.get("topic", ""))
+        q = request.args.get("q", "").strip().lower()
+        groups = webstats.settings(g.db)
+        if q:
+            groups = [(t, [r for r in rows if q in f"{t} {r['field']} {r['note']}".lower()]) for t, rows in groups]
+            groups = [(t, rows) for t, rows in groups if rows]
+        return render_template("settings.html", s=s, groups=groups, q=q)
+
+    @app.get("/audit")
+    def audit():
+        s = need_owner()
+        rows = webstats.audit(g.db, request.args.get("kind", ""), request.args.get("before", type=int))
+        return render_template("audit.html", s=s, rows=rows, kinds=webstats.AUDIT_KINDS, f=request.args)
 
     @app.post("/me/password")
     def me_password():

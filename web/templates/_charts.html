@@ -1,0 +1,36 @@
+{# Inline SVG charts (no JavaScript). c = webstats.stacked(...) or webstats.bars(...) #}
+{% macro stacked(c, labels, title) %}
+<figure class="chart">
+  <svg viewBox="0 0 {{ c.w }} {{ c.h + 16 }}" role="img" aria-label="{{ title }}">
+    <line class="axis" x1="0" y1="{{ c.h }}" x2="{{ c.w }}" y2="{{ c.h }}"></line>
+    <text class="tick" x="2" y="10">{{ c.top }}</text>
+    {% for col in c.cols %}
+      {% for sg in col.segs %}<rect class="s{{ sg.c }}" x="{{ col.x }}" y="{{ sg.y }}" width="{{ col.w }}" height="{{ sg.h }}"><title>{{ sg.name }}: {{ sg.v }}</title></rect>{% endfor %}
+      {% if loop.revindex0 % 7 == 0 %}<text class="tick{{ ' end' if loop.last }}" x="{{ col.x + col.w if loop.last else col.x }}" y="{{ c.h + 13 }}">{{ labels[loop.index0][5:] }}</text>{% endif %}
+    {% endfor %}
+  </svg>
+  <figcaption>{% for n in c.names %}<span class="key"><span class="sw s{{ loop.index0 }}"></span>{{ n }}</span>{% endfor %}</figcaption>
+</figure>
+{% endmacro %}
+
+{% macro bars(c, labels, title) %}
+<figure class="chart">
+  <svg viewBox="0 0 {{ c.w }} {{ c.h + 16 }}" role="img" aria-label="{{ title }}">
+    <line class="axis" x1="0" y1="{{ c.h }}" x2="{{ c.w }}" y2="{{ c.h }}"></line>
+    <text class="tick" x="2" y="10">{{ c.top }}</text>
+    {% for b in c.bars %}
+      {% if b.v %}<rect class="s0" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.bh }}"><title>{{ labels[loop.index0] }}: {{ b.v }}</title></rect>{% endif %}
+      {% if loop.index0 % 3 == 0 %}<text class="tick" x="{{ b.x }}" y="{{ c.h + 13 }}">{{ labels[loop.index0] }}</text>{% endif %}
+    {% endfor %}
+  </svg>
+</figure>
+{% endmacro %}
+
+{% macro hbars(rows, unit='') %}
+{% set top = (rows | map(attribute=1) | max) if rows else 1 %}
+<table class="hbars">
+  {% for name, n in rows %}
+  <tr><th>{{ name }}</th><td class="hbar"><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="s0" width="{{ (100 * n / top) | round(1) if top else 0 }}" height="10" rx="2"></rect></svg></td><td class="num">{{ n }}{{ unit }}</td></tr>
+  {% else %}<tr><td class="muted">Nothing yet.</td></tr>{% endfor %}
+</table>
+{% endmacro %}

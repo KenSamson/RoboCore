@@ -1022,6 +1022,27 @@ field, tags, STATREPs, allow / back to guest / block, web account invite,
 forced reset, turn off) and **🗂️ Fields** (reword, reorder or retire
 profile fields and STATREP questions).
 
+Everything for owners starts at **🛠️ Owner**: People, Fields, Reports
+in, and
+
+- **📡 Seen**: everyone the bot knows of (📻 adverts and DMs, 🌐
+  Sideband, 🔗 heard by the other bot), with *never DMed* for people only
+  heard as adverts; repeaters, room servers and sensors apart.
+- **📊 Traffic and usage**: messages per day (radio and Sideband, in
+  and out), relays between Sideband and the radio, the commands people
+  use, delivery results, the ACK rate and the busiest hours; 7 days to a
+  year.
+- **💬 Channels and rooms**: members, posts, settings, the last posts in
+  each room.
+- **🛰️ System**: the `check_live.sh` checks as green / yellow / red
+  tiles (services, radio, peers, queue, errors, backups, power, disk),
+  the delivery queue, parked people and the peer bots.
+- **⚙️ Settings**: the bot's settings by topic, each with its note; a
+  change is logged and used within a minute. The owners list can't be
+  changed here.
+- **🧾 Audit**: who changed what (settings, roles, tags, fields, web
+  sign-ins, STATREP calls), newest first.
+
 **Getting an account.** Nobody signs themselves up: an owner sends
 `webinvite YOURNAME`. The bot DMs you (radio or Sideband) a setup code,
 good for 24 hours, and the address of the setup page. There you type your

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>⚙️ Settings</h1>
+  <p class="muted">The bot's <code>config</code> table. A change is logged (see <a href="{{ url_for('audit', kind='config') }}">Audit</a>)
+     and the bot picks it up within a minute. New settings and owners are added with <code>set_config.py</code> on the Pi.</p>
+  <form method="get" class="filters"><input name="q" value="{{ q }}" placeholder="find a setting"><button class="btn">Find</button></form>
+  <p class="small">{% for t, rows in groups %}<a href="#t-{{ t }}">{{ t }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
+</section>
+{% for t, rows in groups %}
+<section class="card" id="t-{{ t }}">
+  <h2>[{{ t }}]</h2>
+  {% for r in rows %}
+  <form method="post" class="setting" action="{{ url_for('settings', q=q) }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="topic" value="{{ r.topic }}">
+    <input type="hidden" name="field" value="{{ r.field }}">
+    <div class="set-name"><code>{{ r.field }}</code>
+      {% if r.note %}<small>{{ r.note }}</small>{% endif %}
+      <small class="muted">changed {{ ago(r.at) }}{% if r.by %} by {{ r.by }}{% endif %}</small></div>
+    {% if r.locked %}
+      <div class="set-val"><span class="locked">{{ r.value }}</span><small>🔒 {{ r.locked }}</small></div>
+    {% else %}
+      <div class="set-val"><input name="value" value="{{ r.value }}" maxlength="500"><button class="btn small">Save</button></div>
+    {% endif %}
+  </form>
+  {% endfor %}
+</section>
+{% else %}<section class="card"><p>No setting matches.</p></section>{% endfor %}
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Owner{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>🛠️ Owner</h1>
+  <p class="muted">Everything about running {{ bot_name }}. Changes here are logged with your name, like the mesh commands.</p>
+  <div class="tiles">
+    <a class="tile" href="{{ url_for('people') }}"><span class="big">👥</span><b>People</b><small>{{ n_people }} people · roles, tags, web accounts</small></a>
+    <a class="tile" href="{{ url_for('seen') }}"><span class="big">📡</span><b>Seen</b><small>everyone the bot has heard, and how</small></a>
+    <a class="tile" href="{{ url_for('traffic') }}"><span class="big">📊</span><b>Traffic and usage</b><small>messages, relays, commands, ACKs</small></a>
+    <a class="tile" href="{{ url_for('channels') }}"><span class="big">💬</span><b>Channels and rooms</b><small>members, traffic, settings</small></a>
+    <a class="tile" href="{{ url_for('system') }}"><span class="big">🛰️</span><b>System</b><small>services, radio, peers, backups
+      {% if q.states.parked or q.parked %} · {{ q.parked|length }} parked{% endif %}</small></a>
+    <a class="tile" href="{{ url_for('settings') }}"><span class="big">⚙️</span><b>Settings</b><small>the config table, by topic</small></a>
+    <a class="tile" href="{{ url_for('audit') }}"><span class="big">🧾</span><b>Audit</b><small>who changed what</small></a>
+    <a class="tile" href="{{ url_for('fields') }}"><span class="big">🗂️</span><b>Fields</b><small>profile fields, STATREP questions</small></a>
+    <a class="tile" href="{{ url_for('reports_in') }}"><span class="big">📣</span><b>Reports in</b><small>STATREP call, who hasn't reported</small></a>
+  </div>
+</section>
+{% endblock %}

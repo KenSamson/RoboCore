@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}System{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head">
+    <h1>🛰️ System</h1>
+    <a class="btn ghost small" href="{{ url_for('system') }}">🔄 Check again</a>
+  </div>
+  {% if chk.error %}<p class="flash bad">{{ chk.error }}</p>{% endif %}
+  {% if chk.head %}<p class="muted small">{{ chk.head }}</p>{% endif %}
+  {% if chk.total %}<p><b>{{ chk.total }}</b> <span class="muted small">(check_live.sh, {{ ago(chk.at) }}; refreshed at most once a minute)</span></p>{% endif %}
+</section>
+{% for sec in chk.sections %}
+<section class="card">
+  <h2>{{ sec.title }}</h2>
+  <div class="tiles small-tiles">
+    {% for t in sec.tiles %}
+    <div class="tile st-{{ t.state }}">
+      <b>{{ {'ok': '✅', 'problem': '❌', 'warn': '⚠️', 'info': 'ℹ️'}[t.state] }} {{ t.text }}</b>
+      {% if t.fix %}<small>{{ t.fix }}</small>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+<section class="card">
+  <h2>📬 Delivery queue</h2>
+  <p>{% for st, n in q.states.items() %}<span class="chip">{{ st }}: {{ n }}</span> {% else %}Empty.{% endfor %}</p>
+  {% if q.parked %}<h3>Parked (waiting until they're heard)</h3>
+    <p>{% for name, n in q.parked %}<span class="chip">{{ name }} ({{ n }} waiting)</span> {% endfor %}</p>{% endif %}
+</section>
+<section class="card">
+  <h2>🔗 Peer bots</h2>
+  <table class="list">
+    {% for tag, name, trust, seen, ver in q.peers %}
+    <tr><td><b>{{ tag }}</b> {{ name }}</td><td>{{ trust }}</td><td class="small">seen {{ ago(seen) }}</td><td class="small muted">{{ ver or '' }}</td></tr>
+    {% else %}<tr><td class="muted">No peers.</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

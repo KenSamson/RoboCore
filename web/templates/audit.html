@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Audit{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>🧾 Audit</h1>
+  <p class="muted">Who changed what, newest first: settings, roles, tags, fields, web sign-ins and failures,
+     STATREP calls, members, profiles. Codes and private values are never in here.</p>
+  <form method="get" class="filters">
+    <select name="kind"><option value="">Everything</option>
+      {% for k in kinds %}<option {{ 'selected' if f.kind == k }}>{{ k }}</option>{% endfor %}</select>
+    <button class="btn">Show</button>
+  </form>
+</section>
+<section class="card">
+  <table class="list audit">
+    <tr><th>When</th><th>What</th><th>Text</th><th>By</th></tr>
+    {% for r in rows %}
+    <tr><td class="small">{{ when(r.ts) }}</td><td><span class="badge">{{ r.kind }}</span></td>
+      <td>{{ r.text }}{% if r.who %} <span class="muted small">({{ r.who }})</span>{% endif %}</td>
+      <td class="small">{{ r.by }}{% if r.via == 'web' %} 💻{% endif %}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Nothing logged.</td></tr>{% endfor %}
+  </table>
+  {% if rows|length == 100 %}<p><a class="btn ghost" href="{{ url_for('audit', kind=f.kind or '', before=rows[-1].id) }}">Older</a></p>{% endif %}
+</section>
+{% endblock %}

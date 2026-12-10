@@ -1306,7 +1306,7 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 | W5a | public pages: Home, **Send a STATREP** (anyone, 22.9b), status board (short form) | yes |
 | W6 | owners/`statrep` tag: **STATREP matrix**, **STATREP review**, **Reports in**, enter for someone; Person, People (tags, invite), Fields — **built 2026-12-10**: plus the short-form Board for anyone and counts on Home. Not built: linking unverified web reports (none exist until anonymous web STATREPs, 22.9b); Fields rewords/reorders/retires but doesn't add fields or choices (a STATREP question is a column) | yes |
 | W6a | data capture for stats (22.9a): `info.cmd`, delivery-settled events, `stats_daily` counters — **built 2026-12-10** (log DB v3) | no |
-| W7 | owners: **Seen**, **Traffic and usage**, Channels and rooms, System, Settings, Audit; `check_live.sh` and `check_setup.sh` learn about `robocore-web` | yes |
+| W7 | owners: **Seen**, **Traffic and usage**, Channels and rooms, System, Settings, Audit; `check_live.sh` and `check_setup.sh` learn about `robocore-web` — **built 2026-12-10** (with an Owner hub page; System shows `check_live.sh` as tiles; Settings can't change the owners) | yes |
 
 W1 and W2 are useful on their own (STATREPs over the mesh, no web at
 all), so they come first.

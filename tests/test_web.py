@@ -342,8 +342,8 @@ async def main():
     clo = app.test_client()
     clo.set_cookie("rc_session", W.start_session(db, uid(OWNER))[0])
     page = clo.get("/statreps").get_data(as_text=True)
-    ok("🧮 STATREPs" in page and "all fine now" in page and "39.0, -95.2" in page and "👥 People" in page,
-       "owner: the full matrix with the exact spot (web only), and the People link")
+    ok("🧮 STATREPs" in page and "all fine now" in page and "39.0, -95.2" in page and "🛠️ Owner" in page,
+       "owner: the full matrix with the exact spot (web only), and the Owner link")
     await dm(BOB, "st r roof gone")
     SR.save(db, uid(BOB), {"overall": "R", "status_text": "roof gone", "shelter": "R", "power": "Y"}, "mesh")
     page = clo.get("/statreps?bad=1").get_data(as_text=True)
@@ -451,6 +451,62 @@ async def main():
                               "help": "e.g. Shelter 2", "sort": "50", "active": "1"})
     ev = db.logdb.execute("SELECT count(*) FROM events WHERE kind = 'fields'").fetchone()[0]
     ok(ev >= 4, "field changes are logged", ev)
+
+    # --- W7: owner pages ---
+    import webstats as WS
+    for path in ("/owner", "/seen", "/traffic", "/channels", "/system", "/settings", "/audit"):
+        ok(cl2.get(path).status_code == 403 and clo.get(path).status_code == 200, f"{path}: owners only, and it renders")
+    page = clo.get("/owner").get_data(as_text=True)
+    ok(all(x in page for x in ("People", "Seen", "Traffic and usage", "Channels and rooms", "System", "Settings", "Audit")),
+       "the owner hub links every owner page")
+    if db.state.execute("SELECT count(*) FROM radios").fetchone()[0] == 0:
+        db.state.execute("INSERT INTO radios (name, port) VALUES ('TestRadio', '/dev/null')")
+    rid_ = db.state.execute("SELECT id FROM radios LIMIT 1").fetchone()[0]
+    db.state.execute("INSERT OR REPLACE INTO contacts_seen (radio_id, pubkey, name, type, last_advert, path_len)"
+                     " VALUES (?, ?, 'Hank', 1, unixepoch(), 2), (?, ?, 'Hilltop RPT', 2, unixepoch(), 1)",
+                     (rid_, "d" * 64, rid_, "e" * 64))
+    sd = WS.seen(db)
+    names = {p["name"] for p in sd["people"]}
+    ok({"Ann", "Bob", "Hank"} <= names and [o["name"] for o in sd["others"]] == ["Hilltop RPT"],
+       "seen: people (DMed and advert only); repeaters apart", names)
+    ok([p["name"] for p in WS.seen(db, never_dmed=True)["people"]] == ["Hank"], "seen: never DMed")
+    ok("Hank" not in {p["name"] for p in WS.seen(db, transport="lxmf")["people"]}, "seen: by transport")
+    page = clo.get("/seen?never=1").get_data(as_text=True)
+    ok("Hank" in page and "never DMed" in page and "Hilltop RPT" in page and "repeater" in page, "seen page")
+    t = WS.traffic(db, 7)
+    ok(not t["empty"] and sum(t["msgs"]["MeshCore in"]) > 0 and t["commands"] and len(t["hours"]) == 24,
+       "traffic: messages per day, commands, hours", t["totals"])
+    db.event("relay", "out", peer_name="Bob", transport="meshcore", info={"from_t": "lxmf", "to_t": "meshcore"})
+    t = WS.traffic(db, 7)
+    ok(t["relays"]["Sideband → radio"][-1] >= 1 and ("Bob", 1) in t["relay_people"], "traffic: Sideband to radio relays")
+    g2 = WS.stacked({"a": [1, 3], "b": [1, 0]})
+    ok(g2["top"] == 3 and len(g2["cols"][0]["segs"]) == 2 and len(g2["cols"][1]["segs"]) == 1, "chart: stacked bars")
+    page = clo.get("/traffic").get_data(as_text=True)
+    ok("<svg" in page and "Commands used" in page and "Busiest hours" in page and "<script" not in page,
+       "traffic page: SVG charts, no JavaScript")
+    import rooms as RM
+    RM.create(db, "net", uid(OWNER), "RadioManAlpha", [])
+    page = clo.get("/channels").get_data(as_text=True)
+    ok("net" in page and "Rooms" in page and "Channels" in page, "channels and rooms page")
+    chk = WS.parse_check("== RoboCore-One  2026-12-10 13:00:00  code abc\n== Services\n  ok      robocore-listener running\n"
+                         "  PROBLEM rnsd is failed  -> sudo systemctl restart rnsd\n== Pi\n  WARN    throttled=0x5  -> check the power supply\n"
+                         "\n1 problem(s), 1 warning(s)\n")
+    ok(chk["head"].startswith("RoboCore-One") and [s_["title"] for s_ in chk["sections"]] == ["Services", "Pi"]
+       and chk["sections"][0]["tiles"][1] == {"state": "problem", "text": "rnsd is failed", "fix": "sudo systemctl restart rnsd"}
+       and chk["total"].startswith("1 problem"), "system: check_live.sh output as tiles", chk)
+    ok("Delivery queue" in clo.get("/system").get_data(as_text=True), "system page: queue and peers")
+    page = clo.get("/settings").get_data(as_text=True)
+    ok("[statrep]" in page and "allowed_senders" in page and "🔒" in page, "settings: by topic, owners locked")
+    r = clo.post("/settings", data={"csrf": csrf_of(page), "topic": "statrep", "field": "current_days", "value": "5"})
+    ok(r.status_code == 302 and db.get_int("statrep", "current_days", 7) == 5, "change a setting")
+    clo.post("/settings", data={"csrf": csrf_of(page), "topic": "bot", "field": "allowed_senders", "value": "*"})
+    ok(db.get("bot", "allowed_senders") != "*", "...but not the owners")
+    ok(WS.save_setting(db, "nope", "nothing", "x", "t") is not None, "...nor a setting that doesn't exist")
+    db.set("statrep", "current_days", "7", "t")
+    page = clo.get("/audit").get_data(as_text=True)
+    ok("current_days" in page and "RadioManAlpha (web)" in page and "fields" in page, "audit: settings and fields changes, by whom")
+    ok(all(r_["kind"] == "role" for r_ in WS.audit(db, "role")) and WS.audit(db, "role"), "audit: filter by kind")
+    ok(not re.search(r"code:? \d{6}", page), "no codes in the audit page")
 
     texts = [t for (t,) in db.logdb.execute("SELECT text FROM events WHERE kind = 'web'")]
     ok(texts and not any(PW in (t or "") or NEW in (t or "") for t in texts), "web events never hold a password", texts[-4:])

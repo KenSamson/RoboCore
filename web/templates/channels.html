@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Channels and rooms{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>💬 Channels and rooms</h1>
+  <p class="muted">Posts are the last {{ d.days }} days. Settings are changed over the mesh (<code>describe</code>,
+     <code>rset</code>, ...) or on <a href="{{ url_for('settings') }}">Settings</a>.</p>
+</section>
+<section class="card">
+  <h2>📻 Channels</h2>
+  <table class="list">
+    <tr><th>Channel</th><th>Kind</th><th>Members</th><th>Logged</th><th>Posts</th><th>Last heard</th></tr>
+    {% for c in d.channels %}
+    <tr class="{{ '' if c.active else 'retired' }}">
+      <td><b>{{ c.name }}</b>{% if c.slot is not none %} <span class="muted small">slot {{ c.slot }}</span>{% endif %}
+        {% if c.description %}<div class="muted small">{{ c.description }}</div>{% endif %}</td>
+      <td>{{ {'public': '🌍 public', 'hashtag': '#️⃣ hashtag', 'private': '🔒 private'}[c.kind] }}</td>
+      <td class="small">{% for via, n in c.members.items() %}{{ n }} {{ via }}{{ ', ' if not loop.last }}{% else %}–{% endfor %}</td>
+      <td>{{ c.logged }}</td><td class="num">{{ c.posts }}</td><td class="small">{{ ago(c.heard) }}</td>
+    </tr>
+    {% else %}<tr><td class="muted">No channels.</td></tr>{% endfor %}
+  </table>
+</section>
+<section class="card">
+  <h2>🚪 Rooms</h2>
+  {% for r in d.rooms %}
+  <div class="room{{ ' retired' if r.closed }}">
+    <div class="card-head">
+      <div><b>{{ r.name }}</b>
+        <span class="badge">{{ '🔗 on ' ~ r.home if r.home else '🏠 here' }}</span>
+        {% if r.federate in ('yes', 'on') %}<span class="badge">🔗 shared with peers</span>{% endif %}
+        {% if r.password %}<span class="badge">🔑 password</span>{% endif %}
+        {% if r.invite_only %}<span class="badge">invite only</span>{% endif %}
+        {% if r.read_only %}<span class="badge">read only</span>{% endif %}
+        {% if r.closed %}<span class="badge">closed {{ ago(r.closed) }}</span>{% endif %}</div>
+      <span class="muted small">{{ r.members }} member(s) · {{ r.posts }} post(s) kept · {{ r.in_30d }} in {{ d.days }} d · logged {{ r.logged }} · summary {{ r.summary }}</span>
+    </div>
+    {% if r.description %}<p class="muted small">{{ r.description }}</p>{% endif %}
+    {% for who, text, ts in r.last %}<p class="post"><b>{{ who }}</b> <span class="muted small">{{ ago(ts) }}</span><br>{{ text }}</p>{% endfor %}
+  </div>
+  {% else %}<p class="muted">No rooms.</p>{% endfor %}
+</section>
+{% endblock %}
