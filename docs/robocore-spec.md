@@ -1350,13 +1350,14 @@ mostly already built (22.12.6 says what's missing).
   name can't hide the owner's contact details (the registry forbids
   WHOIS privacy) and needs a US nexus; `.net` / `.org` / `.com` can be
   hidden for free. The owner's choice.
-- **One hostname per Pi**: `one.DOMAIN`, `two.DOMAIN`, and for owner pages
-  `one-admin.DOMAIN` (22.12.4). A friend's Pi gets `NAME.DOMAIN` with its
-  own tunnel (its token works only for that tunnel), or uses its own domain.
-- **`cloudflared`** (official arm64 `.deb`), as a systemd service with a
-  token, installed by the owner (sudo). The token lives in
-  `~/RoboCore/secrets/cloudflared.token` (mode 600), never in git, never
-  printed. It forwards to `http://127.0.0.1:8080`. Memory: ~30–50 MB
+- **Only RoboCore-One is on the domain** (owner, 2026-12-10): `one.DOMAIN`
+  and, for owner pages, `one-admin.DOMAIN` (22.12.4). Other Pis stay
+  home-network only. (Should that change, another Pi would get its own
+  subdomain and tunnel under the same domain.)
+- **`cloudflared`** (official arm64 package), as a systemd service with a
+  token, installed by the owner (sudo) with the dashboard's commands
+  (`cloudflared service install TOKEN` keeps the token in the service
+  file). Never in git, never printed. Steps: [cloudflare-setup.md](cloudflare-setup.md). It forwards to `http://127.0.0.1:8080`. Memory: ~30–50 MB
   expected; One had ~157 MB available (2026-12-10); measure after install.
 - **TLS** ends at Cloudflare. The tunnel to the Pi is encrypted, but
   Cloudflare sees what crosses it (passwords, codes, STATREPs) in the
@@ -1480,7 +1481,7 @@ new-pi-setup.md when it happens.
 | Step | Delivers | Owner does |
 |---|---|---|
 | X1 | **built 2026-12-10**: `g.where` / `g.ip`, page audiences, `[web] tunnel` / `outside` / `admin_host`, cookies and HSTS for outside, per-address sign-in limit, outside trust days, anonymous-from-outside switch and daily cap; tests that fake the tunnel (loopback + `CF-Connecting-IP`) and a LAN visitor forging the header | nothing |
-| X2 | domain, tunnel, `cloudflared` service, Access on the admin host; `check_live.sh` / `check_setup.sh` learn about `cloudflared` (running, connected) | buy the domain, make the tunnel and Access app in the dashboard, run the install commands I give (sudo), put the token in `secrets/` |
+| X2 | domain, tunnel, `cloudflared` service, Access on the admin host; `check_live.sh` learns about `cloudflared` (running, connected, memory, tunnel setting) — **check and guide built 2026-12-10** ([cloudflare-setup.md](cloudflare-setup.md)) | buy the domain, make the tunnel and Access app in the dashboard, run the install commands I give (sudo), put the token in `secrets/` |
 | X3 | turn on: `tunnel yes`, `outside public` first, then `members`, then `admin_host` | try each from a phone off Wi-Fi |
 | X4 | `partner` trust level for peers run by others | — |
 | X5 | `AutoInterface` for home-network peers | edit `~/.reticulum/config` on each Pi (I give the lines) |

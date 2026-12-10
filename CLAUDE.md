@@ -10,6 +10,7 @@ is the design for what's not built yet.
 the tests and health checks themselves (PC and Pis).
 Spec §22 is the design for the web screens, profiles and STATREP (not
 built; the owner signs off the field lists first).
+[docs/cloudflare-setup.md](docs/cloudflare-setup.md) is how the owner opens One's web pages to the internet (Cloudflare Tunnel; only One; the domain stays out of git).
 [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) is the plan for
 off-site backups to Mega (future work, not built).
 [docs/system-overview.md](docs/system-overview.md) is the big picture:

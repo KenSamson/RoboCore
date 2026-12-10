@@ -161,6 +161,11 @@ It checks, read-only:
   stuck in flight over 10 minutes; LXMF rows not moving.
 - **Errors:** error or traceback lines in `listener.log` and `lxmf.log` in
   the last 24 hours.
+- **Outside** (only on a Pi with `cloudflared` or `[web] tunnel` set, i.e.
+  RoboCore-One): `cloudflared` running and connected to Cloudflare, its
+  memory and what's left, `[web] outside` and whether an admin host is
+  set. A PROBLEM if `cloudflared` runs while `[web] tunnel` isn't yes
+  (internet visitors would count as home). Guide: cloudflare-setup.md.
 - **Backups:** the newest backup is under 26 hours old and its check said
   `integrity ok`.
 - **Pi:** power (throttling), disk use, load, uptime.

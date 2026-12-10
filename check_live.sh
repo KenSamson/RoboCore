@@ -72,6 +72,33 @@ for f in logs/listener.log logs/lxmf.log; do
     [ "$n" = 0 ] && ok "$f: no errors" || note "$f: $n error line(s)" "grep -iE 'traceback|error' $f | tail"
 done
 
+if systemctl cat cloudflared >/dev/null 2>&1 || [ -n "$(q "select value from config where topic='web' and field='tunnel'")" ]; then
+echo "== Outside (Cloudflare Tunnel, spec 22.12)"
+tun=$(q "select lower(value) from config where topic='web' and field='tunnel'")
+outm=$(q "select lower(value) from config where topic='web' and field='outside'")
+cf=$(systemctl is-active cloudflared 2>/dev/null)
+case "$tun" in yes|on|1|true) tun=yes ;; *) tun=no ;; esac
+if [ "$cf" = active ]; then
+    ok "cloudflared running (since $(systemctl show -p ActiveEnterTimestamp --value cloudflared | cut -d' ' -f2-3))"
+    [ "$tun" = yes ] && ok "[web] tunnel yes: tunnel visitors count as outside" \
+        || prob "cloudflared runs but [web] tunnel isn't yes: internet visitors would count as HOME" "./set_config.py web tunnel yes --new  (or sudo systemctl stop cloudflared)"
+    ready=""
+    for port in 20241 20242 20243 20244 20245; do
+        c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$port/ready" 2>/dev/null)
+        [ "$c" = 200 ] && { ready=$port; break; }
+    done
+    [ -n "$ready" ] && ok "tunnel connected to Cloudflare (ready on :$ready)" \
+        || note "tunnel not reported ready" "journalctl -u cloudflared -n 30; is the internet up?"
+    mem=$(ps -C cloudflared -o rss= 2>/dev/null | awk '{s+=$1} END {print int(s/1024)}')
+    ok "cloudflared memory ${mem:-?} MB; free for everything: $(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo) MB"
+elif systemctl cat cloudflared >/dev/null 2>&1; then
+    prob "cloudflared is $cf" "sudo systemctl restart cloudflared; journalctl -u cloudflared -n 30"
+else
+    ok "cloudflared not installed yet ([web] tunnel $tun)"
+fi
+printf '  info    [web] outside: %s, admin host: %s\n' "${outm:-off}" "$( [ -n "$(q "select value from config where topic='web' and field='admin_host'")" ] && echo set || echo none)"
+fi
+
 echo "== Backups"
 b=$(ls -1d backups/*/ 2>/dev/null | tail -1)
 if [ -n "$b" ]; then
