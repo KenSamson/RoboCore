@@ -99,8 +99,11 @@ ssh radiomanalpha@RoboCore-One.local
 - **The repo is public.** No secrets, Wi-Fi details or the owner's exact
   coordinates in commits.
 - **`gh` works in PowerShell, not Git Bash** (not on Bash's PATH).
-- **LXMF bot** (`robocore-lxmf`, both Pis, log `logs/lxmf.log`): stop it
-  before running `lxmf_send.py` (one router per identity). The phone's
+- **LXMF bot** (`robocore-lxmf`, both Pis, log `logs/lxmf.log`): talks to
+  the listener through the `lxmf_queue` table (HANDOFF §14); commands over
+  LXMF are the listener's, limited by `LXMF_COMMANDS`. Reticulum callbacks
+  run on other threads: no DB calls there. Stop it before running
+  `lxmf_send.py` (one router per identity). The phone's
   address and the propagation node live in `[lxmf]` on each Pi, never in git.
 - **`logrotate`** is `/usr/sbin/logrotate` (not on the user PATH).
 - Use the meshcore_py version on the Pi (`meshcore` 2.3.24) as the API

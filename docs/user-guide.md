@@ -1000,6 +1000,19 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 
 ---
 
+### Over Reticulum (LXMF, e.g. Sideband)
+
+RoboCore-One also has an LXMF address (ask the owner, or look for
+RoboCore-One in Sideband's announces). Send it the same commands as by
+DM: `help`, `ping`, `status`, `info`, `rooms`, ... Same rules: guests get
+`info` and `help`, the owner decides the rest. Answers come back in one
+message, usually within a few seconds.
+
+Not over LXMF yet: `last`/`days`, posting in or joining rooms, relaying
+(`@name`), `join` for channels, and profile commands. They answer "works
+over MeshCore only for now". If the bot's main program is down you get
+"can't run commands right now" after about 20 seconds.
+
 ## 9. What gets logged
 
 - **Logged channels** (all of them today, including Geeks): every message's
@@ -1026,5 +1039,6 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 | My DM shows no delivered tick | Out of range, or no path yet; the app retries. Send an advert first so the bot learns a route. |
 | The bot's answers come late, all at once | You were out of range and got **parked**; sending anything (or an advert) resumes them. Owner: `queue` shows who's waiting, `unpark <name>` retries now. |
 | DM delivered but no answer | Guests only get `info` and `help` (once per 30 s); other commands are ignored until the owner sends `allow <you>`. Blocked people get nothing. |
+| No answer over LXMF (Sideband) | Wait 20–30 s: if the main program is down, the "can't run commands" answer comes after 20 s. Guests only get `info`/`help`. The bot must have announced (Sideband shows it) and know your key: press Announce in Sideband once. |
 | `!info` gets no answer | Someone asked in the last 5 minutes, or (private channel) your secret doesn't match. |
 | Can't see Geeks messages | The name doesn't matter, the secret does: re-add with the exact 32-character secret or scan the QR again. |
