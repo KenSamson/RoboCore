@@ -107,10 +107,11 @@ that has the key can read and post. The limits are elsewhere:
 - **Airtime** is the practical limit: every post is one broadcast that all
   repeaters relay. A few dozen chatty people on one channel start to
   crowd a LoRa mesh.
-- **The bot** can hold about **100 contacts** (companion firmware
-  limit). That only matters for things the bot does *by DM* — `allow`,
-  replies, later playback — not for reading or logging the channel: the
-  bot logs posts from anyone with the key, contact or not.
+- **The bot's radio** holds a fixed number of **contacts** (RoboCore-One:
+  160). That only matters for things the bot does *by DM*, not for reading
+  or logging the channel: the bot logs posts from anyone with the key,
+  contact or not. The bot keeps some slots free by itself (see
+  "The bot's contact list" in §8).
 
 **Membership with the bot.** Holding the key lets someone read and post;
 the bot doesn't know who holds it, because a DM only proves who someone
@@ -711,8 +712,8 @@ reopens it. `rpw lobby -` removes a password; `rset lobby invite off` and
 Each room allows 32 members by default (`[room:*] max_members`). The real
 limit is airtime. A post to 30 people is 30 ACKed DMs, about 45 seconds of
 sending, more if some need retries. A busy room of 20–30 people is about
-what one radio can serve. Everyone in every room also counts against the
-bot's ~100 contacts.
+what one radio can serve. Members are always kept on the bot's contact
+list (160 on RoboCore-One), so very big rooms use it up.
 
 ### Room settings (on the Pi)
 
@@ -848,7 +849,7 @@ aren't lost; they just take a moment.
 
 | Bot says | Why |
 |---|---|
-| `I can't reach Frank: they're not in my contacts...` | the bot's radio has never heard Frank (or he's blocked). He needs to send an advert or DM the bot once |
+| `I can't reach Frank: they're not in my contacts...` | the bot has never heard Frank (or he's blocked). He needs to send an advert or DM the bot once. (If the bot heard him before but dropped him to make room, that's fine: it puts him back when it sends.) |
 | `I don't know 'Zed'...` | no one by that name |
 | `Too long: 140 bytes, 130 max for Bob. Not sent.` | one MeshCore message is ~150 bytes, minus the `[Alice] ` tag. Long messages are refused, never split |
 | `That's 100 relays this hour (limit 100). Try later.` | you've sent 100 in the last 60 minutes: see the relay limit above |
@@ -928,6 +929,22 @@ send or `re`.
 | `setinfo <name> <field> <value>` | (owner) set a field for someone; `-` clears it |
 | `queue` | DMs waiting to go out, per person; who is parked |
 | `unpark <name>` | send a parked person's waiting messages now |
+| `contacts` | (owner) the radio's contact list: how full, how many kept, who would be dropped next |
+| `contacts tidy` / `drop <name>` / `add <name>` | (owner) make room now / take someone off the radio / put them back |
+| `contacts keep <name>` / `keep -<name>` / `keep` | (owner) never drop someone / undo / list |
+
+**The bot's contact list.** The bot's radio can only talk to people it
+holds as contacts, and it holds a fixed number (160 on RoboCore-One). If
+it ever filled up, someone new couldn't reach the bot at all. So the bot
+always keeps 10 slots free (`[contacts] free`). When it needs room, it
+drops the people who matter least first: blocked people, then repeaters
+and people who never talked to the bot, then guests, the longest-quiet
+first. It never drops owners, allowed users, room or channel members,
+anyone with messages waiting, or people the owner pinned with `contacts
+keep`. Nobody is forgotten: the bot still knows them, and if it needs to
+send them something (a relayed message, a room post) it puts them back on
+its radio first. Someone who was dropped can also just DM the bot or send
+an advert as usual.
 
 **How the bot sends DMs.** Every DM it sends (replies, welcomes, reports)
 waits in a queue and goes out one at a time per person: the next message

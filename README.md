@@ -72,6 +72,7 @@ see [user guide §4](docs/user-guide.md#4-permissions-owner)):
 | `me`, `fields`, `set <field> <value>`, `clear <field>`/`all`, `vis <field> private`/`local`/`shared`, `share on`/`off`, `whois <name>`, `forget me` | your profile: optional info you choose to give (name, call, loc, gear, note); `whois` shows what others chose to make visible | users |
 | `user <name>`, `setinfo <name> <field> <value>` | everything about someone (private fields too) / set or clear (`-`) a field for them | owner |
 | `queue` / `unpark <name>` | DMs waiting to go out / resume a parked person now | owner |
+| `contacts` (`tidy`, `drop NAME`, `add NAME`, `keep NAME`, `keep -NAME`) | the radio's contact list: how full, who's kept, who'd go next; the bot keeps 10 slots free by itself | owner |
 | `reboot` | reboot the Pi after 10 s | owner |
 
 In a channel, anyone can post **`!info`** (the channel's description and
@@ -141,7 +142,7 @@ scp -r radiomanalpha@RoboCore-One.local:RoboCore/secrets $HOME\RoboCore-secrets
 ## Tests
 
 ```bash
-python tests/run_tests.py          # all suites (188 cases, ~90 s), fake radio, throwaway data
+python tests/run_tests.py          # all suites (230 cases, ~2 min), fake radio, throwaway data
 python tests/run_tests.py rooms -v # one suite, every line
 ```
 

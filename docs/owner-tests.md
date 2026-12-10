@@ -1,7 +1,7 @@
 # On-air tests for the owner
 
 Everything below works in the automated tests (`python tests/run_tests.py`,
-188 cases against a fake radio) but **has never been tried over the real
+230 cases against a fake radio) but **has never been tried over the real
 mesh**. Each test needs RadioManAlpha ("you"), and most need a **second
 person**: a second MeshCore radio and phone, called **Bob** here.
 
@@ -134,6 +134,15 @@ Needs Geeks on both phones (user guide §1–2: scan the QR from the PC).
 | [ ] | `fields`, `set call KA0XXX`, `me`, `clear call` | field list / saved / shows it / cleared |
 | [ ] | `whois Bob` | Bob's name and what he's set as visible (`local`/`shared`), and when he was last heard |
 | [ ] | Bob off 2 min; you `@Bob x`; you `unpark Bob` | `Bob resumed: 1 message(s) to send` (it parks again if he's still off) |
+
+## 5b. Contact management (you; Bob for the last row)
+
+| ✓ | Send | Expect |
+|---|---|---|
+| [ ] | `contacts` | `Contacts n/160, k kept, aim 10 free.` and `Nobody to drop.` or a short "Next out" list |
+| [ ] | `contacts keep Bob`, `contacts keep`, `contacts keep -Bob` | `Bob pinned...` / `Kept by you: Bob` / `Bob unpinned...` |
+| [ ] | `contacts drop Bob` | `Bob dropped from the radio. Note: user, so it comes back when I message them.` |
+| [ ] | then `@Bob back on?` | Bob gets `[RadioManAlpha] back on?`; `contacts` shows him on the radio again (the log says `contacts: added Bob (needed to send)`) |
 
 ## 6. Robustness (owner + the assistant)
 

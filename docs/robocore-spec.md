@@ -101,7 +101,8 @@ another bot unless they opted in (`share on`).
 **100 contacts** (`MAX_CONTACTS`), and the bot must have someone as a
 contact to DM them. That caps local users per radio. The bot should
 manage contacts: keep members/opted-in people, drop stale strangers, and
-re-add from the DB when needed.
+re-add from the DB when needed. *(Built 2026-12-09: `contacts.py`, see
+HANDOFF §13. RoboCore-One's firmware reports 160, not 100.)*
 
 ## 5. What people send (MeshCore DM to the bot)
 

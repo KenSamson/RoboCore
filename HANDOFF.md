@@ -63,8 +63,8 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (188 cases in
-6 suites, about 90 s; `python tests/run_tests.py rooms` for one suite, `-v`
+**Test without airtime first: `python tests/run_tests.py`** (230 cases in
+7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
 the Pi (no need to stop the listener). Run it before every deploy; add
@@ -96,6 +96,7 @@ tested).
 |---|---|
 | `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
 | `relay.py` | DM relay `@name text`: name resolution, checks (contact, blocked, ban, length, `[relay] per_hour`), `re` target, receipts, the held/delivered notes to the sender (engine hook `on_relay`) — §12 |
+| `contacts.py` | the radio's contact list: who's kept, drop order, `tidy` to keep `[contacts] free` slots empty, `ensure` (re-add from the DB before the engine sends; engine hook `ensure_contact`), newcomers added when the radio is full, firmware overwrites tracked; `contacts` command data; logged as kind `contact` — §13 |
 | `rooms.py` | bot-hosted rooms: create/close, passwords, invite-only/read-only, join/leave/kick, `>room` posts numbered per room in `room_posts` (last `keep`), fan-out through the engine (`enqueue_room`: one message, a delivery per member), each member's place `last_delivered_seq` moved on ACK (engine), catch-up on rejoin, author summary (`on_room_done`), mute, `use` (current room: plain text posts), playback from `room_posts` |
 | `backup_db.py` | online backup of both DBs to `backups/<date-time>/`, integrity check, keeps 10 (cron runs it nightly with `--keep 30`) |
 | `members.py` | channel membership: join policy (`[channel:*] join`), passwords (salted PBKDF2, 5 tries/hour), verify codes (`!verify 1234` in the channel, 10 min, single use), owner add/remove, bans (channel or all, expiry, history); logged as kind `member`. The listener masks passwords (`redact()`) before any log |
@@ -130,6 +131,7 @@ descriptions/roles). The bot re-reads within a minute.
 | `user:<key prefix>` | `commands` — that person's own list (set by `perms`) |
 | `playback` | `default_n` 10, `max_messages` 100, `max_days` 14, `per_user_per_hour` 4 (channel `keep` 500 is the hard ceiling) |
 | `relay` | `per_hour` 100 (0 = no limit; owners never limited), `held_notice` yes |
+| `contacts` | `free` 10 (slots kept empty), `tidy_min` 10 (0 = never automatically), `max_drop` 20, `readd` yes, `add_new` yes, `keep` (pinned names/keys), `max` 100 (only if the radio doesn't say; RoboCore-One says 160) — §13 |
 | `room:*` / `room:<name>` | `description`, `logged` yes, `keep` 500, `catchup_max` 100, `ttl_days` 15, `max_members` 32, `playback` members, `summary` held (§11) |
 | `users`, `user-fields` | `user-fields`: profile fields; `users`: sign-up settings for features not built yet |
 
@@ -139,7 +141,7 @@ descriptions/roles). The bot re-reads within a minute.
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
 | allowed users | + relay (`@NAME text`, `re text`, `receipts on\|off`), rooms (`rooms`, `join`/`leave ROOM`, `>ROOM text`, `use ROOM\|-`, `who ROOM`, `mute ROOM 2h\|off`, `last`/`days ROOM`), `join`, `leave`, `verify`, `ping`, `temp`, `status`, `where`, `channels`, `last`, `days`, `stop`, and the profile commands `me`, `fields`, `set F V`, `clear F\|all`, `vis F private\|local\|shared`, `share on\|off`, `whois NAME`, `forget me [yes]` (or their own `perms` list) |
-| owner | + room admin (`radd`, `rdel`, `rpw`, `rset`, `kick`, `member add\|del ROOM NAME [reader\|owner]`, `ban NAME ROOM`), `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>` |
+| owner | + room admin (`radd`, `rdel`, `rpw`, `rset`, `kick`, `member add\|del ROOM NAME [reader\|owner]`, `ban NAME ROOM`), `user NAME`, `setinfo NAME F V\|-`, `advert`, `reboot`, `addchan #x`, `delchan #x`, `members`, `member add\|del`, `chanpw`, `ban`, `unban`, `bans`, `describe <ch> <text>`, `allow`, `deny`, `block`, `perms`, `users`, `queue`, `unpark <name>`, `contacts [tidy\|drop NAME\|add NAME\|keep NAME\|keep -NAME]` |
 | anyone, in a channel | `!info`, `!help` (answered in the channel, once per 5 min per channel) |
 
 How to use roles, with examples: [docs/user-guide.md §4](docs/user-guide.md#4-permissions-owner).
@@ -200,7 +202,16 @@ key prefix, `re`, refusals, away note once an hour, delivered-after-held
 note, receipts, per-hour limit, owner unlimited, blocked, ban all, parked
 relay delivered after an engine restart).
 
-**Never tested:** relay over the mesh; rooms over the mesh; membership over the mesh (`join`, `verify` with a real
+**Contact management** (18:48): 41 cases with a 20-contact fake radio
+(kept/drop order, tidy, drop logged and kept in the DB, relay and room post
+to a dropped person re-add them, re-add on a full radio makes room, a
+newcomer added when full, kept people never dropped, `contacts`
+add/drop/keep, `readd no`). On the Pi: the radio reports **160** contacts
+max, holds 1 (RadioManAlpha), auto-add on, no overwrite;
+startup logged `contacts on radio: 1/160`, `contacts_seen` now filled from
+the radio. Nothing has needed dropping yet.
+
+**Never tested:** contact management on a busy radio (only 1 contact so far); `contacts` over the mesh; relay over the mesh; rooms over the mesh; membership over the mesh (`join`, `verify` with a real
 `!verify` post in Geeks, `chanpw`); profile commands over the mesh; `days` and `stop` over the mesh; a late-prefixed message
 on air; `unpark` over the mesh; resume triggered by an advert
 (only by a DM so far); a restart while a DM is in flight on air; `leave #name` over the mesh; Geeks in the phone app (QR scan) and
@@ -243,7 +254,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 188 cases). Still to do: one shared fake radio
+   tests/run_tests.py`, 230 cases in 7 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -252,11 +263,10 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
    Still to do: an off-Pi copy (USB stick via `--dir`, or pull to the PC)
    so a dead SD card doesn't take the backups with it. Restoring is a
    stop / copy / start, written down in `backup_db.py`.
-3. **Contact management** (spec §4): the radio holds about 100 contacts,
-   and relay and rooms refuse people the radio doesn't hold. Keep
-   owners, users and room/channel members on the radio; drop stale
-   guests first; re-add from `users` when needed. An owner `contacts`
-   command shows the count and who would go next.
+3. ~~Contact management~~ **done** (2026-12-09, §13): keeps
+   `[contacts] free` slots empty, drops the least needed first, puts
+   people back from the DB when the bot messages them; owner `contacts`.
+   RoboCore-One holds 160 contacts and has 1, so this matters later.
 4. **Airtime budget:** `[delivery] airtime_s_per_10min` (60) is seeded
    but not enforced. Measure TX time per packet (SF/BW from
    `radio_info`), let priority 0–1 through, hold 2–3 when over budget,
@@ -334,8 +344,8 @@ The still-open questions in [spec §21](docs/robocore-spec.md#21-open-questions-
 
 ### Suggested order
 
-A (one afternoon with a second person) → B3
-contact management (B2 nightly backups done) → then, once the owner's
+A (one afternoon with a second person) → then (B2 backups and B3
+contact management done) → then, once the owner's
 Reticulum boxes are ready, C1 phase 3. B4–B9 fill the gaps, B4 first if
 rooms get busy.
 
@@ -511,3 +521,57 @@ finally expires (it's just marked expired).
 
 Tests: `tests/test_relay.py` (27 cases), including a parked relay
 delivered after an engine restart.
+
+## 13. Contact management: how it works
+
+**Why.** MeshCore can only decrypt a DM from someone the radio holds as a
+contact, and it can only send to one. The radio's table is fixed
+(RoboCore-One: 160, from the device query). When it's full, a new
+person's advert isn't stored (the radio sends `NEW_CONTACT` + `CONTACTS_FULL`
+instead), so they can't reach the bot. The firmware's own "overwrite
+oldest" (autoadd bit 0, off on RoboCore-One) would drop anyone, members
+included, so the bot manages it.
+
+**Who's kept** (never dropped by a tidy): owners (`allowed_senders`),
+users/admins, room members (not left), channel members (except `via
+seen`), anyone with deliveries queued/in flight/parked, the radio's
+favourites (flags bit 0), and `[contacts] keep` (names or key prefixes;
+`contacts keep NAME`).
+
+**Drop order** for everyone else: blocked people first; then repeaters,
+room servers, sensors and people who never talked to the bot; then guests;
+oldest first within each (the later of the radio's `lastmod` and
+`users.last_heard`).
+
+**When.** At startup (after reading the radio; `contacts_seen` is synced,
+`on_radio` 0/1) and every `tidy_min` minutes (from `advert_loop`): if
+more than `max − free` are on the radio, drop up to `max_drop`. On
+`CONTACTS_FULL`, tidy straight away. Dropped people stay in
+`contacts_seen` (on_radio 0) and `users`.
+
+**Putting people back.** The engine calls `ensure_contact(pubkey)` before
+sending to someone the radio doesn't hold; `contacts.ensure` re-adds them
+from `contacts_seen`/`users` (flood route, name cut to 31 bytes), making
+room first if full. So relays, room posts, replies and reports all work
+for people who were dropped. `relay` accepts anyone with a full key in the
+DB. A newcomer's advert that the radio couldn't store (radio full,
+`add_new` yes, chat type) is added after making room; if the radio isn't
+full, `NEW_CONTACT` means manual-add mode or the hop limit, so it's only
+recorded.
+
+**Logging.** Every add/drop/overwrite is an event of kind `contact`
+(direction `sys`) with the reason; the listener log has a summary line.
+
+**Owner command.** `contacts` → `Contacts 87/160, 40 kept, aim 10 free.
+Next out: Xena (blocked 3d), Rpt2 (repeater 70d), ...`; `contacts tidy`;
+`contacts drop NAME` (warns if they're kept: they come back when
+needed); `contacts add NAME` (from the DB); `contacts keep NAME` /
+`keep -NAME` / `keep`.
+
+**meshcore_py notes.** `update_contact` in 2.3.24 needs
+`out_path_hash_mode` (0) as well as `out_path_len` −1 / `out_path` "" for
+a flood route. `remove_contact` doesn't update `mc.contacts`; contacts.py
+pops/adds entries itself. `CONTACTS_FULL` and `CONTACT_DELETED` exist in
+2.3.24 (subscribed only if present).
+
+Tests: `tests/test_contacts.py` (41 cases, a 20-contact fake radio).
