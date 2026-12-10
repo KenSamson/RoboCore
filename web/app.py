@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import ipaddress
+import os
 import secrets
 import socket
 import sys
@@ -39,7 +40,8 @@ from robodb import RoboDB, mask_codes  # noqa: E402
 NEED_VERSION = 12                      # state DB schema with the web tables
 SESSION_COOKIE, TRUST_COOKIE = "rc_session", "rc_trust"
 PENDING_S = 10 * 60                    # password OK, waiting for the code
-LOG_FILE = ROOT / "logs" / "web.log"
+# next to the data folder: ~/RoboCore/logs on the Pi; a test's own scratch folder in tests
+LOG_FILE = Path(os.environ.get("ROBOCORE_DATA") or ROOT / "data").resolve().parent / "logs" / "web.log"
 
 
 def weblog(text: str) -> None:
