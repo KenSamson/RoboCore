@@ -396,6 +396,50 @@ class Federation:
         self.sql.execute("INSERT INTO fed_heard (user_id, bot_id, how, at) VALUES (?, ?, ?, ?)"
                          " ON CONFLICT(user_id, bot_id, how) DO UPDATE SET at = MAX(at, excluded.at)",
                          (uid, bot["id"], how, int(msg.get("at") or time.time())))
+        if how == "meshcore":
+            self.hand_over(uid, key, bot)
+
+    HANDOVER_KINDS = ("relay", "receipt", "room")
+
+    def hand_over(self, uid: int, key: str, bot: dict) -> int:
+        """Someone parked here was just heard by a peer's radio, and that
+        peer is now where they're reached (route): send it their waiting
+        relays, receipts and room posts, oldest first, and cancel them here.
+        Each keeps its original time ("12/9 2:25p ...")."""
+        if self.engine is None or key.startswith("lxmf:"):
+            return 0
+        if not self.sql.execute("SELECT parked FROM users WHERE id = ?", (uid,)).fetchone()[0]:
+            return 0  # not parked: this radio still has a go
+        peer = self.route(key)
+        if peer is None or peer["id"] != bot["id"]:
+            return 0
+        q = ",".join("?" * len(self.HANDOVER_KINDS))
+        rows = self.sql.execute(
+            "SELECT d.id, m.text, COALESCE(m.log_kind, m.kind), m.created_at, a.addr, a.name, a.receipts, u.name"
+            " FROM deliveries d JOIN messages m ON m.id = d.message_id JOIN users u ON u.id = d.recipient_id"
+            " LEFT JOIN users a ON a.id = m.author_id"
+            f" WHERE d.recipient_id = ? AND d.transport = 'meshcore' AND d.state IN ('queued', 'parked')"
+            f" AND COALESCE(m.log_kind, m.kind) IN ({q}) ORDER BY d.priority, d.id",
+            (uid, *self.HANDOVER_KINDS)).fetchall()
+        if not rows:
+            return 0
+        from delivery import short_time
+        late = self.db.get_int("delivery", "late_after_s", 300)
+        now = time.time()
+        for did, text, kind, created, akey, aname, rec, uname in rows:
+            if late > 0 and now - created > late:
+                text = short_time(created) + " " + text
+            self.send_dm(bot, key, uname, [text], kind,
+                         author_key=akey if kind == "relay" else None,
+                         author_name=aname if kind == "relay" else None,
+                         receipts=bool(rec) if kind == "relay" else False)
+            self.sql.execute("UPDATE deliveries SET state = 'cancelled', last_error = ? WHERE id = ?",
+                             (f"handed to {bot['tag']}"[:200], did))
+        self.log(f"   federation: {len(rows)} waiting message(s) for {rows[0][7]} handed to {bot['tag']}"
+                 f" (heard there)")
+        self.db.event("queue", "sys", peer_name=rows[0][7], peer_key=key[:12],
+                      text=f"{len(rows)} waiting handed to {bot['tag']}", info={"via": bot["tag"]})
+        return len(rows)
 
     def heard_by(self, user_id: int) -> list[tuple[str, str, int]]:
         """[(peer tag, how, at)] newest first: who else heard this person."""
@@ -457,7 +501,7 @@ class Federation:
 
     def _dm(self, bot: dict, msg: dict) -> None:
         to_key, texts = str(msg.get("to_key") or ""), [str(t) for t in (msg.get("texts") or []) if t]
-        kind = msg.get("kind") if msg.get("kind") in ("relay", "receipt") else "relay"
+        kind = msg.get("kind") if msg.get("kind") in self.HANDOVER_KINDS else "relay"
         if not _key_ok(to_key) or not texts or self.engine is None:
             self.log(f"   federation: DM from {bot['tag']} not deliverable here (to {to_key[:12]!r})")
             return

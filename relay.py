@@ -113,9 +113,18 @@ def check(db, uid: int, bot_role: str, to: tuple, text: str, max_bytes: int,
         outs = [f"{head}{p} ({i}/{len(pieces)})" for i, p in enumerate(pieces, 1)]
     limit = db.get_int("relay", "per_hour", 100)
     if bot_role != "owner" and limit > 0:  # 0 = no limit
+        since = int(time.time()) - 3600
         n = db.state.execute(
             "SELECT count(*) FROM messages WHERE author_id = ? AND log_kind = 'relay'"
-            " AND created_at > ?", (uid, int(time.time()) - 3600)).fetchone()[0]
+            " AND created_at > ?", (uid, since)).fetchone()[0]
+        try:  # relays handed to another RoboCore (federation) count too
+            n += db.state.execute(
+                "SELECT COALESCE(SUM(json_array_length(json_extract(f.body, '$.texts'))), 0)"
+                " FROM fed_out f, users u WHERE u.id = ? AND f.type = 'DM' AND f.created_at > ?"
+                " AND json_extract(f.body, '$.kind') = 'relay'"
+                " AND json_extract(f.body, '$.author_key') = u.addr", (uid, since)).fetchone()[0]
+        except Exception:
+            pass  # no federation tables (old DB)
         if n + len(outs) > limit:
             return f"That's {n} relays this hour (limit {limit}). Try later.", []
     return None, outs

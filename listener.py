@@ -1323,6 +1323,12 @@ async def cmd_use(mc: MeshCore, msg: dict) -> str:
 
 async def cmd_mute(mc: MeshCore, msg: dict) -> str:
     words = (msg.get("text") or "").split()
+    rr = froom.remote(words[1]) if len(words) > 1 and not _room(words[1]) else None
+    if rr is not None:  # muting is part of the membership, kept by the home bot
+        key, sname = sender_key(mc, msg)
+        if key:
+            froom.forward(rr, "mute", key, sname, arg=words[2] if len(words) > 2 else None)
+        return []  # the home bot answers
     uid = sender_uid(mc, msg)
     if uid is None or len(words) < 2:
         return "mute ROOM 2h|1d|off"

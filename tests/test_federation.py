@@ -167,6 +167,27 @@ ok(r == [("Delivered to Dan 10:01p: hi Dan", "receipt", None)], "the receipt com
 FA.send(pa["id"], "DM", to_key="bad", texts=["x"]); pump()
 ok(any("not deliverable here" in l for l in LOG), "a DM with a bad key: refused, logged", LOG[-2:])
 
+# parked on One, then heard by Two: the waiting relay moves to Two
+K["Eve"] = "7" * 64
+A.state.execute("INSERT INTO users (kind, pubkey, name, role, last_heard) VALUES ('meshcore', ?, 'Eve', 'user', ?)",
+                (K["Eve"], int(time.time()) - 3600))
+eve_a = FA.user_id(K["Eve"])
+EA.enqueue_many(K["Eve"], "Eve", ["[Ann] are you there?"], "relay", author_id=ann_a_id) if (ann_a_id := FA.user_id(K["Ann"])) else None
+EA.enqueue(K["Eve"], "Eve", "some reply", "reply")
+A.state.execute("UPDATE messages SET created_at = created_at - 7200 WHERE id IN (SELECT message_id FROM deliveries WHERE recipient_id = ?)", (eve_a,))
+FB.heard(K["Eve"], "Eve"); pump()
+ok(not state(B, "SELECT 1 FROM deliveries d JOIN users u ON u.id = d.recipient_id WHERE u.pubkey = ?", K["Eve"]),
+   "not parked on One: nothing handed over (One's radio still has a go)")
+A.state.execute("UPDATE users SET parked = 1 WHERE id = ?", (eve_a,))
+A.state.execute("UPDATE deliveries SET state = 'parked' WHERE recipient_id = ? AND id = (SELECT MIN(id) FROM deliveries WHERE recipient_id = ?)", (eve_a, eve_a))
+FB.heard_sent.clear(); B.state.execute("UPDATE fed_heard SET at = 0"); FB.heard(K["Eve"], "Eve"); pump()
+eb = state(B, "SELECT m.text, COALESCE(m.log_kind, m.kind), a.name FROM deliveries d JOIN messages m ON m.id = d.message_id JOIN users u ON u.id = d.recipient_id"
+              " LEFT JOIN users a ON a.id = m.author_id WHERE u.pubkey = ?", K["Eve"])
+ea = dict(state(A, "SELECT COALESCE(m.log_kind, m.kind), d.state FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.recipient_id = ?", eve_a))
+ok(len(eb) == 1 and eb[0][0].endswith("[Ann] are you there?") and eb[0][0][0].isdigit() and eb[0][1] == "relay" and eb[0][2] == "Ann",
+   "parked on One, heard by Two: the relay goes to Two, from Ann, with its time", eb)
+ok(ea.get("relay") == "cancelled" and ea.get("reply") in ("queued", "parked"), "... cancelled on One; a command reply stays", ea)
+
 # --- M4: federated rooms ---
 import rooms, fedrooms
 FRA = fedrooms.FedRooms(A, FA, EA, log=lambda t: LOG.append(f"One: {t}"))
@@ -196,6 +217,18 @@ FRB.forward(rr, "post", K["Dan"], "Dan", text="hi from Two"); pump()
 ok(queued(A, K["Ann"])[-1:] == ["[lobby] Dan: hi from Two"], "Dan posts from Two: One stores it and Ann gets it", queued(A, K["Ann"])[-2:])
 FRB.forward(rr, "who", K["Dan"], "Dan"); pump()
 ok(any(t.startswith("lobby (2)") for t in queued(B, K["Dan"])), "who from Two answered by One", queued(B, K["Dan"])[-1:])
+FRB.forward(rr, "mute", K["Dan"], "Dan", arg="2h"); pump()
+mu = state(A, "SELECT muted_until FROM room_members WHERE room_id = ? AND user_id = ?", lob["id"], dan_a)[0][0]
+ok(mu and mu > time.time() + 3600, "mute lobby 2h from Two: kept at One", (mu, queued(B, K["Dan"])[-1:]))
+FRB.forward(rr, "mute", K["Dan"], "Dan", arg="off"); pump()
+FRB.forward(rr, "leave", K["Dan"], "Dan"); pump()
+for t in ("missed 1", "missed 2"):
+    err, plan = rooms.post(A, ann_a, "Ann", "user", "lobby", t, 150); FRA.fanout(plan, ann_a, "Ann")
+pump(); before = len(queued(B, K["Dan"]))
+FRB.forward(rr, "join", K["Dan"], "Dan"); pump()
+q2 = queued(B, K["Dan"])[before:]
+ok(any("2 missed post(s) coming" in t for t in q2) and "[lobby] Ann: missed 1" in q2 and "[lobby] Ann: missed 2" in q2,
+   "re-join from Two: the posts Dan missed come through Two", q2)
 FA.send(pa["id"], "ROOM_OFFER", room="Bad Name!"); pump()
 FB.send(pb["id"], "ROOM_CMD", op="join", room="local1", key=K["Dan"], name="Dan"); pump()
 ok(any("not shared" in t for t in queued(B, K["Dan"])), "a room that isn't federated: refused", queued(B, K["Dan"])[-1:])

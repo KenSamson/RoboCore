@@ -107,9 +107,12 @@ class FedRooms:
             return None
         text = None
         if op == "join":
-            text, _ = rooms.join(self.db, uid, "user", r["name"], m.get("pw") or None)
+            text, since = rooms.join(self.db, uid, "user", r["name"], m.get("pw") or None)
+            text += self._catchup(bot, r, uid, key, name, since)
         elif op == "leave":
             text = rooms.leave(self.db, uid, r["name"])
+        elif op == "mute":
+            text = rooms.mute(self.db, uid, r["name"], m.get("arg") or None)
         elif op == "who":
             if not rooms.is_in(self.db, r["id"], uid):
                 text = f"who {r['name']} is for its members."
@@ -130,6 +133,21 @@ class FedRooms:
             self.log(f"   federation: unknown room op {op!r} from {bot['tag']}")
         if text:
             self._answer(bot, key, name, text)
+
+    def _catchup(self, bot: dict, r: dict, uid: int, key: str, name: str, since: int | None) -> str:
+        """A member back in a room from a peer bot: send what they missed
+        there (the newest catchup_max), like queue_catchup does here."""
+        if since is None:
+            return ""
+        posts, skipped = rooms.catchup(self.db, r["id"], uid, since)
+        if posts:
+            self.fed.send(bot["id"], "ROOM_DELIVER", room=r["name"], posts=posts, to=[[key, name]])
+            self.sql.execute("UPDATE room_members SET last_delivered_seq = MAX(last_delivered_seq, ?)"
+                             " WHERE room_id = ? AND user_id = ?", (posts[-1][0], r["id"], uid))
+        self.log(f"   catch-up {r['name']} for {name} via {bot['tag']}: {len(posts)} post(s), {skipped} skipped")
+        if skipped:
+            return f" {len(posts)} missed post(s) coming; {skipped} older: last {r['name']} {len(posts) + skipped}"
+        return f" {len(posts)} missed post(s) coming." if posts else ""
 
     def _answer(self, bot: dict, key: str, name: str, text: str) -> None:
         self.fed.send_dm(bot, key, name, [fit(text, self.max_reply)], "receipt")
