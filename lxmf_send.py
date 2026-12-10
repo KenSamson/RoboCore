@@ -22,7 +22,9 @@ Settings (state DB, `./set_config.py lxmf FIELD VALUE --new`):
     [lxmf] display_name       the name shown in Sideband (default: radio name / hostname)
 """
 import argparse
+import functools
 import os
+import signal
 import socket
 import sys
 import time
@@ -31,6 +33,8 @@ import RNS
 import LXMF
 
 import robodb
+
+print = functools.partial(print, flush=True)  # lines show as they happen over SSH
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECRETS = os.path.join(HERE, "secrets")
@@ -152,5 +156,26 @@ def main() -> int:
     return 1
 
 
+def _deadline(signum, frame):
+    print("gave up: overall time limit reached")
+    os._exit(3)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # Reticulum's threads keep Python alive after main() returns and can
+    # ignore SIGTERM, so always leave with os._exit, and never run longer
+    # than --wait plus a margin.
+    signal.signal(signal.SIGALRM, _deadline)
+    signal.signal(signal.SIGTERM, _deadline)
+    signal.alarm(int(float(next((sys.argv[i + 1] for i, x in enumerate(sys.argv[:-1]) if x == "--wait"), 60))) * 2 + 90)
+    try:
+        code = main()
+    except SystemExit as e:
+        if e.code is not None and not isinstance(e.code, int):
+            print(e.code)
+        code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    except Exception as exc:
+        print(f"error: {exc}")
+        code = 1
+    sys.stdout.flush()
+    os._exit(code or 0)
