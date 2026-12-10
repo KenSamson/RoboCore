@@ -116,4 +116,5 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('room:*', 'keep',        '500',  'posts held for catch-up and playback', 'seed'),
 ('room:*', 'catchup_max', '100',   'most posts sent to a member coming back; older ones on request', 'seed'),
 ('room:*', 'summary',     'held', 'tell the author how a post went: all / held (only when someone missed it) / no', 'seed'),
-('room:*', 'max_parts',   '4',    'a post too long for one MeshCore DM becomes at most this many numbered posts', 'seed');
+('room:*', 'max_parts',   '4',    'a post too long for one MeshCore DM becomes at most this many numbered posts', 'seed'),
+('room:*', 'federate',    'no',   'yes = shared with peer bots (rset ROOM federate yes); rooms are local by default', 'seed');

@@ -72,6 +72,7 @@ class Federation:
         self.on("HEARD", self._heard)
         self.on("DM", self._dm)
         self.engine = None  # the listener's DeliveryEngine (set by the listener)
+        self.hello_hooks: list = []  # fn(bot) when a peer says hello (fedrooms offers its rooms)
         self.on("PING", self._ping)
         self.on("PONG", lambda bot, m: None)
 
@@ -317,6 +318,8 @@ class Federation:
         if not msg.get("reply"):
             self.send(bot["id"], "HELLO", name=socket.gethostname(), version=VERSION, reply=1)
         self.send_roles(bot["id"])  # a (re)started peer gets everyone's role
+        for fn in self.hello_hooks:
+            fn(bot)
 
     def _ping(self, bot: dict, msg: dict) -> None:
         self.send(bot["id"], "PONG", ref=msg.get("id"))

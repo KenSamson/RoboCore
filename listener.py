@@ -87,6 +87,7 @@ from meshcore import EventType, MeshCore
 
 import contacts
 import federation
+import fedrooms
 import lxmfq
 import members
 import relay
@@ -184,6 +185,7 @@ engine = DeliveryEngine(db, log, msglog)  # every DM goes through its queue
 fed = federation.Federation(db, log)      # other RoboCores over LXMF (docs/federation-build.md)
 db.on_role = fed.role_changed             # roles follow people to every peer bot
 fed.engine = engine
+froom = fedrooms.FedRooms(db, fed, engine, log, MAX_REPLY)  # federated rooms (M4)
 
 
 def load_settings() -> None:
@@ -981,6 +983,13 @@ async def cmd_join(mc: MeshCore, msg: dict) -> str:
         return "join #ch [password]. info lists the channels."
     chan = _chan_arg(words[1])
     r = _room(words[1]) if chan is None else None
+    rr = froom.remote(words[1]) if chan is None and r is None else None
+    if rr is not None:
+        key, sname = sender_key(mc, msg)
+        if not key:
+            return "Rooms need your full contact (send an advert)."
+        froom.forward(rr, "join", key, sname, pw=words[2] if len(words) > 2 else None)
+        return f"{rr['label']} is at {rr['tag']}: asked it to add you; its answer follows."
     if r is not None:
         uid = sender_uid(mc, msg)
         if uid is None:
@@ -1004,6 +1013,14 @@ async def cmd_leave(mc: MeshCore, msg: dict) -> str:
     words = (msg.get("text") or "").split()
     chan = _chan_arg(words[1]) if len(words) > 1 else None
     r = _room(words[1]) if chan is None and len(words) > 1 else None
+    rr = froom.remote(words[1]) if chan is None and r is None and len(words) > 1 else None
+    if rr is not None:
+        key, sname = sender_key(mc, msg)
+        if key:
+            froom.forward(rr, "leave", key, sname)
+            db.state.execute("UPDATE users SET current_room_id = NULL WHERE addr = ? AND current_room_id = ?",
+                             (key, rr["id"]))
+        return f"Asked {rr['tag']} to take you out of {rr['label']}."
     if r is not None:
         return await _member_cmd(mc, msg, lambda uid: rooms.leave(db, uid, r["name"]))
     if chan is None:
@@ -1236,6 +1253,15 @@ async def cmd_post(mc: MeshCore, msg: dict) -> str | list[str]:
         name, body = (parts[0] if parts else ""), (parts[1] if len(parts) > 1 else "")
     else:
         name, body = msg.get("_room", ""), text
+    rr = froom.remote(name) if not _room(name) else None
+    if rr is not None:  # a room on another bot: its home stores and sends it
+        key, sname = sender_key(mc, msg)
+        if not key:
+            return "Rooms need your full contact (send an advert)."
+        if not body.strip():
+            return f"Nothing to post. >{rr['label']} your text"
+        froom.forward(rr, "post", key, sname, text=body)
+        return []
     uid = sender_uid(mc, msg)
     if uid is None:
         return "Rooms need the database and your full contact (send an advert)."
@@ -1243,10 +1269,7 @@ async def cmd_post(mc: MeshCore, msg: dict) -> str | list[str]:
                            name, body, MAX_REPLY)
     if err:
         return err
-    n = 0
-    for seq, text in plan["posts"]:  # parts in order: the engine keeps it per person
-        n = engine.enqueue_room(plan["room_id"], seq, text, uid,
-                                msg.get("_sender_name", "?"), plan["recipients"], plan["ttl_s"])
+    n = froom.fanout(plan, uid, msg.get("_sender_name", "?"))  # parts in order; peers for far members
     parts = f" in {len(plan['posts'])} parts" if len(plan["posts"]) > 1 else ""
     log(f"   {plan['room']} #{plan['seq']} from {msg.get('_sender_name')}{parts}: queued to {n}")
     if not plan["recipients"]:
@@ -1257,7 +1280,7 @@ async def cmd_post(mc: MeshCore, msg: dict) -> str | list[str]:
 async def cmd_rooms(mc: MeshCore, msg: dict) -> str | list[str]:
     if db.state is None:
         return "No database."
-    rows = rooms.listing(db, sender_uid(mc, msg))
+    rows = rooms.listing(db, sender_uid(mc, msg)) + froom.listing()
     if not rows:
         return "No rooms yet."
     out = pack(rows, "Rooms: ", ". * = yours. join NAME")
@@ -1267,6 +1290,12 @@ async def cmd_rooms(mc: MeshCore, msg: dict) -> str | list[str]:
 async def cmd_who(mc: MeshCore, msg: dict) -> str | list[str]:
     words = (msg.get("text") or "").split()
     r = _room(words[1] if len(words) > 1 else None)
+    rr = froom.remote(words[1]) if r is None and len(words) > 1 else None
+    if rr is not None:
+        key, sname = sender_key(mc, msg)
+        if key:
+            froom.forward(rr, "who", key, sname)
+        return []  # the home bot answers
     if r is None:
         return "who ROOM (rooms lists them)"
     uid = sender_uid(mc, msg)
@@ -1285,6 +1314,10 @@ async def cmd_use(mc: MeshCore, msg: dict) -> str:
     if len(words) < 2:
         cur = rooms.current(db, uid)
         return f"Current room: {cur}. use - to stop." if cur else "use ROOM: plain text posts there."
+    rr = froom.remote(words[1]) if words[1] != "-" and not _room(words[1]) else None
+    if rr is not None:  # membership is checked by its home bot when you post
+        db.state.execute("UPDATE users SET current_room_id = ? WHERE id = ?", (rr["id"], uid))
+        return f"Plain text now posts to {rr['label']} (commands still work). use - to stop."
     return rooms.use(db, uid, words[1])
 
 
@@ -1324,7 +1357,9 @@ async def cmd_rpw(mc: MeshCore, msg: dict) -> str:
 async def cmd_rset(mc: MeshCore, msg: dict) -> str:
     words = (msg.get("text") or "").split()
     if len(words) != 4:
-        return "rset ROOM invite|readonly on|off"
+        return "rset ROOM invite|readonly|federate on|off"
+    if words[2].lower() == "federate":
+        return froom.set_federate(words[1], words[3], msg.get("_sender_name", "owner"))
     return rooms.set_flag(db, words[1], words[2], words[3], msg.get("_sender_name", "owner"))
 
 

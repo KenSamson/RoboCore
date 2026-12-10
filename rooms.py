@@ -265,8 +265,9 @@ def use(db, uid: int, name: str | None) -> str:
 
 
 def current(db, uid: int) -> str | None:
-    r = db.state.execute("SELECT r.name FROM users u JOIN rooms r ON r.id = u.current_room_id"
-                         " WHERE u.id = ? AND r.closed_at IS NULL", (uid,)).fetchone()
+    r = db.state.execute(  # a room on another bot (federation proxy) reads 'lobby@One'
+        "SELECT r.name || COALESCE('@' || b.tag, '') FROM users u JOIN rooms r ON r.id = u.current_room_id"
+        " LEFT JOIN bots b ON b.id = r.home_bot_id WHERE u.id = ? AND r.closed_at IS NULL", (uid,)).fetchone()
     return r[0] if r else None
 
 

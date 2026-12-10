@@ -171,4 +171,37 @@ queued outbox sent at once.
 - **Next: M4 federated rooms** (design in the spec §7 "Federated rooms"
   and §10.1: home bot numbers posts, one copy per peer bot that has
   members, `rset ROOM federate yes|no`, local by default).
+- **M4 design** (owner: "build M4", testing tomorrow). Module
+  `fedrooms.py`. **The home bot is the only authority** for a federated
+  room: members, numbering, passwords, bans, read-only all live there,
+  unchanged code (`rooms.py`). Other bots hold a **proxy row** in `rooms`
+  (`home_bot_id` = the home peer, `remote_room_id` = its name) so people
+  there can name it, `use` it and see it in `rooms` (as `lobby@One`).
+  - `rset ROOM federate yes|no` (room owner/bot owner, home bot): config
+    `[room:NAME] federate` (room:* default `no`, i.e. local by default);
+    `yes` → `ROOM_OFFER {room, desc}` to every peer (and again to a peer
+    each time it says HELLO: new peers learn); `no` → `ROOM_CLOSE`
+    (proxies closed; remote members stay members at home but get nothing
+    while closed, since home only fans out to peers for federated rooms).
+  - People on a peer: `join`, `leave`, `>room text` / plain text after
+    `use room`, `who room` on a proxy are forwarded as `ROOM_CMD {op,
+    room, key, name, pw|text}`; the home runs the same `rooms.*` call for
+    that person (made a guest there if new; blocked = ignored; their
+    bot role is "user": owners are per bot) and answers with `DM kind
+    receipt` (already fitted to one MeshCore DM). Posts get no answer when
+    fine, like at home.
+  - Fan-out at home (`fedrooms.fanout`, used for local and forwarded
+    posts): for a federated room each recipient goes through
+    `fed.route(addr)`; the ones near a peer go to that peer as one
+    `ROOM_DELIVER {room, posts:[[seq, text]], to:[[key, name]]}` per peer
+    (their `last_delivered_seq` moves on at once: the peer has them), the
+    rest through the engine as before. The peer queues each with
+    `enqueue_many(kind room, origin_bot_id)`.
+  - `name@TAG` picks a proxy when this bot has a local room of the same
+    name.
+  - Not in M4 (note for later): catch-up for remote members on re-join,
+    `last ROOM` playback from a peer, room summaries/progress counting
+    remote deliveries, mute from a peer (mute is per membership at home:
+    forward later), remote room owners administering (`rset`, `kick`) from
+    a peer.
 

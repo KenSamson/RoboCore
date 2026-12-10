@@ -157,6 +157,51 @@ ok(r == [("Delivered to Dan 10:01p: hi Dan", "receipt", None)], "the receipt com
 FA.send(pa["id"], "DM", to_key="bad", texts=["x"]); pump()
 ok(any("not deliverable here" in l for l in LOG), "a DM with a bad key: refused, logged", LOG[-2:])
 
+# --- M4: federated rooms ---
+import rooms, fedrooms
+FRA = fedrooms.FedRooms(A, FA, EA, log=lambda t: LOG.append(f"One: {t}"))
+FRB = fedrooms.FedRooms(B, FB, EB, log=lambda t: LOG.append(f"Two: {t}"))
+rooms.create(A, "lobby", None, "owner", []); rooms.create(A, "local1", None, "owner", [])
+ok(not FRA.federated("lobby"), "rooms are local by default")
+r = FRA.set_federate("lobby", "yes", "owner"); pump()
+ok("offered to 1 peer" in r and FRB.remote("lobby")["label"] == "lobby@One" and FRB.listing() == ["lobby@One"],
+   "federate yes: offered; Two lists lobby@One", (r, FRB.listing()))
+ok("only its home bot" in FRB.set_federate("lobby", "yes", "x"), "a peer can't federate a room it doesn't host")
+rr = FRB.remote("lobby@one")
+def queued(db, key): return [t for (t,) in state(db, "SELECT m.text FROM deliveries d JOIN messages m ON m.id = d.message_id"
+                                                   " JOIN users u ON u.id = d.recipient_id WHERE u.addr = ? AND d.state = 'queued' ORDER BY d.id", key)]
+FRB.forward(rr, "join", K["Dan"], "Dan"); pump()
+lob = rooms.row(A, "lobby")
+dan_a = state(A, "SELECT id FROM users WHERE pubkey = ?", K["Dan"])[0][0]
+ok(rooms.is_in(A, lob["id"], dan_a) and any("You're in lobby" in t for t in queued(B, K["Dan"])),
+   "join from Two: Dan is a member at One; the answer reaches Dan on Two", queued(B, K["Dan"])[-1:])
+ann_a = FA.user_id(K["Ann"], "Ann"); rooms.join(A, ann_a, "user", "lobby", None)
+err, plan = rooms.post(A, ann_a, "Ann", "user", "lobby", "hello all", 150)
+ok(FRA.fanout(plan, ann_a, "Ann") == 1 and not queued(A, K["Dan"]), "Ann's post: Dan is near Two, so not queued on One")
+pump()
+ok(queued(B, K["Dan"])[-1] == "[lobby] Ann: hello all", "... Two delivers it to Dan", queued(B, K["Dan"])[-1:])
+seq_dan = state(A, "SELECT last_delivered_seq FROM room_members WHERE room_id = ? AND user_id = ?", lob["id"], dan_a)[0][0]
+ok(seq_dan == plan["seq"], "Dan's place at One moves on (Two has it)", seq_dan)
+FRB.forward(rr, "post", K["Dan"], "Dan", text="hi from Two"); pump()
+ok(queued(A, K["Ann"])[-1:] == ["[lobby] Dan: hi from Two"], "Dan posts from Two: One stores it and Ann gets it", queued(A, K["Ann"])[-2:])
+FRB.forward(rr, "who", K["Dan"], "Dan"); pump()
+ok(any(t.startswith("lobby (2)") for t in queued(B, K["Dan"])), "who from Two answered by One", queued(B, K["Dan"])[-1:])
+FA.send(pa["id"], "ROOM_OFFER", room="Bad Name!"); pump()
+FB.send(pb["id"], "ROOM_CMD", op="join", room="local1", key=K["Dan"], name="Dan"); pump()
+ok(any("not shared" in t for t in queued(B, K["Dan"])), "a room that isn't federated: refused", queued(B, K["Dan"])[-1:])
+B.state.execute("UPDATE users SET current_room_id = ? WHERE pubkey = ?", (rr["id"], K["Dan"]))
+ok(rooms.current(B, state(B, "SELECT id FROM users WHERE pubkey = ?", K["Dan"])[0][0]) == "lobby@One", "use on Two: current room reads lobby@One")
+r = FRA.set_federate("lobby", "no", "owner"); pump()
+ok("local only again" in r and FRB.remote("lobby") is None and FRB.listing() == []
+   and state(B, "SELECT current_room_id FROM users WHERE pubkey = ?", K["Dan"])[0][0] is None, "federate no: closed on Two", r)
+err, plan = rooms.post(A, ann_a, "Ann", "user", "lobby", "local again", 150)
+before = len(queued(B, K["Dan"]))
+FRA.fanout(plan, ann_a, "Ann"); pump()
+ok(len(queued(B, K["Dan"])) == before, "not federated: nothing goes to Two")
+FRA.set_federate("lobby", "yes", "owner"); B.state.execute("UPDATE rooms SET closed_at = 1 WHERE home_bot_id IS NOT NULL")
+FB.send(pb["id"], "HELLO", name="b", version=1); pump()
+ok(FRB.remote("lobby") is not None, "a hello brings the offers again (new or restarted peers)")
+
 # --- expiry, peer del ---
 offline.add("Two")
 FA.send(pa["id"], "TEST", x=3); pump()
