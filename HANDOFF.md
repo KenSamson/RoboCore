@@ -43,7 +43,7 @@ extending MeshCore *through the bot*, never by bridging packets.
 | Second Pi | **RoboCore-Two** (`RoboCore-Two.local`, 192.168.216.84): no radio yet. Code, venv, DBs (`[bot] tag` R2), backup cron, rnsd (10 interfaces up), sudo rules, logrotate, persistent journal done; listener **running without a radio** since 21:00 (LXMF commands work; radio commands say it isn't connected); **LXMF bot `robocore-lxmf` running** (its own address). `check_setup.sh`: only the radio missing. Next: plug in the radio (the listener connects by itself) → `setup_radio.py` (listener stopped) → channels ([docs/new-pi-setup.md](docs/new-pi-setup.md) steps 5, 10–12) |
 | Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
 | Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off), `robocore-lxmf` (the LXMF bot, after rnsd; on both Pis) — all enabled at boot |
-| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms + LXMF queue, schema v7), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
+| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms + LXMF queue, schema v8), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
 | Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`), `logs/backup.log` |
 | Backups | `~/RoboCore/backups/<date-time>/`, nightly 03:30 (user crontab, `# robocore-backup`), newest 30 kept. **Off-Pi copy** at 03:35 to RoboCore-Two `~/RoboCore-One-backups/` (`copy_backups.sh`; One's key `~/.ssh/robocore_backup` is locked on Two to `rrsync -wo -no-del -no-overwrite` on that folder); Two prunes to 60 at 03:50. All in `logs/backup.log` on each Pi |
 | System journal | **Persistent since 2026-12-09 18:57** (`/var/log/journal`, capped at 200 MB). Raspberry Pi OS sets `Storage=volatile` in `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`; overridden by `/etc/systemd/journald.conf.d/50-robocore-persistent.conf` (`Storage=persistent`, `SystemMaxUse=200M`). `journalctl --list-boots`, `journalctl -b -1` = the previous boot |
@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (264 cases in
+**Test without airtime first: `python tests/run_tests.py`** (290 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -108,9 +108,9 @@ tested).
 | `members.py` | channel membership: join policy (`[channel:*] join`), passwords (salted PBKDF2, 5 tries/hour), verify codes (`!verify 1234` in the channel, 10 min, single use), owner add/remove, bans (channel or all, expiry, history); logged as kind `member`. The listener masks passwords (`redact()`) before any log |
 | `profiles.py` | profile commands: fields from `[user-fields]`, `user_info` rows with visibility, `whois` (private hidden except to owner/self), `forget me` (keeps role), owner `user`/`setinfo`; changes logged as kind `profile` |
 | `playback.py` | `last`/`days` planning: parse, rights (channel `playback` setting, members for private), rate limit, fetch (log DB or RAM ring), `12/9 2:25p Name: text` lines packed into ≤150-byte DMs, `playback_requests` rows. Queued through the engine as kind `playback` (priority 2); `stop` = `engine.cancel()` |
-| `delivery.py` | `DeliveryEngine`: the DM queue (`messages`/`deliveries`), round-robin tick, retry ladder, ACK matching (incl. early/late ACKs and after a restart), parking/resume, expiry, `queue`/`unpark` data |
+| `delivery.py` | `DeliveryEngine`: the DM queue (`messages`/`deliveries`) for MeshCore **and LXMF** (`lxmf_step`, §14), round-robin tick, retry ladder, ACK matching (incl. early/late ACKs and after a restart), parking/resume, expiry, `queue`/`unpark` data |
 | `robodb.py` | all database access for the bot: `get/set/unset` settings, `chan()` lookup with `channel:*` fallback, `event()` log writes, radios/channels/users/contacts, roles, RAM ring for unlogged channels. Never raises — DB trouble is logged and the bot keeps going |
-| `db_init.py` + `db/*.sql` | create/upgrade both DBs (`PRAGMA user_version` migrations: state v1 `state_schema.sql`, v2 `state_v2.sql` (bans, passwords), v3 `state_v3.sql` (queue columns), v4 `state_v4.sql` (indexes), v5 `state_v5.sql` (`deliveries.prefix`), v6 `state_v6.sql` (`room_posts`, `users.current_room_id`, `messages.reported_at`), v7 `state_v7.sql` (`lxmf_queue`); log v1 `log_schema.sql`, v2 `log_v2.sql` (case-insensitive channel index)), seed settings (`seed_config.sql`, INSERT OR IGNORE). Runs automatically when the listener starts |
+| `db_init.py` + `db/*.sql` | create/upgrade both DBs (`PRAGMA user_version` migrations: state v1 `state_schema.sql`, v2 `state_v2.sql` (bans, passwords), v3 `state_v3.sql` (queue columns), v4 `state_v4.sql` (indexes), v5 `state_v5.sql` (`deliveries.prefix`), v6 `state_v6.sql` (`room_posts`, `users.current_room_id`, `messages.reported_at`), v7 `state_v7.sql` (`lxmf_queue`), v8 `state_v8.sql` (`users.addr` computed key, `deliveries.lxmf_row`); log v1 `log_schema.sql`, v2 `log_v2.sql` (case-insensitive channel index)), seed settings (`seed_config.sql`, INSERT OR IGNORE). Runs automatically when the listener starts |
 | `show_config.py`, `set_config.py` | view / change settings without SQL |
 | `show_history.py`, `watch_channel.py`, `show_queue.py` | view the log / follow a channel live / the DM queue (read-only); `dbview.py` = shared formatting |
 | `add_channel.py` | list/create/add/remove radio channels; private-channel secrets + QR into `secrets/` |
@@ -270,7 +270,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 264 cases in 8 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 290 cases in 8 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -314,10 +314,13 @@ roles and commands via `lxmf_queue` (verified from Sideband 20:51 on
 RoboCore-One). Owner's decisions so far: transport stays off;
 propagation node and owner address in `[lxmf]` on each Pi; display names
 RoboCore-One / RoboCore-Two; the owner's LXMF address is an owner.
-**Left of C1:** an `lxmf` transport in the delivery engine, so the
-MeshCore-only commands (`last`/`days`, rooms, relay `@lxmf:`, receipts,
-profiles) work for LXMF people; `allow`/`perms` for LXMF people by name
-(today only via the DB `users.role`). RoboCore-Two's listener runs
+**LXMF transport in the delivery engine** (21:10, state v8): playback,
+rooms, relay both ways between MeshCore and LXMF, receipts and welcomes
+reach LXMF people; `allow`/`perms` find them by name. Verified from
+Sideband + RadioManAlpha 21:14–21:19. **C1 is done** except: long LXMF →
+MeshCore relays are refused when over the MeshCore size (not split), and
+an LXMF person and a MeshCore person are two users even when they're the
+same human (linking them is an idea, not planned). RoboCore-Two's listener runs
 without a radio since 21:00 and answers LXMF commands.
 
 **What the bot needs from the owner's side first.** At least one other
@@ -333,18 +336,13 @@ with. Decisions are needed on:
 [docs/reticulum-relay.md](docs/reticulum-relay.md) has the research and
 open questions.
 
-1. **Phase 3, Reticulum people as addresses.**
-   - Build `rns_bridge.py` inside the listener: attach to the shared
-     rnsd, give the bot its own identity and LXMF address in
-     `secrets/`, and start `After=rnsd`.
-   - Add an `lxmf` transport to the delivery engine (`deliveries.transport`
-     already allows it), with `users.kind = 'lxmf'`.
-   - Inbound LXMF goes through the same command handler (roles, `allow`).
-   - Add the `@lxmf:<hash>` address and aliases to relay.
-   - Long LXMF → MeshCore messages: cut or split (spec question 8).
-   - Dedup by LXMF message hash.
-   - Test: a Sideband user ↔ RadioManAlpha, both ways, including one
-     side offline.
+1. **Phase 3, Reticulum people as addresses — DONE 2026-12-09** (§14):
+   a separate service (`lxmf_bot.py`) instead of `rns_bridge.py` inside
+   the listener; LXMF people are users (`kind = 'lxmf'`, `users.addr`),
+   go through the same command handler and the delivery engine; dedup by
+   LXMF message hash. Still open: long LXMF → MeshCore relays are refused
+   over the MeshCore size (spec question 8: split?), and a test with one
+   side offline for a long time (parking over LXMF is covered by tests).
 2. **Phase 4, federation (bot ↔ bot over LXMF).** Needs a **second
    RoboCore**: one of the owner's other machines with a companion radio,
    ideally on a different RF mesh.
@@ -550,8 +548,9 @@ to me (from `deliveries`/`messages`, which keep 48 h; `keep_done_h`).
 Logged: the incoming DM as usual, plus an event kind `relay` (who → whom,
 no text).
 
-Not built: remote addresses (`@bob@KC`, `@lxmf:…`) need the LXMF
-transport and federation (spec §10); an `inbox` command (not needed while
+LXMF people are reached by name like anyone (`@RadioManAlpha_p`) or by
+address prefix (`@58cea53b`, `@lxmf:58cea53b`), both ways (§14).
+Not built: remote addresses (`@bob@KC`) need federation (spec §10); an `inbox` command (not needed while
 parking delivers everything); telling the sender when a held relay
 finally expires (it's just marked expired).
 
@@ -635,14 +634,42 @@ phone <--LXMF (direct, else node)-- lxmf_bot.py <--(lxmf_queue 'out')----+ COMMA
   Owners: `[lxmf] owner_address` and `[lxmf] owners`. Everyone else is a
   `users` row with `kind = 'lxmf'` (guest when new; `users.role` decides).
   Guests: public commands only, with the same cooldown; blocked: ignored.
-- **What works:** `LXMF_COMMANDS` in listener.py; `help` shows only those.
-  The rest answer "works over MeshCore only for now": they send their
-  results as MeshCore DMs to `users.id` (`sender_uid` is None for LXMF
-  senders, so nobody is made a room member they can't be reached in).
-- **Multi-part answers** are joined with newlines into one LXMF message
-  (no 160-byte limit).
+- **What works:** `LXMF_COMMANDS` in listener.py (all but `where` and
+  `verify`); `help` shows only those. Plain text posts to the current room
+  (`use ROOM`, `use -` to stop), as on MeshCore.
+- **Direct answers** go straight to `lxmf_queue` (multi-part answers joined
+  with newlines into one message: no 160-byte limit). **Everything else**
+  (playback, room posts, relays, receipts, welcomes) goes through the
+  delivery engine like MeshCore DMs:
+  - `users.addr` (state v8, computed) is the MeshCore key or
+    `lxmf:<address>`; `engine.enqueue(addr, ...)` picks the transport;
+    room fan-out takes each member's own transport. `sender_key()` in the
+    listener gives the sender's addr for either network.
+  - `engine.lxmf_step()` (called by `lxmf_loop` every second, radio or
+    not): reads results first (`lxmf_queue` state via
+    `deliveries.lxmf_row`: `delivered`/`node` → acked, room progress and
+    relay notes as usual; `failed` → parked), then sends the next message
+    to each LXMF person with nothing in flight. A playback's waiting
+    parts go as one message (`LXMF_BATCH` 60). Late messages get the
+    `12/9 2:25p ` prefix like on MeshCore. `deliveries.route` stays NULL
+    (it only allows direct/flood).
+  - Parked LXMF people resume when they next message the bot
+    (`engine.heard('lxmf:...')` in `handle_lxmf`), or `unpark`.
+  - The MeshCore loop (`run`/`step`/`pick`/`timed_out`) only touches
+    `transport = 'meshcore'`. While the radio is away `lxmf_step` also does
+    the housekeeping (expiry, cleanup).
+  - The relay/room notice hooks are set in `main()` (they were set only
+    when the radio connected: a radio-less Pi sent no notes).
+- **Roles:** `allow`/`deny`/`block`/`perms` find LXMF people the bot has
+  heard from (by name or address prefix) as well as radio contacts; the
+  welcome goes over LXMF. Their own command list is
+  `[user:lxmf:<10 hex>] commands`.
 - **Nobody listening** (RoboCore-Two, or the listener restarting): after
   `[lxmf] answer_s` (20 s) `lxmf_bot` answers "can't run commands right
   now" and marks the message `timeout`; the listener never runs it late.
-- **Tests:** `tests/test_lxmf.py` (34 cases, no Reticulum needed).
+- **Tests:** `tests/test_lxmf.py` (60 cases, no Reticulum needed).
+- **Verified on air** 21:14–21:19 (RoboCore-One): `last #test 5` from
+  Sideband (one message), Sideband → `@RadioManAlpha` (MeshCore, 0.6 s),
+  MeshCore → `@RadioManAlpha_p` (LXMF, 1.4 s), room `lxtest` made over
+  LXMF, joined over MeshCore, MeshCore post reached Sideband (1.9 s).
 

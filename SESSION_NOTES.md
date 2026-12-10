@@ -134,6 +134,8 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 21:19 | Owner tested on RoboCore-One: `last #test 5` from Sideband (one LXMF message, 1.2 s), Sideband → `@RadioManAlpha` reached the radio (0.6 s), MeshCore → `@RadioManAlpha_p` reached Sideband (1.4 s), room `lxtest` made over LXMF, joined over MeshCore, a MeshCore post reached Sideband (1.9 s). Playback reply wording for LXMF fixed after (`223f999`, live on One at its next restart) |
+| 21:10 | **Delivery engine sends over LXMF** (`0fae03a`, state v8 on both Pis, DBs backed up first): `users.addr`, `engine.lxmf_step`, all commands but where/verify over LXMF, allow/perms for LXMF people, relay/room notes on radio-less Pis. Tests 290/290 |
 | 21:00 | Owner enabled **RoboCore-Two's listener without a radio** (`15ee03d`: a missing radio is logged once, then hourly, instead of every 10 s). From Sideband: `rooms`, `queue`, `help` answered; `status` says the radio isn't connected. `check_setup.sh` on Two: only the radio missing |
 | 20:55 | Owner tested from Sideband: RoboCore-One answered `help`, `status`, `ping`, `rooms` in ~1 s and `last #test 5` with "MeshCore only for now"; RoboCore-Two (no listener) answered "can't run commands right now" after the 20 s wait (owner saw it a little later) |
 | 20:46 | **Commands over LXMF** deployed (state DB v7 `lxmf_queue` on both Pis; RoboCore-One's listener restarted once). Found on the way: SQLite refused `lxmf_bot`'s DB writes from Reticulum's threads, so no LXMF event had reached the log DB; now all DB work is in its main loop. Tests 264/264 (new `test_lxmf.py` 34; `test_playback` was flaky on a day boundary, fixed) |
@@ -483,6 +485,10 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
     before `lxmf_send.py`.
   - A reply left at the propagation node only reaches the phone if
     Sideband syncs from that node; reply direct first.
+  - `deliveries.route` has a CHECK (direct/flood): LXMF deliveries leave it
+    NULL. A CHECK can't be changed with ALTER; a computed column can be
+    added (`users.addr`, VIRTUAL, indexed), which saved touching every
+    query that wants "where to send".
   - SQLite connections belong to the thread that opened them: Reticulum
     calls back on its own threads, so `lxmf_bot` queues work for its main
     loop. The error was swallowed by robodb (logged to stdout = /dev/null).
@@ -657,4 +663,7 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `7c5a9a4` | Commands over LXMF: `lxmf_queue` (state v7), `lxmfq.py`, listener `lxmf_loop`, `test_lxmf.py` |
 | `05e744b` | Docs: commands over LXMF |
 | `15ee03d` | listener: missing radio logged once, then hourly |
-| `42542da` + (this commit) | Docs: RoboCore-Two's listener runs without a radio |
+| `42542da` `8e4a35f` | Docs: RoboCore-Two's listener runs without a radio |
+| `0fae03a` | Delivery engine over LXMF (state v8) |
+| `223f999` | Playback reply wording over LXMF |
+| (this commit) | Docs: LXMF transport |

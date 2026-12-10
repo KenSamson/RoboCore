@@ -1004,14 +1004,21 @@ Private channels are added on the Pi with `add_channel.py` (section 2).
 
 RoboCore-One also has an LXMF address (ask the owner, or look for
 RoboCore-One in Sideband's announces). Send it the same commands as by
-DM: `help`, `ping`, `status`, `info`, `rooms`, ... Same rules: guests get
-`info` and `help`, the owner decides the rest. Answers come back in one
-message, usually within a few seconds.
+DM: `help`, `ping`, `status`, `info`, `rooms`, `last #test 10`, ...
+Same rules: guests get `info` and `help`, the owner decides the rest (the
+owner can `allow` you by your Sideband name once you've messaged the
+bot). Answers come back in one message, usually within a few seconds; a
+playback comes as one message too, not a string of short ones.
 
-Not over LXMF yet: `last`/`days`, posting in or joining rooms, relaying
-(`@name`), `join` for channels, and profile commands. They answer "works
-over MeshCore only for now". If the bot's main program is down you get
-"can't run commands right now" after about 20 seconds.
+Rooms and relays work across both: a room can have MeshCore and Sideband
+members, and `@name text` reaches someone on the other network
+(`[Ann] text`). To the bot your Sideband identity and your MeshCore radio
+are two different people, each with their own rights, rooms and
+`use` room. If you're out of reach, messages wait for you like on
+MeshCore and go when you next message the bot.
+
+Not over LXMF: `where` and `verify`. If the bot's main program is down
+you get "can't run commands right now" after about 20 seconds.
 
 ## 9. What gets logged
 

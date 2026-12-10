@@ -147,7 +147,7 @@ scp -r radiomanalpha@RoboCore-One.local:RoboCore/secrets $HOME\RoboCore-secrets
 ## Tests
 
 ```bash
-python tests/run_tests.py          # all suites (264 cases, ~2 min), fake radio, throwaway data
+python tests/run_tests.py          # all suites (290 cases, ~2 min), fake radio, throwaway data
 python tests/run_tests.py rooms -v # one suite, every line
 ```
 
@@ -179,7 +179,8 @@ config based on the PC's plus tested public nodes in and outside the US;
 `sudo bash systemd/install_lxmf.sh`) gives the bot its own LXMF address:
 it receives messages (direct and from the propagation node in `[lxmf]`),
 passes them to the listener as commands (same roles and commands as
-MeshCore, minus the ones that send MeshCore DMs), sends the answers, and
+MeshCore; the delivery engine sends playback, room posts and relays over
+LXMF too, so rooms and `@name` work across both networks), sends them, and
 announces regularly; log `logs/lxmf.log`. `lxmf_send.py` sends one
 message (stop the service first). The MeshCore⇄Reticulum relay
 is designed ([docs/reticulum-relay.md](docs/reticulum-relay.md),
