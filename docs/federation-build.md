@@ -1,6 +1,6 @@
 # Federation build log (Phase 4)
 
-Started 2026-12-09 ~22:00 on the owner's go ("LXMF it is. start building
+Started 2026-12-09 ~21:55 on the owner's go ("LXMF it is. start building
 federation ... take good notes as you go"). **If you're picking this up
 after a pause, read this file top to bottom, then the checklist.**
 
@@ -81,7 +81,7 @@ queued outbox sent at once.
 
 (newest last; times from the Pi)
 
-- **22:20 M1 built** (PC, not deployed): `db/state_v9.sql`, `federation.py`
+- **~22:00 M1 built** (PC, not deployed): `db/state_v9.sql`, `federation.py`
   (`Federation`: peers, send/broadcast, outbox with retry, dedupe, HELLO,
   PING/PONG, up/down logging, housekeeping), lxmf_bot carries `robocore/1`
   (inbound → `lxmf_queue.kind='fed'`; outbound fed rows get the title;
@@ -116,7 +116,7 @@ queued outbox sent at once.
     migrates), then robocore-lxmf.** (The propagation node setting is
     read once at start; after a late DB open it stays unset until a
     restart. Fine for now.)
-- **22:25 M2 built** (PC): `robodb.set_role(..., at=)` keeps
+- **~22:10 M2 built** (PC): `robodb.set_role(..., at=)` keeps
   `users.role_ts` and calls `db.on_role` (= `fed.role_changed`) for local
   changes only (`by` not starting `peer:`, so no echo). `ROLE` on each
   change, `ROLES` (users with role user/admin/blocked) to a peer each time
@@ -132,7 +132,7 @@ queued outbox sent at once.
   - Pre-v9 roles have no `role_ts`: they travel as `at = 0`, so they only
     fill in where the other bot doesn't know the person (or has them as a
     default guest); any real change since wins.
-- **22:35 M3 core built** (PC): `fed.where(key)` / `fed.route(key)`:
+- **~22:13 M3 core built** (PC): `fed.where(key)` / `fed.route(key)`:
   newest of (this bot: `users.last_heard`, `contacts_seen.last_advert`),
   (peers: newest radio `fed_heard`), (the bot their last relay came from:
   `messages.origin_bot_id` of messages they wrote); this bot on a tie;
@@ -152,4 +152,23 @@ queued outbox sent at once.
     still tries MeshCore DM + flood to anyone queued here, even if this
     bot hasn't heard them within `near_h` (the §10.1 rule; plan: park
     straight away instead of sending when not heard within near_h).
+- (Times above marked ~ were estimates written before checking the Pi
+  clock; the ones below are from `date` on the Pi.)
+- **22:15 M2 + M3 deployed** (`325dbce`) on both Pis: listener restarted
+  first, then robocore-lxmf (no schema change). HELLOs again both ways,
+  PING/PONG every 10 min. No `ROLES` sent yet: neither Pi has anyone
+  with role user/admin/blocked (One: the owner + one guest).
+- **Waiting on the owner for the M3 on-air test** (from here a fresh
+  session can pick up):
+  1. DM RoboCore-One anything over MeshCore (so One hears RadioManAlpha
+     and sends `HEARD` to Two).
+  2. In Sideband, to **RoboCore-Two**: `@RadioManAlpha hello via Two`.
+     Expect on the MeshCore radio, from RoboCore-One:
+     `[RadioManAlpha_p] hello via Two`. Logs: Two `relay ... via One`,
+     One `federation: relay from Two for RadioManAlpha: 1 queued here`.
+  3. On MeshCore, to RoboCore-One: `re got it`. Expect it in Sideband
+     (from RoboCore-One directly: LXMF people are always "here").
+- **Next: M4 federated rooms** (design in the spec §7 "Federated rooms"
+  and §10.1: home bot numbers posts, one copy per peer bot that has
+  members, `rset ROOM federate yes|no`, local by default).
 
