@@ -210,8 +210,8 @@ class Bot:
                  info={"method": "direct" if direct else "via node", "row": row_id})
 
     def sent_ok(self, d, row_id, direct):
-        log(f"   reply to {RNS.prettyhexrep(d.hash)} "
-            + ("delivered to the phone" if direct else "left at the propagation node"))
+        log(f"   to {RNS.prettyhexrep(d.hash)}: "
+            + ("delivered" if direct else "left at the propagation node"))
         if row_id:
             lxmfq.mark(db.state, row_id, "delivered" if direct else "node")
 
@@ -290,7 +290,7 @@ class Bot:
     def run(self) -> None:
         start = time.time()
         early = [0, 180, 360, 600]  # quick announces after a start
-        last_ann = last_sync = last_prune = -1e9
+        last_ann = last_sync = last_prune = last_db = -1e9
         time.sleep(2)
         while True:
             now = time.time()
@@ -305,6 +305,9 @@ class Bot:
             if now - last_sync >= sync_s:
                 last_sync = now
                 self.sync()
+            if db.state is None and now - last_db >= 60:  # e.g. busy migrating at start
+                last_db = now
+                log("database not open: trying again" + (" - ok" if db.open() and db.state else ""))
             if now - last_prune >= 3600 and db.state is not None:
                 last_prune = now
                 lxmfq.resend_stuck(db.state)
@@ -323,6 +326,8 @@ if __name__ == "__main__":
     signal.signal(signal.SIGINT, _stop)
     os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
     db.open()
+    if db.state is None:
+        log("database didn't open at start; retrying every minute")
     try:
         Bot().run()
     except SystemExit as e:

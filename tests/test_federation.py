@@ -101,6 +101,34 @@ ok(state(A, "SELECT count(*) FROM fed_out WHERE type = 'PING' AND state = 'queue
 offline.clear(); FA.last_ping[pa["id"]] = 0; pump()
 ok(any("peer Two is UP" in l for l in LOG), "back up: logged", LOG[-3:])
 
+# --- M2: roles follow people; heard ---
+A.on_role = FA.role_changed; B.on_role = FB.role_changed
+K = {n: c * 64 for n, c in (("Bob", "1"), ("Own", "2"), ("Old", "3"), ("Carol", "4"))}
+def role(db, k): r = state(db, "SELECT role, role_ts FROM users WHERE addr = ?", k); return r[0] if r else None
+A.set_role(K["Bob"], "Bob", "user", "owner"); pump()
+ok(role(B, K["Bob"])[0] == "user" and any("Bob: new -> user (from One)" in l for l in LOG), "allow on One: Bob is a user on Two too", LOG[-2:])
+B.set_role(K["Bob"], "Bob", "blocked", "owner2", at=int(time.time()) + 5); pump()
+ok(role(A, K["Bob"])[0] == "blocked", "block on Two: blocked on One too", role(A, K["Bob"]))
+n_out = state(A, "SELECT count(*) FROM fed_out WHERE type = 'ROLE'")[0][0]
+ok(n_out == 1, "a role from a peer isn't sent back (no loops)", n_out)
+FA.send(pa["id"], "ROLE", key=K["Bob"], name="Bob", role="user", at=int(time.time()) - 100); pump()
+ok(role(B, K["Bob"])[0] == "blocked", "an older change loses (last change wins)", role(B, K["Bob"]))
+B.set_role(K["Own"], "Owner2", "owner", "setup")
+FA.send(pa["id"], "ROLE", key=K["Own"], name="X", role="blocked", at=int(time.time()) + 50); pump()
+ok(role(B, K["Own"])[0] == "owner", "a peer can't change an owner", role(B, K["Own"]))
+A.set_role(K["Own"], "X", "owner", "t"); pump()
+ok(not state(B, "SELECT 1 FROM users WHERE addr = ? AND role != 'owner'", K["Own"]), "owner roles never travel")
+A.state.execute("INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, 'Old', 'user')", (K["Old"],))
+FB.send(pb["id"], "HELLO", name="b", version=1); pump()  # a (re)started peer says hello
+ok(role(B, K["Old"])[0] == "user" and any("roles from One" in l for l in LOG), "after a hello: the full list (pre-v9 roles too)", LOG[-3:])
+FA.heard(K["Carol"], "Carol"); pump()
+uid = state(B, "SELECT id, role, last_heard FROM users WHERE pubkey = ?", K["Carol"])
+ok(uid and uid[0][1] == "guest" and uid[0][2] is None and FB.heard_by(uid[0][0])[0][:2] == ("One", "meshcore"),
+   "HEARD: Two knows One heard Carol (a guest there; not heard by Two itself)", (uid, FB.heard_by(uid[0][0]) if uid else None))
+before = state(A, "SELECT count(*) FROM fed_out WHERE type = 'HEARD'")[0][0]
+FA.heard(K["Carol"], "Carol"); FA.heard("short", "x")
+ok(state(A, "SELECT count(*) FROM fed_out WHERE type = 'HEARD'")[0][0] == before, "same person again within 30 min: not sent")
+
 # --- expiry, peer del ---
 offline.add("Two")
 FA.send(pa["id"], "TEST", x=3); pump()

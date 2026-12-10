@@ -182,6 +182,7 @@ def msglog(direction: str, kind: str, peer: str, key: str,
 
 engine = DeliveryEngine(db, log, msglog)  # every DM goes through its queue
 fed = federation.Federation(db, log)      # other RoboCores over LXMF (docs/federation-build.md)
+db.on_role = fed.role_changed             # roles follow people to every peer bot
 
 
 def load_settings() -> None:
@@ -1960,6 +1961,8 @@ async def handle_message(mc: MeshCore, event) -> None:
         db.user_heard(contact.get("public_key", ""), name,
                       owner=prefix in ALLOWED_SENDERS)
     engine.heard(prefix)  # resumes their parked messages, if any
+    if contact:
+        fed.heard(contact.get("public_key", ""), name)  # peers learn who's near this bot
     word = text.split()[0].lower() if text else ""
     if text.startswith(">") and len(text) > 1:
         word = "post"  # >room text
@@ -2075,6 +2078,8 @@ async def run_once() -> None:
                 db.contact_heard(c)
             if key:
                 engine.heard(key)
+                if c and (c.get("type") or 1) == contacts.CHAT:
+                    fed.heard(key, name)
             log(f"advert heard from {name} {loc or 'no loc'}")
             msglog("IN", "advert", name, key[:12], "", loc or "no loc")
         except Exception as exc:
@@ -2096,6 +2101,8 @@ async def run_once() -> None:
             if full and want and (c.get("type") or 1) == contacts.CHAT:
                 await contacts.add(mc, db, c, owner_keys(), "new, radio was full", log)
             engine.heard(key)
+            if (c.get("type") or 1) == contacts.CHAT:
+                fed.heard(key, name)
         except Exception as exc:
             log(f"new contact handler error: {exc}")
 

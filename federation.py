@@ -19,6 +19,10 @@ In short:
   Up = seen within 3 heartbeats. PING/PONG/HELLO aren't retried.
 - Inbound ids are remembered in `fed_seen` (dedupe).
 
+Shared (M2): roles (ROLE on each change, ROLES after a HELLO; last change
+wins by users.role_ts; owners never travel) and who each bot heard over
+its radio (HEARD, at most every 30 min per person -> fed_heard).
+
 Handlers for message types are registered with on(type, fn(bot, msg)).
 """
 from __future__ import annotations
@@ -35,6 +39,8 @@ NO_RETRY = {"PING", "PONG", "HELLO"}   # pointless to deliver late
 SEEN_KEEP_S = 14 * 86400
 SENT_KEEP_S = 2 * 86400
 BATCH = 10                             # most messages handed to lxmf_bot per peer at once
+HEARD_EVERY_S = 1800                   # tell peers about the same person at most this often
+SHARED_ROLES = ("user", "admin", "blocked", "guest")
 
 
 def default_tag() -> str:
@@ -52,7 +58,11 @@ class Federation:
         self.last_house = 0.0
         self.started = time.time()
         self.hello_sent = False
+        self.heard_sent: dict[str, float] = {}
         self.on("HELLO", self._hello)
+        self.on("ROLE", self._role)
+        self.on("ROLES", self._roles)
+        self.on("HEARD", self._heard)
         self.on("PING", self._ping)
         self.on("PONG", lambda bot, m: None)
 
@@ -297,9 +307,87 @@ class Federation:
             self.log(f"   federation: peer {bot['tag']} calls itself {msg['from']}")
         if not msg.get("reply"):
             self.send(bot["id"], "HELLO", name=socket.gethostname(), version=VERSION, reply=1)
+        self.send_roles(bot["id"])  # a (re)started peer gets everyone's role
 
     def _ping(self, bot: dict, msg: dict) -> None:
         self.send(bot["id"], "PONG", ref=msg.get("id"))
+
+
+    # ---------- roles (M2) ----------
+
+    def role_changed(self, key: str, name: str, role: str, at: int) -> None:
+        """robodb.on_role: a role was changed here; tell every peer."""
+        if role in SHARED_ROLES and _key_ok(key):
+            self.broadcast("ROLE", key=key, name=name, role=role, at=int(at))
+
+    def send_roles(self, bot_id: int) -> None:
+        rows = self.sql.execute(
+            "SELECT addr, name, role, COALESCE(role_ts, 0) FROM users WHERE addr IS NOT NULL"
+            " AND role IN ('user', 'admin', 'blocked')").fetchall()
+        if rows:
+            self.send(bot_id, "ROLES", roles=[list(r) for r in rows])
+
+    def _apply_role(self, bot: dict, key: str, name: str, role: str, at: int) -> bool:
+        if role not in SHARED_ROLES or not _key_ok(key):
+            return False
+        row = self.sql.execute("SELECT role, role_ts FROM users WHERE addr = ?", (key,)).fetchone()
+        if row and row[0] == "owner":
+            return False  # owners are per bot
+        if row and row[0] == role:
+            return False
+        if row is None or (row[0] == "guest" and row[1] is None):
+            ok = role != "guest"  # new to us, or never set here: take theirs
+        else:
+            ok = int(at or 0) > (row[1] or 0)  # last change wins
+        if ok:
+            self.db.set_role(key, name or key[:12], role, by=f"peer:{bot['tag']}", at=int(at or 0) or None)
+            self.log(f"   federation: {name}: {row[0] if row else 'new'} -> {role} (from {bot['tag']})")
+        return ok
+
+    def _role(self, bot: dict, msg: dict) -> None:
+        self._apply_role(bot, str(msg.get("key") or ""), str(msg.get("name") or ""),
+                         str(msg.get("role") or ""), int(msg.get("at") or 0))
+
+    def _roles(self, bot: dict, msg: dict) -> None:
+        n = sum(self._apply_role(bot, str(k), str(nm), str(r), int(at or 0))
+                for k, nm, r, at in (msg.get("roles") or []) if k)
+        self.log(f"   federation: roles from {bot['tag']}: {len(msg.get('roles') or [])} listed, {n} changed here")
+
+    # ---------- heard (M2) ----------
+
+    def heard(self, key: str, name: str, how: str = "meshcore") -> None:
+        """This bot heard someone over its radio (DM or advert)."""
+        if self.sql is None or len(key or "") != 64:
+            return
+        now = time.time()
+        if now - self.heard_sent.get(key, 0) < HEARD_EVERY_S:
+            return
+        if not self.peers():
+            return
+        self.heard_sent[key] = now
+        self.broadcast("HEARD", key=key, name=name, how=how, at=int(now))
+
+    def _heard(self, bot: dict, msg: dict) -> None:
+        key, name, how = str(msg.get("key") or ""), str(msg.get("name") or ""), msg.get("how") or "meshcore"
+        if len(key) != 64 or how not in ("meshcore", "rns-radio", "rns-net"):
+            return
+        # known person or a new one (a guest here; last_heard stays ours only)
+        self.sql.execute("INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, 'guest')"
+                         " ON CONFLICT(pubkey) DO NOTHING", (key, name or key[:12]))
+        uid = self.sql.execute("SELECT id FROM users WHERE pubkey = ?", (key,)).fetchone()[0]
+        self.sql.execute("INSERT INTO fed_heard (user_id, bot_id, how, at) VALUES (?, ?, ?, ?)"
+                         " ON CONFLICT(user_id, bot_id, how) DO UPDATE SET at = MAX(at, excluded.at)",
+                         (uid, bot["id"], how, int(msg.get("at") or time.time())))
+
+    def heard_by(self, user_id: int) -> list[tuple[str, str, int]]:
+        """[(peer tag, how, at)] newest first: who else heard this person."""
+        return self.sql.execute(
+            "SELECT b.tag, h.how, h.at FROM fed_heard h JOIN bots b ON b.id = h.bot_id"
+            " WHERE h.user_id = ? AND b.trust = 'peer' ORDER BY h.at DESC", (user_id,)).fetchall()
+
+
+def _key_ok(key: str) -> bool:
+    return len(key or "") == 64 or (key.startswith("lxmf:") and len(key) == 37)
 
 
 def _ago(s: float) -> str:

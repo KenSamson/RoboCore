@@ -288,9 +288,14 @@ class RoboDB:
             return None
         return row[0] if row else None
 
-    def set_role(self, pubkey: str, name: str, role: str, by: str) -> str | None:
+    on_role = None  # callback(key, name, role, at) after a local change (federation shares it)
+
+    def set_role(self, pubkey: str, name: str, role: str, by: str,
+                 at: int | None = None) -> str | None:
         """Set a user's role by MeshCore key or 'lxmf:<address>'; returns the
-        old role ('' if new). None means it couldn't be saved."""
+        old role ('' if new). None means it couldn't be saved. `at` = when
+        the change was made (users.role_ts; a peer bot's time for theirs)."""
+        at = int(at or time.time())
         lx = pubkey.startswith("lxmf:") and len(pubkey) == 37
         if self.state is None or not (len(pubkey) == 64 or lx):
             return None
@@ -300,15 +305,15 @@ class RoboDB:
             old = row[0] if row else ""
             if lx:
                 self.state.execute(
-                    "INSERT INTO users (kind, lxmf_hash, name, role) VALUES ('lxmf', ?, ?, ?)"
-                    " ON CONFLICT(lxmf_hash) DO UPDATE SET role = excluded.role",
-                    (pubkey[5:], name or pubkey[5:17], role))
+                    "INSERT INTO users (kind, lxmf_hash, name, role, role_ts) VALUES ('lxmf', ?, ?, ?, ?)"
+                    " ON CONFLICT(lxmf_hash) DO UPDATE SET role = excluded.role, role_ts = excluded.role_ts",
+                    (pubkey[5:], name or pubkey[5:17], role, at))
             else:
                 self.state.execute(
-                    "INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, ?)"
+                    "INSERT INTO users (kind, pubkey, name, role, role_ts) VALUES ('meshcore', ?, ?, ?, ?)"
                     " ON CONFLICT(pubkey) DO UPDATE SET role = excluded.role,"
-                    "  name = excluded.name",
-                    (pubkey, name or pubkey[:12], role))
+                    "  name = excluded.name, role_ts = excluded.role_ts",
+                    (pubkey, name or pubkey[:12], role, at))
         except Exception as exc:
             self._fail("set role", exc)
             return None
@@ -316,6 +321,11 @@ class RoboDB:
             self.event("role", "sys", peer_name=name, peer_key=pubkey[:12],
                        text=f"{name}: {old or 'new'} -> {role}", transport=None,
                        info={"by": by})
+            if self.on_role is not None and not by.startswith("peer:"):
+                try:
+                    self.on_role(pubkey, name, role, at)
+                except Exception as exc:
+                    self._log(f"role hook error: {exc}")
         return old
 
     def users_by_role(self, roles: list[str]) -> list[tuple[str, str, str]]:

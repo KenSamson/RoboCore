@@ -69,7 +69,7 @@ queued outbox sent at once.
 - [x] M1 state v9 (lxmf_queue.kind, fed_out, fed_seen, fed_heard,
       users.role_ts), settings `[federation]`, lxmf_bot carries
       `robocore/1`, peers + HELLO, heartbeat PING/PONG, `peers`
-- [ ] M2 ROLE/ROLES, HEARD
+- [x] M2 ROLE/ROLES, HEARD
 - [ ] M3 relay routing: `@name` for someone near a peer goes as a DM to
       that peer; held/delivered notes come back as receipts; `re` works
       back; parked local relays handed to a peer that hears the person
@@ -101,4 +101,35 @@ queued outbox sent at once.
     v9 on start: back up first with `backup_db.py`), then on each Pi
     `peer add` the other (over MeshCore DM or LXMF, owner). Addresses:
     `lxmf.log` first line / `lxmf_send.py --show` (stop robocore-lxmf).
+- **22:07 M1 on air.** Deployed `ba1eba7` to both Pis (DBs backed up
+  22:05, both v9). Peered with an inline script on each Pi
+  (`federation.Federation(db).add_peer(...)`; the bot addresses come from
+  the first line of each `lxmf.log`; they're kept out of git). HELLO both
+  ways, PING → PONG, One logged "peer Two is UP" at 22:07:05; `bots`
+  rows have version and last_seen.
+  - **Snag:** One's `robocore-lxmf` started (22:05:29) while the DB was
+    being migrated and ran without a DB (`propagation node (none)` in its
+    first log line): it received Two's first HELLOs, acked them on the
+    LXMF level, and dropped them. A restart fixed it. **Fixed in code:**
+    lxmf_bot logs when the DB isn't open and retries every minute.
+    **Deploy order for a schema change: restart the listener first (it
+    migrates), then robocore-lxmf.** (The propagation node setting is
+    read once at start; after a late DB open it stays unset until a
+    restart. Fine for now.)
+- **22:25 M2 built** (PC): `robodb.set_role(..., at=)` keeps
+  `users.role_ts` and calls `db.on_role` (= `fed.role_changed`) for local
+  changes only (`by` not starting `peer:`, so no echo). `ROLE` on each
+  change, `ROLES` (users with role user/admin/blocked) to a peer each time
+  it says HELLO. Applying: never touches an owner, never sets owner; a
+  person unknown here or a default guest (no role_ts) takes theirs; else
+  the later `at` wins. `HEARD` from the DM path (`user_heard`) and both
+  advert handlers (chat contacts only), at most every 30 min per person;
+  the receiver makes the person a guest if new (its own `last_heard` is
+  untouched: that means heard by *its* radio) and upserts `fed_heard`.
+  `fed.heard_by(user_id)` = [(tag, how, at)] for M3. lxmf_bot: reopens a
+  DB that didn't open, log says "delivered" (not "to the phone") since
+  bots get messages too. Tests: federation 33, all pass.
+  - Pre-v9 roles have no `role_ts`: they travel as `at = 0`, so they only
+    fill in where the other bot doesn't know the person (or has them as a
+    default guest); any real change since wins.
 
