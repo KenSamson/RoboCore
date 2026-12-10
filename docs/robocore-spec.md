@@ -1301,7 +1301,7 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 | W1 | schema: `profile_fields` (seeded from 22.4; `[user-fields]` moved over), `statrep_*` tables; `fields` / `set` use the new definitions | no |
 | W2 | `st` (the required two in one DM, 22.5a), **the STATREP conversation** with `stop` after the required two (22.6), `statreps` / `statrep NAME` / `statreps missing`, tags (`tag`, `untag`, `tags`), the 24 h reminder, and **`show_statreps.py` on the Pi** | no |
 | W3 | web skeleton: `robocore-web` service (HTTP), LAN-only check, accounts by owner invite (`webinvite`), `web` / `web reset` / mesh login codes, trusted browsers, sessions — **built 2026-12-10** (state DB v12; `webauth.py`, `web/`; pages Home, Sign in, Code, Setup, Reset, Me) | yes |
-| W4 | My profile, Account | yes |
+| W4 | My profile, Account — **built 2026-12-10**: Me shows the profile by section (each field's visibility), rooms, channels, current STATREP and the account; Profile edits every field (web-only ones too), who sees each, and sharing. Private values aren't written to the log | yes |
 | W5 | STATREP form (required two on top, optional below) and my history | yes |
 | W5a | public pages: Home, **Send a STATREP** (anyone, 22.9b), status board (short form) | yes |
 | W6 | owners/`statrep` tag: **STATREP matrix**, **STATREP review**, **Reports in**, enter for someone; Person, People (tags, invite), Fields | yes |

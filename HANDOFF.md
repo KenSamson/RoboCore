@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (550 cases in
+**Test without airtime first: `python tests/run_tests.py`** (565 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -108,7 +108,7 @@ tested).
 | `members.py` | channel membership: join policy (`[channel:*] join`), passwords (salted PBKDF2, 5 tries/hour), verify codes (`!verify 1234` in the channel, 10 min, single use), owner add/remove, bans (channel or all, expiry, history); logged as kind `member`. The listener masks passwords (`redact()`) before any log |
 | `statrep.py` | STATREP (spec §22.5a–22.6): `st`/`ok`, the step-by-step conversation (`statrep_sessions`), `same`, by number, views (`current`, `summary`, `missing`, `detail`), tags (`user_tags`; `statrep` = sees details), the owner's STATREP call (`[statrep] call_at`, 24 h) and its reminders (`statrep_expect`). Listener: `cmd_st/ok/statrep/statreps/tag/untag/tags`, answers routed by `statrep_answering()` before the guest gate (no cooldown, no room fallback), reminder appended by `statrep_reminder()` |
 | `webauth.py` | web accounts (spec §22.8, W3; state DB v12): invites, one-time codes (HMAC with `secrets/web_secret`; DMed with log kind `webcode`, priority 0, expiring with the code), scrypt passwords, lockout, sessions and trusted browsers (only token hashes stored), `tidy()` (listener, every 5 min; blanks queued code DMs after a day). Listener: `cmd_webinvite` / `cmd_web` / `cmd_webcode`; `web` is open to guests (`WEB_COMMANDS`, no cooldown). `robodb.mask_codes()` keeps "code 123456" out of every log (listener, messages.log, log DB, lxmf.log, web.log) |
-| `web/` | the web pages (Flask; `robocore-web` = Gunicorn 1 worker 4 threads, `web/gunicorn_conf.py`, port `[web] port` 8080, log `logs/web.log`): Home, Sign in, Code, Setup, Reset, Me. Each request opens its own DB connections and never migrates (needs v12 from the listener). Code DMs go into the delivery queue; the listener sends them within a tick. LAN only, CSRF on every form, cookies HttpOnly + SameSite=Strict. Installed by `sudo bash systemd/install_web.sh` (unit, sudo rule, logrotate) |
+| `web/` | the web pages (Flask; `robocore-web` = Gunicorn 1 worker 4 threads, `web/gunicorn_conf.py`, port `[web] port` 8080, log `logs/web.log`): Home, Sign in, Code, Setup, Reset, Me (W4: profile by section, rooms, channels, current STATREP), Profile (W4: edit every field and who sees it; `profiles.save_form`, `profiles.by_section`). Each request opens its own DB connections and never migrates (needs v12 from the listener). Code DMs go into the delivery queue; the listener sends them within a tick. LAN only, CSRF on every form, cookies HttpOnly + SameSite=Strict. Installed by `sudo bash systemd/install_web.sh` (unit, sudo rule, logrotate) |
 | `show_statreps.py` | Pi tool, read-only: RED/YELLOW/GREEN/NO REPORT, `NAME`, `--missing`, `--since`, `--area`, `--csv` |
 | `profiles.py` | profile commands: fields from `profile_fields` (v10: type, max_len, default visibility, `mesh` = settable over the air; plus any `[user-fields]`), `user_info` rows with visibility, `whois` (private hidden except to owner/self), `forget me` (keeps role), owner `user`/`setinfo`; changes logged as kind `profile` |
 | `playback.py` | `last`/`days` planning: parse, rights (channel `playback` setting, members for private), rate limit, fetch (log DB or RAM ring), `12/9 2:25p Name: text` lines packed into ≤150-byte DMs, `playback_requests` rows. Queued through the engine as kind `playback` (priority 2); `stop` = `engine.cancel()` |
@@ -282,7 +282,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 550 cases in 12 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 565 cases in 12 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs

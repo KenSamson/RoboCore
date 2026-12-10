@@ -1,6 +1,7 @@
 """RoboCore web pages (spec 22.2-22.9). W3: the skeleton - home, sign-in
 with a mesh code, account setup from an owner's invite, password reset,
-"Me" (account and signed-in browsers), sign out.
+"Me" (account and signed-in browsers), sign out. W4: my profile on Me,
+and /profile to edit it (every field, by section, with who may see it).
 
 Runs as its own service (robocore-web: Gunicorn, 1 worker, 4 threads; see
 web/gunicorn_conf.py), next to the listener, on the same robocore.db. It
@@ -28,6 +29,9 @@ from flask import (Flask, abort, flash, g, redirect, render_template, request, s
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import profiles  # noqa: E402
+import rooms  # noqa: E402
+import statrep  # noqa: E402
 import webauth  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
 from robodb import RoboDB, mask_codes  # noqa: E402
@@ -197,8 +201,53 @@ def create_app() -> Flask:
     @app.get("/me")
     def me():
         s = need_sign_in()
-        a = webauth.account(g.db, s["user_id"])
-        return render_template("me.html", s=s, a=a, browsers=webauth.browsers(g.db, s["user_id"]))
+        uid = s["user_id"]
+        a = webauth.account(g.db, uid)
+        sr = next((d for d in statrep.current(g.db) if d["user_id"] == uid), None)
+        share = g.db.state.execute("SELECT share FROM users WHERE id = ?", (uid,)).fetchone()[0]
+        return render_template("me.html", s=s, a=a, browsers=webauth.browsers(g.db, uid),
+                               sections=profiles.by_section(g.db, uid), rooms=rooms.rooms_of(g.db, uid),
+                               channels=profiles.channels_of(g.db, uid), sr=sr, share=share)
+
+    @app.route("/profile", methods=["GET", "POST"])
+    def profile():
+        s = need_sign_in()
+        uid = s["user_id"]
+        defs = profiles.field_defs(g.db)
+        errors: dict[str, str] = {}
+        if request.method == "POST":
+            form = {}
+            for f, d in defs.items():
+                if d["type"] == "multi":
+                    v = ", ".join(x for x in request.form.getlist("v_" + f) if x)
+                else:
+                    v = request.form.get("v_" + f, "")
+                form[f] = (v, request.form.get("vis_" + f))
+            n, errors = profiles.save_form(g.db, uid, form, f"{s['name']} (web)")
+            share = "on" if request.form.get("share") else "off"
+            profiles.share(g.db, uid, share)
+            if not errors:
+                flash(f"Saved ({n} change{'s' if n != 1 else ''})." if n else "Nothing changed.", "good")
+                return redirect(url_for("me"))
+            flash(f"Saved {n} change(s); {len(errors)} field(s) need another look (marked below).", "bad")
+        cur = {f.lower(): (v, vis) for f, v, vis in profiles.info(g.db, uid)}
+        if request.method == "POST":  # show what they typed, not what's stored
+            for f, d in defs.items():
+                if f in errors:
+                    v = (", ".join(request.form.getlist("v_" + f)) if d["type"] == "multi"
+                         else request.form.get("v_" + f, ""))
+                    cur[f] = (v, request.form.get("vis_" + f) or cur.get(f, ("", None))[1])
+        default = g.db.get("users", "default_visibility", "local")
+        groups: dict[str, list[dict]] = {}
+        for f, d in defs.items():
+            v, vis = cur.get(f, ("", None))
+            groups.setdefault(d["grp"], []).append(dict(
+                d, value=v, vis=vis or d["default_vis"] or default, error=errors.get(f),
+                choice_list=[c.strip() for c in (d["choices"] or "").split(",") if c.strip()],
+                picked={x.strip().lower() for x in v.split(",")} if d["type"] == "multi" else set()))
+        share = g.db.state.execute("SELECT share FROM users WHERE id = ?", (uid,)).fetchone()[0]
+        return render_template("profile.html", s=s, groups=list(groups.items()), share=share), \
+            (400 if errors else 200)
 
     @app.post("/me/password")
     def me_password():

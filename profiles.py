@@ -251,6 +251,61 @@ def set_field(db, uid: int, field: str, value: str, by: str, mesh: bool = True) 
     return f"Saved {field}: {value} - {who}. vis {field} private to hide it."
 
 
+def save_form(db, uid: int, form: dict[str, tuple[str, str | None]], by: str) -> tuple[int, dict[str, str]]:
+    """The web profile form (W4): field -> (value, visibility). An empty value
+    clears the field; web-only fields are allowed here. Fields not in the
+    form are left alone. Returns (fields changed, {field: error}); the good
+    ones are saved even when others have errors. Private values aren't
+    written to the log, only that they changed."""
+    defs = field_defs(db)
+    cur = {f.lower(): (v, vis) for f, v, vis in info(db, uid)}
+    default = db.get("users", "default_visibility", "local")
+    changed, errors = 0, {}
+    for f, d in defs.items():
+        if f not in form:
+            continue
+        value, vis = form[f]
+        value = " ".join((value or "").split())
+        vis = vis if vis in VIS else None
+        old = cur.get(f)
+        if not value:
+            if old:
+                db.state.execute("DELETE FROM user_info WHERE user_id = ? AND field = ?", (uid, f))
+                _log(db, uid, f"{f} cleared (web)", by)
+                changed += 1
+            continue
+        err, value = check_value(d, value)
+        if err:
+            errors[f] = err
+            continue
+        vis = vis or (old[1] if old else (d["default_vis"] or default))
+        vis = vis if vis in VIS else "local"
+        if old and old == (value, vis):
+            continue
+        db.state.execute(
+            "INSERT INTO user_info (user_id, field, value, visibility, updated_at)"
+            " VALUES (?, ?, ?, ?, unixepoch())"
+            " ON CONFLICT(user_id, field) DO UPDATE SET value = excluded.value,"
+            "  visibility = excluded.visibility, updated_at = excluded.updated_at", (uid, f, value, vis))
+        shown = "(private, not logged)" if vis == "private" else value
+        _log(db, uid, f"{f} = {shown} [{vis}] (web)", by)
+        changed += 1
+    return changed, errors
+
+
+def by_section(db, uid: int, viewer_full: bool = True) -> list[tuple[str, list[dict]]]:
+    """A person's profile for a page: [(section, [{field, label, value, vis, web_only}])]."""
+    defs = field_defs(db)
+    vals = {f.lower(): (v, vis) for f, v, vis in info(db, uid)}
+    out: dict[str, list[dict]] = {}
+    for f, d in defs.items():
+        if f not in vals or (not viewer_full and vals[f][1] == "private"):
+            continue
+        out.setdefault(d["grp"], []).append({"field": f, "label": d["label"], "value": vals[f][0],
+                                             "vis": vals[f][1], "web_only": not d["mesh"]})
+    return list(out.items())
+
+
 def clear(db, uid: int, field: str, by: str) -> str:
     field = field.lower()
     if field == "all":

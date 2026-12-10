@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}My profile{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>✏️ My profile</h1>
+  <p class="muted">Everything here is optional: fill in only what you want the bot to know. For each field,
+     pick who may see it:
+     <span class="vis private">🔒 private</span> you and the bot's owners ·
+     <span class="vis local">👥 local</span> anyone on this bot (<code>whois</code>) ·
+     <span class="vis shared">🔗 shared</span> also the other RoboCores, if you turn sharing on below.
+     Fields marked <span class="badge">web only</span> never go over the air.
+     Empty a field to remove it.</p>
+</section>
+
+<form method="post" class="profile">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  {% for grp, fields in groups %}
+  <section class="card">
+    <h2>{{ grp }}</h2>
+    {% for f in fields %}
+    <div class="field{% if f.error %} has-error{% endif %}">
+      <div class="field-head">
+        <label for="v_{{ f.field }}">{{ f.label }}
+          {% if not f.mesh %}<span class="badge">web only</span>{% endif %}</label>
+        <select name="vis_{{ f.field }}" aria-label="Who may see {{ f.label }}" class="vis-pick">
+          <option value="private" {{ 'selected' if f.vis == 'private' }}>🔒 private</option>
+          <option value="local" {{ 'selected' if f.vis == 'local' }}>👥 local</option>
+          <option value="shared" {{ 'selected' if f.vis == 'shared' }}>🔗 shared</option>
+        </select>
+      </div>
+      {% if f.type == 'choice' %}
+        <select id="v_{{ f.field }}" name="v_{{ f.field }}">
+          <option value="">(not set)</option>
+          {% for c in f.choice_list %}<option {{ 'selected' if c|lower == f.value|lower }}>{{ c }}</option>{% endfor %}
+        </select>
+      {% elif f.type == 'multi' %}
+        <div class="checks" id="v_{{ f.field }}">
+          {% for c in f.choice_list %}
+          <label class="check"><input type="checkbox" name="v_{{ f.field }}" value="{{ c }}" {{ 'checked' if c|lower in f.picked }}> {{ c }}</label>
+          {% endfor %}
+        </div>
+      {% elif f.type == 'yesno' %}
+        <select id="v_{{ f.field }}" name="v_{{ f.field }}">
+          <option value="">(not set)</option>
+          <option value="yes" {{ 'selected' if f.value == 'yes' }}>yes</option>
+          <option value="no" {{ 'selected' if f.value == 'no' }}>no</option>
+        </select>
+      {% else %}
+        <input id="v_{{ f.field }}" name="v_{{ f.field }}" value="{{ f.value }}" maxlength="{{ f.max_len }}"
+               {% if f.type == 'email' %}type="email" autocomplete="email"
+               {% elif f.type == 'phone' %}type="tel" autocomplete="tel"
+               {% elif f.type == 'number' %}inputmode="decimal"
+               {% else %}type="text"{% endif %}>
+      {% endif %}
+      {% if f.error %}<div class="err">{{ f.error }}</div>
+      {% elif f.help and f.type in ('multi', 'choice') %}{% elif f.help %}<small>{{ f.help }}</small>{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+
+  <section class="card">
+    <h2>Sharing</h2>
+    <label class="check"><input type="checkbox" name="share" value="1" {{ 'checked' if share }}>
+      List me to the other RoboCores (<code>share on</code>): they can see my 🔗 shared fields.</label>
+  </section>
+
+  <div class="sticky-save">
+    <button class="btn">💾 Save</button>
+    <a class="btn ghost" href="{{ url_for('me') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

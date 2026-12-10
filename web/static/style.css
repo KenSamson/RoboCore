@@ -73,3 +73,25 @@ table.list th { color: var(--muted); font-weight: 600; }
 .ball { display: inline-block; width: .95em; height: .95em; border-radius: 50%; vertical-align: -.1em; }
 .ball.g { background: #2fb36d; } .ball.y { background: #f2c94c; } .ball.r { background: #e05252; }
 .ball.none { background: transparent; border: 2px solid var(--muted); }
+
+/* W4: profile */
+.card h3 { margin: .9rem 0 .2rem; font-size: 1rem; color: var(--muted); }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.status-line { font-size: 1.05rem; }
+.vis { font-size: .85rem; white-space: nowrap; }
+.vis.private { color: #b7791f; } .vis.local { color: var(--accent); } .vis.shared { color: var(--good); }
+table.kv td { padding: .2rem .8rem .2rem 0; vertical-align: top; }
+.profile .field { padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.profile .field:last-child { border-bottom: 0; }
+.profile .field-head { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
+.profile .field-head label { margin: 0; }
+.profile select, .profile input[type=email], .profile input[type=tel] {
+  padding: .45rem .5rem; font-size: .95rem; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--bg); color: var(--ink); margin-top: .25rem; }
+.profile input[type=email], .profile input[type=tel] { display: block; width: 100%; padding: .6rem .7rem; font-size: 1rem; }
+.profile select.vis-pick { margin-top: 0; font-size: .85rem; padding: .25rem .4rem; }
+.profile .checks { display: flex; flex-wrap: wrap; gap: .2rem 1rem; margin-top: .3rem; }
+.profile .checks label.check { margin: 0; font-weight: 400; }
+.profile .has-error input, .profile .has-error select { border-color: var(--bad); }
+.err { color: var(--bad); font-size: .9rem; margin-top: .2rem; }
+.sticky-save { position: sticky; bottom: 0; background: var(--bg); padding: .6rem 0; border-top: 1px solid var(--line); }

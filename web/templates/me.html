@@ -6,18 +6,52 @@
   <p>
     <span class="badge">{{ '📻 MeshCore' if s.kind == 'meshcore' else '🌐 Sideband / LXMF' if s.kind == 'lxmf' else s.kind }}</span>
     <span class="badge role-{{ s.role }}">{{ s.role }}</span>
+    {% if share %}<span class="badge">🔗 listed to other RoboCores</span>{% endif %}
   </p>
+  <p class="status-line">
+    {% if sr %}
+      <span class="ball {{ sr.overall|lower }}"></span>
+      <b>{{ {'G': 'All OK', 'Y': 'Some problems', 'R': 'Need help'}[sr.overall] }}</b>
+      "{{ sr.text }}" <span class="muted">· STATREP #{{ sr.id }}, {{ ago(sr.at) }}</span>
+    {% else %}
+      <span class="ball none"></span> No current STATREP. <span class="muted">On the mesh: <code>st g all fine</code></span>
+    {% endif %}
+  </p>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>My profile</h2>
+    <a class="btn" href="{{ url_for('profile') }}">✏️ Edit</a>
+  </div>
+  {% if sections %}
+    {% for grp, rows in sections %}
+    <h3>{{ grp }}</h3>
+    <table class="kv">
+      {% for r in rows %}
+      <tr><th>{{ r.label }}</th><td>{{ r.value }}</td>
+          <td class="vis {{ r.vis }}">{{ {'private': '🔒 private', 'local': '👥 local', 'shared': '🔗 shared'}[r.vis] }}</td></tr>
+      {% endfor %}
+    </table>
+    {% endfor %}
+  {% else %}
+    <p class="muted">Nothing yet. <a href="{{ url_for('profile') }}">Fill in what you'd like the bot to know</a>
+       (callsign, town, radio, skills...). All of it is optional.</p>
+  {% endif %}
+  <p>
+    <b>Rooms:</b> {{ rooms|join(', ') if rooms else 'none' }} ·
+    <b>Channels:</b> {{ channels|join(', ') if channels else 'none' }}
+  </p>
+</section>
+
+<section class="card">
+  <h2>Account</h2>
   <table class="kv">
     <tr><th>Username</th><td>{{ a.username }}</td></tr>
     <tr><th>Password set</th><td>{{ ago(a.pw_set_at) }}</td></tr>
     <tr><th>Last sign-in</th><td>{{ ago(a.last_login) }}</td></tr>
   </table>
-  <p class="muted">Your profile and STATREP history come here in the next web steps.
-     On the mesh: <code>me</code>.</p>
-</section>
-
-<section class="card">
-  <h2>Signed-in browsers</h2>
+  <h3>Signed-in browsers</h3>
   <table class="list">
     <tr><th>Browser</th><th>From</th><th>Signed in</th><th>Last page</th></tr>
     {% for b in browsers %}

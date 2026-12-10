@@ -985,7 +985,13 @@ by default.
 RoboCore-One also has a few web pages, at `http://RoboCore-One.local:8080`
 on the home network only (not from the internet). Today: a home page,
 signing in, and **Me** (your account and the browsers you're signed in
-on). Profiles and STATREP pages come next.
+on). **Me** shows your profile, rooms, channels and current STATREP;
+**Edit** opens the profile form: every field, grouped (Identity, Contact,
+Location, ...), each with who may see it (🔒 private: you and the owners;
+👥 local: anyone on this bot; 🔗 shared: the other RoboCores too, if you
+tick sharing). Fields marked *web only* (phone, email, street address,
+medical needs, emergency contact) can only be set here, so they never go
+over the air. Leave a field empty to remove it. STATREP pages come next.
 
 **Getting an account.** Nobody signs themselves up: an owner sends
 `webinvite YOURNAME`. The bot DMs you (radio or Sideband) a setup code,

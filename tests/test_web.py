@@ -239,6 +239,51 @@ async def main():
     page = cl2.get("/reset").get_data(as_text=True)
     r = cl2.post("/reset", data={"username": "ann", "code": "123456", "password": PW, "password2": PW, "csrf": csrf_of(page)})
     ok(r.status_code == 400 and "not right" in r.get_data(as_text=True), "reset page: a wrong code")
+    # --- W4: my profile ---
+    import profiles as P
+    n_, err = P.save_form(db, uid(ANN), {"call": ("ka0xyz", None), "grid": ("EM2", "local"), "loc": ("Lawrence  KS", "shared"),
+                                        "phone": ("785-555-0100", None), "bands": ("2m, hf,70CM", None)}, "t")
+    vals = {f: (v, vis) for f, v, vis in P.info(db, uid(ANN))}
+    ok(n_ == 4 and "grid" in err and vals["call"] == ("KA0XYZ", "local") and vals["loc"] == ("Lawrence KS", "shared")
+       and vals["bands"][0] == "2m, HF, 70cm",
+       "save_form: good fields saved, cleaned (callsign upper, spaces, choices), a bad grid reported", (n_, err, vals))
+    ok(vals["phone"] == ("785-555-0100", "private"), "a web-only field (phone) is fine on the web, private by default")
+    r = await dm(ANN, "set phone 785"); ok("web only" in r, "...but still refused over the mesh", r)
+    logged = [t for (t,) in db.logdb.execute("SELECT text FROM events WHERE kind = 'profile' AND text LIKE 'phone%'")]
+    ok(logged and "785" not in logged[-1] and "private" in logged[-1], "a private value isn't written to the log", logged)
+    n_, err = P.save_form(db, uid(ANN), {"call": ("KA0XYZ", "private"), "loc": ("", "local")}, "t")
+    vals = {f: (v, vis) for f, v, vis in P.info(db, uid(ANN))}
+    ok(n_ == 2 and vals["call"][1] == "private" and "loc" not in vals, "save_form: change who sees a field; empty clears it")
+    ok(P.save_form(db, uid(ANN), {"call": ("KA0XYZ", "private")}, "t")[0] == 0, "nothing changed: nothing saved or logged")
+    secs = dict(P.by_section(db, uid(ANN)))
+    ok("Identity" in secs and "Contact" in secs and secs["Contact"][0]["web_only"], "by_section: grouped, web-only marked")
+    ok("Contact" not in dict(P.by_section(db, uid(ANN), viewer_full=False)), "by_section for others hides private fields")
+    ok(app.test_client().get("/profile").status_code == 302, "the profile page needs signing in")
+    page = cl2.get("/profile").get_data(as_text=True)
+    ok("Callsign" in page and "web only" in page and 'name="vis_phone"' in page and 'value="KA0XYZ"' in page
+       and 'type="checkbox" name="v_bands" value="2m" checked' in page, "profile page: every field by section, current values, who sees it")
+    form = {"csrf": csrf_of(page), "v_call": "KA0XYZ", "vis_call": "local", "v_county": "Douglas", "vis_county": "local",
+            "v_bands": ["2m", "MeshCore"], "vis_bands": "shared", "v_license": "General", "vis_license": "local",
+            "v_phone": "785-555-0100", "vis_phone": "private", "share": "1"}
+    r = cl2.post("/profile", data=form)
+    vals = {f: (v, vis) for f, v, vis in P.info(db, uid(ANN))}
+    ok(r.status_code == 302 and vals["county"] == ("Douglas", "local") and vals["bands"] == ("2m, MeshCore", "shared")
+       and vals["license"][0] == "General" and vals["call"][1] == "local", "profile form saves values, choices, checkboxes, who sees", vals)
+    ok("grid" not in vals and db.state.execute("SELECT share FROM users WHERE id = ?", (uid(ANN),)).fetchone()[0] == 1,
+       "fields left empty stay empty; the share box turns sharing on")
+    form.update({"v_grid": "XX99", "vis_grid": "private", "v_county": "Shawnee"})
+    form.pop("share")
+    r = cl2.post("/profile", data=form); page = r.get_data(as_text=True)
+    vals = {f: (v, vis) for f, v, vis in P.info(db, uid(ANN))}
+    ok(r.status_code == 400 and "grid square is 4 or 6" in page and 'value="XX99"' in page and vals["county"][0] == "Shawnee",
+       "a bad field: shown again with what was typed and the reason; the others saved")
+    page = cl2.get("/me").get_data(as_text=True)
+    ok("Douglas" not in page and "Shawnee" in page and "🔒 private" in page and "No current STATREP" in page,
+       "Me: my profile by section with who sees each, and my STATREP line")
+    await dm(ANN, "st y water out")
+    page = cl2.get("/me").get_data(as_text=True)
+    ok('class="ball y"' in page and "water out" in page, "Me shows my current STATREP with its ball")
+
     texts = [t for (t,) in db.logdb.execute("SELECT text FROM events WHERE kind = 'web'")]
     ok(texts and not any(PW in (t or "") or NEW in (t or "") for t in texts), "web events never hold a password", texts[-4:])
 
