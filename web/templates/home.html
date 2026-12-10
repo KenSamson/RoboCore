@@ -17,8 +17,11 @@
       <a class="btn" href="{{ url_for('statrep_form') }}">📝 Send a STATREP</a>
       <a class="btn ghost" href="{{ url_for('me') }}">👤 My account</a>
     {% else %}
-      <a class="btn" href="{{ url_for('statrep_form') }}">📝 Send a STATREP</a>
-      <a class="btn ghost" href="{{ url_for('login') }}">🔑 Sign in</a>
+      {% if outside_can('anonymous') %}<a class="btn" href="{{ url_for('statrep_form') }}">📝 Send a STATREP</a>{% endif %}
+      {% if outside_can('sign_in') %}<a class="btn ghost" href="{{ url_for('login') }}">🔑 Sign in</a>{% endif %}
+      {% if not outside_can('anonymous') and not outside_can('sign_in') %}<p class="muted small">From outside the home
+        network this page shows the board only. Send a STATREP from your radio: <code>st g</code>, <code>st y ...</code>
+        or <code>st r ...</code>.</p>{% endif %}
     {% endif %}
   </div>
 </section>

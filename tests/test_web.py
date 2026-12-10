@@ -659,7 +659,15 @@ async def main():
     ok(og("/login").status_code == 403 and og("/statreps").status_code == 403 and og("/owner", c=clo).status_code == 403,
        "...not sign-in, STATREPs or owner pages")
     ok("Strict-Transport-Security" not in clo.get("/owner", environ_base={"REMOTE_ADDR": "192.168.1.9"}).headers, "no HSTS at home")
-    page = og("/statrep").get_data(as_text=True)
+    page = og("/").get_data(as_text=True)
+    ok("Sign in" not in page and "📝 Send a STATREP" not in page and "/statrep\"" not in page and "board only" in page,
+       "outside public: no Sign in / Send a STATREP links, a note instead",
+       [l.strip()[:90] for l in page.splitlines() if "Sign in" in l or "Send a STATREP" in l or "board only" in l])
+    r = og("/statrep")
+    ok(r.status_code == 200 and "need an account" in r.get_data(as_text=True) and 'name="who"' not in r.get_data(as_text=True),
+       "...the STATREP page says it needs an account before anyone fills it in")
+    db.set("web", "outside_anonymous", "yes", "t"); page = og("/statrep").get_data(as_text=True)
+    db.set("web", "outside_anonymous", "no", "t")
     r = op("/statrep", {"csrf": csrf_of(page), "who": "Stranger Dan", "overall": "Y", "status_text": "tree down"})
     ok(r.status_code == 403 and "need an account" in r.get_data(as_text=True)
        and not db.state.execute("SELECT 1 FROM users WHERE name = 'Stranger Dan'").fetchone(),

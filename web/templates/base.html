@@ -25,8 +25,8 @@
         <button class="link">Sign out</button>
       </form>
     {% else %}
-      <a href="{{ url_for('statrep_form') }}">📝 STATREP</a>
-      <a href="{{ url_for('login') }}">Sign in</a>
+      {% if outside_can('anonymous') %}<a href="{{ url_for('statrep_form') }}">📝 STATREP</a>{% endif %}
+      {% if outside_can('sign_in') %}<a href="{{ url_for('login') }}">Sign in</a>{% endif %}
     {% endif %}
   </nav>
 </header>

@@ -100,7 +100,7 @@ def create_app() -> Flask:
                       SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=3600,
                       MAX_CONTENT_LENGTH=64 * 1024)
     app.jinja_env.globals.update(bot_name=socket.gethostname(), csrf=csrf_token, ago=ago, when=when,
-                                 can_detail=can_detail, admin_link=admin_link,
+                                 can_detail=can_detail, admin_link=admin_link, outside_can=outside_can,
                                  css_v=int((Path(__file__).parent / "static" / "style.css").stat().st_mtime))
 
     @app.before_request
@@ -337,12 +337,14 @@ def create_app() -> Flask:
         qs = statrep.web_questions(g.db)
         errors: dict = {}
         values: dict = {}
+        if not outside_can("anonymous"):
+            return render_template("message.html", title="Please sign in",
+                                   text="From outside the home network, STATREPs need an account: "
+                                        + ("sign in, or send one from your radio (st g ...)." if outside_can("sign_in")
+                                           else "send one from your radio (st g ...), or use this page at home.")), \
+                (403 if request.method == "POST" else 200)
         if request.method == "POST":
             values = dict(request.form.items())
-            if g.where == "outside" and not g.db.get_bool("web", "outside_anonymous", False):
-                return render_template("message.html", title="Please sign in",
-                                       text="From outside the home network, STATREPs need an account: "
-                                            "sign in, or send one from your radio (st g ...)."), 403
             if g.where == "outside" and too_many_outside_today(g.db):
                 flash("The bot has had enough reports from outside today. Sign in, or use your radio.", "bad")
                 return render_template("statrep.html", s=None, qs=qs, values=values, errors={},
@@ -727,6 +729,18 @@ AUDIENCE = {
 
 def audience(endpoint: str | None) -> str:
     return next((a for a, eps in AUDIENCE.items() if endpoint in eps), "owner")
+
+
+def outside_can(what: str) -> bool:
+    """For links and forms: may this visitor sign in / send a signed-out
+    STATREP from where they are? Always yes at home."""
+    if getattr(g, "where", "home") != "outside":
+        return True
+    if what == "sign_in":
+        return g.admin or g.db.get("web", "outside", "off").strip().lower() == "members"
+    if what == "anonymous":
+        return g.db.get_bool("web", "outside_anonymous", False)
+    return False
 
 
 def admin_link(endpoint: str) -> str | None:
