@@ -10,6 +10,7 @@
 # Everything the listener prints (and the old one-shot scripts)
 /home/radiomanalpha/RoboCore/logs/listener.log
 /home/radiomanalpha/RoboCore/logs/sync_radio_time.log
+/home/radiomanalpha/RoboCore/logs/lxmf.log
 {
     su radiomanalpha radiomanalpha
     weekly

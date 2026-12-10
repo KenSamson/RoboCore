@@ -1,0 +1,25 @@
+[Unit]
+Description=RoboCore LXMF bot (Reticulum messages)
+# Needs the shared Reticulum instance; restarts with it
+After=rnsd.service network-online.target
+Wants=network-online.target
+Requires=rnsd.service
+PartOf=rnsd.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=radiomanalpha
+WorkingDirectory=/home/radiomanalpha/RoboCore
+# give rnsd a moment to open its shared-instance port after a boot
+ExecStartPre=/bin/sleep 5
+ExecStart=/home/radiomanalpha/RoboCore/.venv/bin/python lxmf_bot.py
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=15
+# lxmf_bot.py writes logs/lxmf.log itself; anything else (crashes) goes to the journal
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

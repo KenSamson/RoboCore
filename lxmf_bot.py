@@ -3,7 +3,8 @@
 propagation node, announce regularly. Runs on its own (service
 robocore-lxmf), next to the MeshCore listener; needs the shared rnsd.
 
-    .venv/bin/python lxmf_bot.py            # run (the service does this)
+    sudo bash systemd/install_lxmf.sh       # once: install the service
+    sudo -n systemctl restart robocore-lxmf # after a code update
 
 What it does:
   * receives LXMF messages sent straight to this bot's address;
@@ -12,8 +13,9 @@ What it does:
   * announces at start, again after 3, 6 and 10 minutes (so phones and
     nodes pick it up quickly), then every [lxmf] announce_min (30);
   * logs every message to logs/lxmf.log and the log DB (kind 'lxmf');
-  * answers the owner ([lxmf] owner_address) with a short "got it" so a
-    round trip can be seen ([lxmf] ack = yes). Commands over LXMF are the
+  * answers every sender with a short "got it" ([lxmf] ack = yes; set
+    `owner` to answer only [lxmf] owner_address, `no` for none): direct
+    first, via the propagation node only if direct fails. Commands over LXMF are the
     next step (HANDOFF §8 C1), not built yet.
 
 Identity: secrets/lxmf_identity (same one lxmf_send.py uses). Don't run
@@ -98,7 +100,8 @@ class Bot:
             db.event("lxmf", "in", text=text, peer_key=src.hex(), transport="lxmf",
                      sender_ts=int(m.timestamp) if m.timestamp else None,
                      info={"method": how, "title": title or None, "to": self.dest.hash.hex()})
-            if src == self.owner and str(setting("ack", "yes")).lower() in robodb.YES:
+            ack = str(setting("ack", "yes")).lower()
+            if ack in robodb.YES or (ack == "owner" and src == self.owner):
                 self.send(src, f"{self.name} got your message ({how}, sent {sent}): {text[:60]}")
         except Exception as exc:
             log(f"message handler error: {exc}")
@@ -112,20 +115,29 @@ class Bot:
             log(f"   can't answer {RNS.prettyhexrep(to)} yet: key unknown (path requested)")
             return
         d = RNS.Destination(rid, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")
-        method = LXMF.LXMessage.DIRECT if RNS.Transport.has_path(to) or not self.node else LXMF.LXMessage.PROPAGATED
-        m = LXMF.LXMessage(d, self.dest, text, title="", desired_method=method)
-        m.register_delivery_callback(lambda x: log(f"   answer to {RNS.prettyhexrep(to)} delivered"))
-        m.register_failed_callback(lambda x: self._fallback(x, d, text))
-        self.router.handle_outbound(m)
-        log(f"-> {RNS.prettyhexrep(to)} ({'direct' if method == LXMF.LXMessage.DIRECT else 'via node'}): {text!r}")
+        # Always try direct first (LXMF finds the path itself): a reply that
+        # only goes to the propagation node waits there until the phone
+        # syncs with that node, which Sideband may never do.
+        if not RNS.Transport.has_path(to):
+            RNS.Transport.request_path(to)
+        self._out(d, text, LXMF.LXMessage.DIRECT)
 
-    def _fallback(self, m, d, text):
-        if m.desired_method == LXMF.LXMessage.DIRECT and self.node:
-            log("   direct answer failed; sending via the propagation node")
-            p = LXMF.LXMessage(d, self.dest, text, title="", desired_method=LXMF.LXMessage.PROPAGATED)
-            self.router.handle_outbound(p)
+    def _out(self, d, text, method):
+        who = RNS.prettyhexrep(d.hash)
+        direct = method == LXMF.LXMessage.DIRECT
+        m = LXMF.LXMessage(d, self.dest, text, title="", desired_method=method)
+        m.register_delivery_callback(lambda x: log(
+            f"   reply to {who} " + ("delivered to the phone" if direct else "left at the propagation node")))
+        m.register_failed_callback(lambda x: self._fallback(d, text, direct))
+        self.router.handle_outbound(m)
+        log(f"-> {who} ({'direct' if direct else 'via node'}): {text!r}")
+
+    def _fallback(self, d, text, was_direct):
+        if was_direct and self.node:
+            log("   direct reply failed; leaving it at the propagation node")
+            self._out(d, text, LXMF.LXMessage.PROPAGATED)
         else:
-            log("   answer failed")
+            log("   reply failed")
 
     # ---------- periodic ----------
 
