@@ -501,7 +501,7 @@ class Federation:
 
     def _dm(self, bot: dict, msg: dict) -> None:
         to_key, texts = str(msg.get("to_key") or ""), [str(t) for t in (msg.get("texts") or []) if t]
-        kind = msg.get("kind") if msg.get("kind") in self.HANDOVER_KINDS else "relay"
+        kind = msg.get("kind") if msg.get("kind") in self.HANDOVER_KINDS + ("playback",) else "relay"
         if not _key_ok(to_key) or not texts or self.engine is None:
             self.log(f"   federation: DM from {bot['tag']} not deliverable here (to {to_key[:12]!r})")
             return

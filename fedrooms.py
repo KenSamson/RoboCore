@@ -26,6 +26,7 @@ class FedRooms:
         fed.on("ROOM_CLOSE", self._close)
         fed.on("ROOM_CMD", self._cmd)
         fed.on("ROOM_DELIVER", self._deliver)
+        fed.on("ROOM_RESULT", self._result)
         fed.hello_hooks.append(self.offer_all)
 
     @property
@@ -87,7 +88,7 @@ class FedRooms:
         last = plan["posts"][-1][0]
         for peer, people in far.values():
             self.fed.send(peer["id"], "ROOM_DELIVER", room=plan["room"], posts=plan["posts"],
-                          to=[[a, nm] for _, a, nm in people])
+                          to=[[a, nm] for _, a, nm in people], report=1)
             for uid, _, _ in people:  # the peer has them now
                 self.sql.execute("UPDATE room_members SET last_delivered_seq = MAX(last_delivered_seq, ?)"
                                  " WHERE room_id = ? AND user_id = ?", (last, plan["room_id"], uid))
@@ -113,6 +114,17 @@ class FedRooms:
             text = rooms.leave(self.db, uid, r["name"])
         elif op == "mute":
             text = rooms.mute(self.db, uid, r["name"], m.get("arg") or None)
+        elif op in ("last", "days"):
+            err, dms, _, reply = rooms.playback_plan(self.db, r, uid, "user", op,
+                                                     [r["name"]] + [str(w) for w in m.get("words") or []][:3],
+                                                     self.max_reply)
+            if err:
+                text = err
+            else:  # the playback, then the summary, through their bot
+                self.fed.send_dm(bot, key, name, dms, "playback")
+                text = reply
+        elif op == "admin":
+            text = self._admin(bot, uid, name, r, [str(w) for w in m.get("words") or []][:8])
         elif op == "who":
             if not rooms.is_in(self.db, r["id"], uid):
                 text = f"who {r['name']} is for its members."
@@ -148,6 +160,36 @@ class FedRooms:
         if skipped:
             return f" {len(posts)} missed post(s) coming; {skipped} older: last {r['name']} {len(posts) + skipped}"
         return f" {len(posts)} missed post(s) coming." if posts else ""
+
+    def _admin(self, bot: dict, uid: int, name: str, r: dict, w: list[str]) -> str:
+        """rset / rpw / kick / member for one of our rooms, from a person on a
+        peer bot: only the room's own owners (room_members role 'owner');
+        being an owner of that other bot gives no rights here."""
+        mem = rooms.membership(self.db, r["id"], uid)
+        if not mem or mem[0] != "owner" or mem[2]:
+            return f"Only {r['name']}'s owners can change it (from another bot too)."
+        by, rn = f"{name}@{bot['tag']}", r["name"]
+        cmd = w[0].lower() if w else ""
+        if cmd == "rset" and len(w) == 4:
+            if w[2].lower() == "federate":
+                return self.set_federate(rn, w[3], by)
+            return rooms.set_flag(self.db, rn, w[2], w[3], by)
+        if cmd == "rpw" and len(w) == 3:
+            return rooms.set_password(self.db, rn, w[2], by)
+        import profiles
+        if cmd == "kick" and len(w) >= 3:
+            p, err = profiles.pick(self.db, " ".join(w[1:-1]))
+            return err or rooms.leave(self.db, p[0], rn, by)
+        if cmd == "member" and len(w) >= 4 and w[1].lower() in ("add", "del"):
+            role = w[-1].lower() if w[-1].lower() in ("reader", "member", "owner") else "member"
+            who = w[3:-1] if role != "member" or w[-1].lower() == "member" else w[3:]
+            p, err = profiles.pick(self.db, " ".join(who))
+            if err:
+                return err
+            if w[1].lower() == "del":
+                return rooms.leave(self.db, p[0], rn, by)
+            return rooms.add(self.db, p[0], rn, role, by)[0]
+        return "rset ROOM flag on|off, rpw ROOM pw|-, kick NAME ROOM, member add|del ROOM NAME"
 
     def _answer(self, bot: dict, key: str, name: str, text: str) -> None:
         self.fed.send_dm(bot, key, name, [fit(text, self.max_reply)], "receipt")
@@ -206,8 +248,65 @@ class FedRooms:
         return out
 
     def _deliver(self, bot: dict, m: dict) -> None:
-        posts = [str(t) for _, t in (m.get("posts") or [])]
+        room = str(m.get("room") or "").lower()
+        proxy = self.sql.execute("SELECT id FROM rooms WHERE home_bot_id = ? AND name = ?",
+                                 (bot["id"], room)).fetchone()
+        to = [(str(k), str(nm)) for k, nm in m.get("to") or [] if k]
         n = 0
-        for key, name in m.get("to") or []:
-            n += bool(self.engine.enqueue_many(str(key), str(name), posts, "room", origin_bot_id=bot["id"]))
-        self.log(f"   federation: {m.get('room')} post(s) from {bot['tag']}: queued to {n} here")
+        if m.get("report") and proxy:
+            # new posts: kept as room messages of the proxy room, so the engine
+            # tells room_done() when they've all settled (-> ROOM_RESULT home)
+            uids = [u for u in (self.engine.user_id(k, nm) for k, nm in to) if u]
+            for seq, text in m.get("posts") or []:
+                n = self.engine.enqueue_room(proxy[0], int(seq), str(text), None, "", uids)
+                self.sql.execute("UPDATE messages SET origin_bot_id = ? WHERE room_id = ? AND room_seq = ?",
+                                 (bot["id"], proxy[0], int(seq)))
+        else:  # catch-up: just deliver
+            posts = [str(t) for _, t in (m.get("posts") or [])]
+            for key, name in to:
+                n += bool(self.engine.enqueue_many(key, name, posts, "room", origin_bot_id=bot["id"]))
+        self.log(f"   federation: {room} post(s) from {bot['tag']}: queued to {n} here")
+
+    def room_done(self, message_id: str) -> bool:
+        """Engine callback, peer side: all copies of a post from a home bot
+        settled here. Report it home (ROOM_RESULT). True if it was one."""
+        row = self.sql.execute(
+            "SELECT r.name, m.room_seq, r.home_bot_id FROM messages m JOIN rooms r ON r.id = m.room_id"
+            " WHERE m.id = ? AND r.home_bot_id IS NOT NULL", (message_id,)).fetchone()
+        if not row:
+            return False
+        rows = self.sql.execute(
+            "SELECT d.state, u.name FROM deliveries d JOIN users u ON u.id = d.recipient_id"
+            " WHERE d.message_id = ? AND d.state != 'cancelled'", (message_id,)).fetchall()
+        self.fed.send(row[2], "ROOM_RESULT", room=row[0], seq=row[1],
+                      ok=sum(1 for s, _ in rows if s == "acked"),
+                      held=[n for s, n in rows if s != "acked"][:20])
+        return True
+
+    def _result(self, bot: dict, m: dict) -> None:
+        """Home side: how a post went for the members near a peer bot; told
+        to the author like the post's own summary (setting `summary`)."""
+        r = rooms.row(self.db, str(m.get("room") or ""))
+        if r is None:
+            return
+        post = self.sql.execute("SELECT p.text, u.addr, u.name FROM room_posts p JOIN users u ON u.id = p.author_id"
+                                " WHERE p.room_id = ? AND p.seq = ?", (r["id"], int(m.get("seq") or 0))).fetchone()
+        if not post or not post[1]:
+            return
+        part = rooms.PART_RE.search(post[0] or "")
+        if part and part.group(1) != part.group(2):
+            return  # a split post: one summary, after its last part
+        mode = str(rooms.setting(self.db, r["name"], "summary", "held")).strip().lower()
+        held = [str(x) for x in m.get("held") or []]
+        okn = int(m.get("ok") or 0)
+        if mode not in ("all", "held") or (mode == "held" and not held):
+            return
+        tail = f" ({', '.join(held)} held)" if held else ""
+        text = fit(f"{r['name']} #{m.get('seq')} via {bot['tag']}: {okn}/{okn + len(held)} delivered{tail}",
+                   self.max_reply)
+        self.log(f"   {text}")
+        to = self.fed.route(post[1]) if not post[1].startswith("lxmf:") else None
+        if to is not None:
+            self.fed.send_dm(to, post[1], post[2], [text], "receipt")
+        else:
+            self.engine.enqueue(post[1], post[2], text, "receipt")

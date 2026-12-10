@@ -229,6 +229,40 @@ FRB.forward(rr, "join", K["Dan"], "Dan"); pump()
 q2 = queued(B, K["Dan"])[before:]
 ok(any("2 missed post(s) coming" in t for t in q2) and "[lobby] Ann: missed 1" in q2 and "[lobby] Ann: missed 2" in q2,
    "re-join from Two: the posts Dan missed come through Two", q2)
+before = len(queued(B, K["Dan"]))
+FRB.forward(rr, "last", K["Dan"], "Dan", words=["3"]); pump()
+q3 = queued(B, K["Dan"])[before:]
+kinds = {k for (k,) in state(B, "SELECT DISTINCT m.log_kind FROM deliveries d JOIN messages m ON m.id = d.message_id"
+                                " JOIN users u ON u.id = d.recipient_id WHERE u.addr = ? AND d.state = 'queued'", K["Dan"])}
+ok(any("missed 2" in t for t in q3) and any("end of lobby" in t for t in q3) and any(t.startswith("lobby: last 3 of") for t in q3)
+   and "playback" in kinds, "last lobby 3 from Two: One plays it back through Two (stop works there)", q3)
+FRB.forward(rr, "last", K["Dan"], "Dan", words=["x", "y"]); pump()
+ok(any(t.startswith("Didn't understand") for t in queued(B, K["Dan"])[-1:]), "a bad last from Two: the error comes back", queued(B, K["Dan"])[-1:])
+FRB.forward(rr, "admin", K["Dan"], "Dan", words=["rset", "lobby", "readonly", "on"]); pump()
+ok(any("Only lobby's owners" in t for t in queued(B, K["Dan"])[-1:]) and not rooms.row(A, "lobby")["read_only"],
+   "rset from Two by a plain member: refused at One", queued(B, K["Dan"])[-1:])
+A.state.execute("UPDATE room_members SET role = 'owner' WHERE room_id = ? AND user_id = ?", (lob["id"], dan_a))
+FRB.forward(rr, "admin", K["Dan"], "Dan", words=["rset", "lobby", "readonly", "on"]); pump()
+ok(rooms.row(A, "lobby")["read_only"], "rset lobby readonly on from Two by a room owner: done at One", queued(B, K["Dan"])[-1:])
+FRB.forward(rr, "admin", K["Dan"], "Dan", words=["rset", "lobby", "readonly", "off"]); pump()
+FRB.forward(rr, "admin", K["Dan"], "Dan", words=["kick", "Ann", "lobby"]); pump()
+ok(not rooms.is_in(A, lob["id"], ann_a), "kick Ann lobby from Two (room owner): Ann is out at One", queued(B, K["Dan"])[-1:])
+FRB.forward(rr, "admin", K["Dan"], "Dan", words=["member", "add", "lobby", "Ann"]); pump()
+ok(rooms.is_in(A, lob["id"], ann_a), "member add lobby Ann from Two: Ann is back", queued(B, K["Dan"])[-1:])
+A.state.execute("UPDATE room_members SET role = 'member' WHERE room_id = ? AND user_id = ?", (lob["id"], dan_a))
+# post summaries across bots: Two reports how its copies went
+EB.on_room_done = FRB.room_done
+A.set("room:lobby", "summary", "all", "t")
+err, plan = rooms.post(A, ann_a, "Ann", "user", "lobby", "summary test", 150)
+FRA.fanout(plan, ann_a, "Ann"); pump()
+mid = state(B, "SELECT m.id FROM messages m WHERE m.room_seq = ? AND m.room_id = ?", plan["seq"], rr["id"])
+ok(mid and state(B, "SELECT origin_bot_id FROM messages WHERE id = ?", mid[0][0])[0][0] == pb["id"],
+   "on Two the post is a message of the proxy room (from One)", mid)
+B.state.execute("UPDATE deliveries SET state = 'parked' WHERE message_id = ?", (mid[0][0],))
+EB._room_progress({"room_id": rr["id"], "message_id": mid[0][0]}); pump()
+ok(f"lobby #{plan['seq']} via Two: 0/1 delivered (Dan held)" in queued(A, K["Ann"]),
+   "Dan held on Two: Ann (at One) is told, via Two", queued(A, K["Ann"])[-2:])
+A.set("room:lobby", "summary", "held", "t")
 FA.send(pa["id"], "ROOM_OFFER", room="Bad Name!"); pump()
 FB.send(pb["id"], "ROOM_CMD", op="join", room="local1", key=K["Dan"], name="Dan"); pump()
 ok(any("not shared" in t for t in queued(B, K["Dan"])), "a room that isn't federated: refused", queued(B, K["Dan"])[-1:])
@@ -244,6 +278,12 @@ ok(len(queued(B, K["Dan"])) == before, "not federated: nothing goes to Two")
 FRA.set_federate("lobby", "yes", "owner"); B.state.execute("UPDATE rooms SET closed_at = 1 WHERE home_bot_id IS NOT NULL")
 FB.send(pb["id"], "HELLO", name="b", version=1); pump()
 ok(FRB.remote("lobby") is not None, "a hello brings the offers again (new or restarted peers)")
+
+import relay
+A.set("relay", "per_hour", "2", "t")
+err, _ = relay.check(A, ann_a, "user", (dan_a, "Dan", K["Dan"]), "one more", 150, True)
+ok(err and "3 relays this hour" in err, "relay limit counts what Ann sent through Two (2 parts to Dan + 1 handed over to Eve)", err)
+A.set("relay", "per_hour", "100", "t")
 
 # --- expiry, peer del ---
 offline.add("Two")

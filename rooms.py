@@ -445,6 +445,46 @@ def rooms_of(db, uid: int) -> list[str]:
         " AND m.left_at IS NULL AND r.closed_at IS NULL ORDER BY r.name", (uid,))]
 
 
+def playback_plan(db, r: dict, uid: int, role: str, mode: str, words: list[str],
+                  max_reply: int) -> tuple[str | None, list[str], int | None, str]:
+    """`last ROOM n` / `days ROOM n` for a member: (error, DMs, request id,
+    reply). Used here and for members on a peer bot (fedrooms)."""
+    import playback
+    _, num, explicit_all, err = playback.parse(words, mode)
+    why = err or may_play(db, r, uid, role) or playback.rate_limited(db, uid, role)
+    if why:
+        return why, [], None, ""
+    keep = setting_int(db, r["name"], "keep", 500)
+    if mode == "last":
+        n = keep if explicit_all else min(max(1, int(num)), keep) if num else \
+            db.get_int("playback", "default_n", 10)
+        rows, total = playback_rows(db, r, None, n)
+        what = f"last {len(rows)} of {total}"
+    else:
+        days = min(int(num) if num else 1, db.get_int("playback", "max_days", 14))
+        if days < 1:
+            return f"days must be 1 or more, e.g. days {r['name']} 2", [], None, ""
+        n = days
+        rows, total = playback_rows(db, r, int(time.time()) - days * 86400,
+                                    keep if explicit_all else db.get_int("playback", "max_messages", 100))
+        what = f"{len(rows)} of {total} from the last {days} day{'s' if days != 1 else ''}"
+    if not rows:
+        return f"{r['name']}: nothing in that range.", [], None, ""
+    dms = playback.lines_to_dms(lines(rows), max_reply)
+    end = f"end of {r['name']} ({len(rows)})"
+    if len((dms[-1] + "\n" + end).encode("utf-8")) <= max_reply:
+        dms[-1] += "\n" + end
+    else:
+        dms.append(end)
+    rid = db.state.execute(
+        "INSERT INTO playback_requests (user_id, target_kind, room_id, mode, n, matched, queued,"
+        " state) VALUES (?, 'room', ?, ?, ?, ?, ?, 'sending')",
+        (uid, r["id"], mode, n, total, len(rows))).lastrowid
+    reply = fit(f"{r['name']}: {what}, oldest first, {len(dms)} msg{'s' if len(dms) != 1 else ''}"
+                + (". stop to cancel" if len(dms) > 3 else ""), max_reply)
+    return None, dms, rid, reply
+
+
 def playback_rows(db, r: dict, since: int | None, limit: int) -> tuple[list[tuple], int]:
     where, args = "room_id = ?", [r["id"]]
     if since is not None:

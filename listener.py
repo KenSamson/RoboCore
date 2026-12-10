@@ -1067,6 +1067,8 @@ async def cmd_member(mc: MeshCore, msg: dict) -> str:
     words = (msg.get("text") or "").split()
     if len(words) < 4 or words[1].lower() not in ("add", "del"):
         return "member add|del #ch|ROOM NAME [reader|owner]"
+    if _chan_arg(words[2]) is None and _remote_admin(mc, msg, words, 2):
+        return []
     r = _room(words[2]) if _chan_arg(words[2]) is None else None
     if r is not None:
         role = words[-1].lower() if words[-1].lower() in ("reader", "member", "owner") else "member"
@@ -1235,6 +1237,8 @@ def queue_catchup(r: dict, uid: int, since: int | None) -> str:
 def on_room_done(message_id: str) -> None:
     """Engine callback: every member's copy of a post has settled."""
     try:
+        if froom.room_done(message_id):  # a post from a shared room's home bot
+            return
         s = rooms.summary(db, message_id)
     except Exception as exc:
         log(f"room summary error: {exc}")
@@ -1357,11 +1361,32 @@ async def cmd_rpw(mc: MeshCore, msg: dict) -> str:
     words = (msg.get("text") or "").split()
     if len(words) != 3:
         return "rpw ROOM <password> (one word), or rpw ROOM - to remove it"
+    if _remote_admin(mc, msg, words, 1):
+        return []
     return rooms.set_password(db, words[1], words[2], msg.get("_sender_name", "owner"))
+
+
+def _remote_admin(mc: MeshCore, msg: dict, words: list[str], at: int) -> bool:
+    """Room admin for a shared room at another bot: send it there (the home
+    bot checks the sender owns that room and answers). True if sent."""
+    if len(words) <= abs(at) or _room(words[at]) is not None:
+        return False
+    rr = froom.remote(words[at])
+    if rr is None:
+        return False
+    key, sname = sender_key(mc, msg)
+    if not key:
+        return False
+    w = list(words)
+    w[at] = rr["name"]
+    froom.forward(rr, "admin", key, sname, words=w)
+    return True
 
 
 async def cmd_rset(mc: MeshCore, msg: dict) -> str:
     words = (msg.get("text") or "").split()
+    if len(words) == 4 and _remote_admin(mc, msg, words, 1):
+        return []
     if len(words) != 4:
         return "rset ROOM invite|readonly|federate on|off"
     if words[2].lower() == "federate":
@@ -1372,6 +1397,8 @@ async def cmd_rset(mc: MeshCore, msg: dict) -> str:
 async def cmd_kick(mc: MeshCore, msg: dict) -> str:
     """kick NAME ROOM: remove someone from a room (they may rejoin; ban to stop that)."""
     words = (msg.get("text") or "").split()
+    if len(words) >= 3 and _remote_admin(mc, msg, words, -1):
+        return []
     if len(words) < 3 or _room(words[-1]) is None:
         return "kick NAME ROOM"
     p, err = profiles.pick(db, " ".join(words[1:-1]))
@@ -1394,43 +1421,13 @@ async def _room_playback(mc: MeshCore, msg: dict, mode: str, r: dict, words: lis
     if not pubkey or db.state is None:
         return "Can't queue playback for you (unknown contact or no database)."
     uid = engine.user_id(pubkey, name)
-    role = msg.get("_role", "user")
-    _, num, explicit_all, err = playback.parse(words, mode)
-    why = err or rooms.may_play(db, r, uid, role) or playback.rate_limited(db, uid, role)
-    if why:
-        return why
-    keep = rooms.setting_int(db, r["name"], "keep", 500)
-    if mode == "last":
-        n = keep if explicit_all else min(max(1, int(num)), keep) if num else \
-            db.get_int("playback", "default_n", 10)
-        rows, total = rooms.playback_rows(db, r, None, n)
-        what = f"last {len(rows)} of {total}"
-    else:
-        days = min(int(num) if num else 1, db.get_int("playback", "max_days", 14))
-        if days < 1:
-            return f"days must be 1 or more, e.g. days {r['name']} 2"
-        n = days
-        rows, total = rooms.playback_rows(db, r, int(time.time()) - days * 86400,
-                                          keep if explicit_all else
-                                          db.get_int("playback", "max_messages", 100))
-        what = f"{len(rows)} of {total} from the last {days} day{'s' if days != 1 else ''}"
-    if not rows:
-        return f"{r['name']}: nothing in that range."
-    dms = playback.lines_to_dms(rooms.lines(rows), MAX_REPLY)
-    end = f"end of {r['name']} ({len(rows)})"
-    if len((dms[-1] + "\n" + end).encode("utf-8")) <= MAX_REPLY:
-        dms[-1] += "\n" + end
-    else:
-        dms.append(end)
-    rid = db.state.execute(
-        "INSERT INTO playback_requests (user_id, target_kind, room_id, mode, n, matched, queued,"
-        " state) VALUES (?, 'room', ?, ?, ?, ?, ?, 'sending')",
-        (uid, r["id"], mode, n, total, len(rows))).lastrowid
+    err, dms, rid, reply = rooms.playback_plan(db, r, uid, msg.get("_role", "user"), mode, words, MAX_REPLY)
+    if err:
+        return err
     if not engine.enqueue_many(pubkey, name, dms, "playback", request_id=rid):
         return "Playback couldn't be queued (database problem, see listener.log)"
-    log(f"   playback {mode} {r['name']} for {name}: {len(rows)} lines in {len(dms)} DMs")
-    return lxmf_wording(msg, fit(f"{r['name']}: {what}, oldest first, {len(dms)} msg{'s' if len(dms) != 1 else ''}"
-               + (". stop to cancel" if len(dms) > 3 else ""), MAX_REPLY))
+    log(f"   playback {mode} {r['name']} for {name}: {len(dms)} DMs")
+    return lxmf_wording(msg, reply)
 
 
 # --- Profile commands (profiles.py; spec section 14) ---------------------------
@@ -1574,6 +1571,10 @@ async def _playback(mc: MeshCore, msg: dict, mode: str) -> str:
     words = (msg.get("text") or "").split()[1:]
     if words and find_channel(words[0]) is None and _room(words[0]):
         return await _room_playback(mc, msg, mode, _room(words[0]), words)
+    rr = froom.remote(words[0]) if words and find_channel(words[0]) is None else None
+    if rr is not None:  # a shared room at another bot: it plays it back through us
+        froom.forward(rr, mode, pubkey, name, words=words[1:])
+        return []
     uid = engine.user_id(pubkey, name)
     plan = playback.request(db, mode=mode, words=(msg.get("text") or "").split()[1:],
                             find_channel=find_channel, role=msg.get("_role", "user"),
