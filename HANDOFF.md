@@ -368,7 +368,7 @@ open questions.
 4. **Phase 5, private channel links:** `link fam@KC <-> fam@STL`, best
    effort, with loop prevention (spec §9). Only for bots on different
    meshes.
-4. **Phase 6, second radio** on the hub (spec §18).
+5. **Phase 6, second radio** on the hub (spec §18).
 
 ### D. Decisions for the owner (any time; they shape B and C)
 
