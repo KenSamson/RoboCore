@@ -164,11 +164,17 @@ class RoboDB:
     def event(self, kind: str, direction: str, *, text=None, info=None,
               peer_name=None, peer_key=None, channel=None, room=None,
               msg_id=None, path_len=None, snr=None, sender_ts=None,
-              transport="meshcore", ts=None) -> None:
+              transport="meshcore", ts=None, cmd=None) -> None:
         if self.logdb is None:
             return
         if isinstance(info, str):
             info = {"note": info} if info else None
+        if cmd:  # the command word, so stats don't have to parse text (spec 22.9a)
+            info = dict(info or {}, cmd=str(cmd)[:30])
+        info_d = info or {}
+        self.count(kind, direction, transport or "",
+                   channel or room or info_d.get("cmd") or info_d.get("state") or "",
+                   int(info_d.get("n") or 1) if kind == "delivery" else 1, ts)
         try:
             self.logdb.execute(
                 "INSERT INTO events (ts, sender_ts, kind, direction, transport, radio,"
@@ -180,6 +186,21 @@ class RoboDB:
                  json.dumps(info, separators=(",", ":")) if info else None))
         except Exception as exc:
             self._fail(f"log {kind}", exc)
+
+    def count(self, kind: str, direction: str, transport: str = "", name: str = "",
+              n: int = 1, ts=None) -> None:
+        """Add to today's counter (log DB stats_daily; counts only, no text)."""
+        if self.logdb is None:
+            return
+        day = time.strftime("%Y-%m-%d", time.localtime(ts or time.time()))
+        try:
+            self.logdb.execute(
+                "INSERT INTO stats_daily (day, kind, direction, transport, name, n) VALUES (?,?,?,?,?,?)"
+                " ON CONFLICT DO UPDATE SET n = n + excluded.n",
+                (day, kind, direction.lower(), transport or "", str(name or "")[:40], n))
+        except Exception as exc:
+            if "no such table" not in str(exc):  # before log v3
+                self._fail("stats", exc)
 
     def remember(self, channel: str, sender, text: str) -> None:
         """Keep an unlogged channel's message in RAM only (last `keep`)."""

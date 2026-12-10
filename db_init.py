@@ -33,7 +33,7 @@ DATABASES = {
     },
     "robocore-log.db": {
         "app_id": 0x5242434C,
-        "migrations": {1: ["log_schema.sql"], 2: ["log_v2.sql"]},
+        "migrations": {1: ["log_schema.sql"], 2: ["log_v2.sql"], 3: ["log_v3.sql"]},
         "seed": [],
     },
 }

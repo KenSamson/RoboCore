@@ -407,10 +407,30 @@ class DeliveryEngine:
             "  AND transport = 'meshcore'), 0))", (uid, pubkey, uid)).fetchone()
         return int(row[0] or 0)
 
+    def _settled(self, d: dict, state: str, **extra) -> None:
+        """Log how a delivery ended (spec 22.9a): kept forever in the log DB,
+        while the deliveries row is tidied after keep_done_h."""
+        try:
+            room = None
+            if d.get("room_id"):
+                r = self.sql.execute("SELECT name FROM rooms WHERE id = ?", (d["room_id"],)).fetchone()
+                room = r[0] if r else None
+            info = {"state": state, "kind": d.get("kind"), "attempts": d.get("attempts"),
+                    "route": d.get("route"), "msg": d.get("message_id")}
+            if d.get("created_at"):
+                info["wait_s"] = int(time.time() - d["created_at"])
+            info.update({k: v for k, v in extra.items() if v is not None})
+            self.db.event("delivery", "sys", peer_name=d.get("name"), peer_key=(d.get("pubkey") or "")[:17],
+                          room=room, transport=d.get("transport") or "meshcore",
+                          info={k: v for k, v in info.items() if v is not None})
+        except Exception as exc:
+            self.db._fail("delivery event", exc)
+
     def _park(self, did: int, d: dict, why: str) -> None:
         """Stop sending to this person; everything waits until they're heard."""
         prefix = (d["pubkey"] or "")[:12]
         self._update(did, state="parked", attempts=0, next_try_at=None, last_error=why)
+        self._settled(d, "parked", why=why)
         self.sql.execute("UPDATE users SET parked = 1 WHERE id = ?", (d["recipient_id"],))
         waiting = self.sql.execute(
             "SELECT count(*) FROM deliveries WHERE recipient_id = ? AND state IN "
@@ -541,6 +561,7 @@ class DeliveryEngine:
             self._park(did, d, "no ack")
         else:
             self._update(did, state="failed", last_error="no ack")
+            self._settled(d, "failed", why="no ack")
         self._room_progress(d)
         self.wake.set()
 
@@ -581,6 +602,7 @@ class DeliveryEngine:
         rtt = f"{trip}ms" if trip is not None else f"~{rtt_ms}ms"
         self._update(did, state="acked", delivered_at=int(now), rtt_ms=rtt_ms,
                      last_error=None)
+        self._settled(d, "acked", rtt_ms=rtt_ms, late=True if late else None)
         if d.get("room_id"):  # the member's place in the room moves on
             self.sql.execute(
                 "UPDATE room_members SET last_delivered_seq = MAX(last_delivered_seq, ?)"
@@ -667,6 +689,7 @@ class DeliveryEngine:
             if gone:
                 self.log(f"delivery: {gone} message(s) expired undelivered")
                 self.db.event("queue", "sys", text=f"{gone} expired undelivered (ttl)")
+                self.db.event("delivery", "sys", transport="", info={"state": "expired", "n": gone})
         except Exception as exc:
             self.db._fail("queue housekeeping", exc)
 
@@ -789,6 +812,7 @@ class DeliveryEngine:
         key = (d["pubkey"] or "")[:17]
         self.log(f"   NOT delivered to {d['name']} over LXMF (direct failed)")
         self.msglog("OUT", "noack", d["name"], key, d["text"][:60], f"lxmf failed ({d['kind']})")
+        self._settled(d, "parked" if self.park else "failed", why="lxmf failed")
         if self.park:
             self._update(did, state="parked", attempts=0, lxmf_row=None, last_error="lxmf failed",
                          next_try_at=int(time.time()))  # when parked: heard after this resumes

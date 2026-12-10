@@ -1217,6 +1217,16 @@ STATREPs, people, traffic, for a spreadsheet).
 
 ### 22.9a What the pages need from the data (and what to add)
 
+**W6a built 2026-12-10 (log DB v3):** `stats_daily` counters (day, kind,
+direction, transport, name: channel/room/command/delivery result; counts
+only, no text, backfilled from every older event), `info.cmd` on command
+events (new and old: the command word, `post`, `relay`, `(text)` for
+anything else, `(empty)`; `listener.cmd_name()`), `delivery` events when
+a delivery is acked/parked/failed/expired (kind, attempts, route, wait,
+round trip, room), unlogged channels counted with `[logging] unlogged
+skip`, LXMF commands counted. Gaps left: LXMF announces heard one by one,
+web events (W3).
+
 Most of it is already recorded; a few things need more capture before
 the pages can show them well.
 
@@ -1285,7 +1295,7 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 | W5 | STATREP form (required two on top, optional below) and my history | yes |
 | W5a | public pages: Home, **Send a STATREP** (anyone, 22.9b), status board (short form) | yes |
 | W6 | owners/`statrep` tag: **STATREP matrix**, **STATREP review**, **Reports in**, enter for someone; Person, People (tags, invite), Fields | yes |
-| W6a | data capture for stats (22.9a): `info.cmd`, delivery-settled events, `stats_daily` counters | no |
+| W6a | data capture for stats (22.9a): `info.cmd`, delivery-settled events, `stats_daily` counters — **built 2026-12-10** (log DB v3) | no |
 | W7 | owners: **Seen**, **Traffic and usage**, Channels and rooms, System, Settings, Audit; `check_live.sh` and `check_setup.sh` learn about `robocore-web` | yes |
 
 W1 and W2 are useful on their own (STATREPs over the mesh, no web at

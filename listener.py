@@ -151,6 +151,21 @@ DM_KINDS = {"cmd", "reply", "report", "reboot-notice", "ignored", "dup",
             "ack", "retry", "noack", "welcome"}
 
 
+def cmd_name(text: str) -> str:
+    """What a DM counts as in the stats (spec 22.9a): the command word,
+    post (>room), relay (@name), (text) for anything else, (empty).
+    db/log_v3.sql does the same for events logged before."""
+    text = (text or "").strip()
+    if not text:
+        return "(empty)"
+    if text.startswith(">") and len(text) > 1:
+        return "post"
+    if text.startswith("@") and len(text) > 1:
+        return "relay"
+    word = text.split()[0].lower()
+    return word if word in COMMANDS else "(text)"
+
+
 def msglog(direction: str, kind: str, peer: str, key: str,
            text: str, info: str = "", **ev) -> None:
     """Log one message event: the log DB, plus logs/messages.log (TSV).
@@ -1964,6 +1979,7 @@ async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
         word = "post"
     elif text.startswith("@") and len(text) > 1:
         word = "relay"
+    db.count("cmd", "in", "lxmf", cmd_name(text))
     role = lxmf_role(peer)
     can = [c for c in commands_for(role, prefix) if c in LXMF_COMMANDS]
     if role == "blocked":
@@ -2195,7 +2211,8 @@ async def handle_message(mc: MeshCore, event) -> None:
         msglog("IN", "dup", name, prefix, shown, info, **ev)
         return
     _seen_msgs[msg_id] = now
-    msglog("IN", "cmd", name, prefix, shown, info, **ev)
+    msglog("IN", "cmd", name, prefix, shown, info,
+           cmd=word if word.startswith("(") else cmd_name(text), **ev)
 
     global _msgs_since_boot, _msgs_since_report
     _msgs_since_boot += 1
@@ -2335,6 +2352,8 @@ async def run_once() -> None:
                 if db.get("logging", "unlogged", "meta") != "skip":
                     msglog("IN", "chan", chan, "", "", f"{info} not-logged",
                            db_text=None, **ev)
+                else:  # nothing logged, but still counted (stats_daily, no text)
+                    db.count("chan", "in", "meshcore", chan)
             word = body.split()[0].lower() if body.split() else ""
             if word == "!verify" and idx in _channels:
                 asyncio.create_task(on_channel_verify(mc, chan, body))

@@ -156,5 +156,17 @@ async def main():
     res.append(ok(True, "the radio's own last_advert counts as heard"))
     db.set("federation", "near_h", "0", "t"); E2.load_settings()
     task.cancel()
+    # 9. W6a (spec 22.9a): how each delivery ended is logged and counted
+    ev = dict(db.logdb.execute("SELECT json_extract(info, '$.state'), count(*) FROM events"
+                               " WHERE kind = 'delivery' GROUP BY 1").fetchall())
+    res.append(ok(ev.get("acked", 0) >= 1 and ev.get("parked", 0) >= 1 and ev.get("expired", 0) >= 1,
+                  f"delivery events: acked, parked, expired logged {ev}"))
+    row = db.logdb.execute("SELECT peer_name, json_extract(info, '$.kind'), json_extract(info, '$.rtt_ms') IS NOT NULL"
+                           " FROM events WHERE kind = 'delivery' AND json_extract(info, '$.state') = 'acked'"
+                           " AND peer_name = 'Eve' LIMIT 1").fetchone()
+    res.append(ok(row == ("Eve", "dm", 1), f"an acked one: who, kind, round trip {row}"))
+    st = dict(db.logdb.execute("SELECT name, sum(n) FROM stats_daily WHERE kind = 'delivery' GROUP BY name").fetchall())
+    res.append(ok(st.get("acked", 0) == ev.get("acked") and st.get("expired", 0) >= 4,
+                  f"stats_daily counts them (expired by how many) {st}"))
     print(f"\n{sum(res)}/{len(res)} passed")
 asyncio.run(main())
