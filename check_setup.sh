@@ -60,7 +60,7 @@ v = db.state.execute("PRAGMA user_version").fetchone()[0]
 print(f"  info    state DB schema v{v}")
 for t, f in (("bot", "allowed_senders"), ("bot", "report_to"), ("bot", "tag"), ("radio", "port")):
     val = db.get(t, f) or ""
-    print(f"  {'ok     ' if val else 'WARN   '} [{t}] {f} = {val or '(not set)'}")
+    print(f"  {'ok     ' if val else 'info   '} [{t}] {f} = {val or '(not set; set one per bot once there are two)'}")
 print("  info    channels:", ", ".join(n for (n,) in db.state.execute("SELECT name FROM channels ORDER BY slot")) or "(none yet)")
 PY
 fi

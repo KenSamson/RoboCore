@@ -114,8 +114,9 @@ tested).
 | `show_history.py`, `watch_channel.py`, `show_queue.py` | view the log / follow a channel live / the DM queue (read-only); `dbview.py` = shared formatting |
 | `add_channel.py` | list/create/add/remove radio channels; private-channel secrets + QR into `secrets/` |
 | `import_msglog.py` | one-time TSV → log DB import (done: 141 rows) |
-| `radio_info.py`, `sync_radio_time.py`, `grant_telemetry.py` | radio utilities (stop the listener first) |
-| `systemd/`, `logrotate/` | service units, installers, log rotation |
+| `radio_info.py`, `sync_radio_time.py`, `grant_telemetry.py`, `setup_radio.py` | radio utilities (stop the listener first); `setup_radio.py` sets name/position/LoRa settings |
+| `systemd/`, `logrotate/` | service units and installers: `install_service.sh` (listener + its sudo rule + reboot rule + logrotate + persistent journal), `install_rnsd.sh`, `install_cron.sh` (nightly backup, no sudo), `journald-robocore.conf`; log rotation |
+| `check_setup.sh` | read-only check of a Pi against [docs/new-pi-setup.md](docs/new-pi-setup.md); RoboCore-One: 0 missing |
 | `docs/user-guide.md` | for people: private channels, new users, **permissions with examples**, commands, logging |
 | `docs/robocore-spec.md` | the design (config, channels, playback, users, rooms, relay, federation, DBs, phases, open questions) |
 | `docs/room-server-research.md`, `docs/reticulum-relay.md` | research behind the spec |

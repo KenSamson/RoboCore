@@ -12,6 +12,7 @@ store-and-forward relay with rooms and Reticulum links between bots.
 | [docs/robocore-spec.md](docs/robocore-spec.md) | the design: config, channels, playback, users, rooms, relay, federation, databases |
 | [SESSION_NOTES.md](SESSION_NOTES.md) | full history, learnings, commit list |
 | [CLAUDE.md](CLAUDE.md) | notes for AI assistants: access, workflow, rules |
+| [docs/new-pi-setup.md](docs/new-pi-setup.md) | **setting up another Pi** (e.g. RoboCore-Two) exactly like RoboCore-One, step by step; `bash check_setup.sh` checks a Pi |
 
 ## Hardware
 
@@ -129,6 +130,8 @@ Tools (stop the listener first for anything that opens the radio, except
 | `add_channel.py list \| create NAME \| add NAME \| remove NAME` | manage the radio's channels; `create` makes a private channel with a random key and saves `secrets/NAME.txt` + a QR `secrets/NAME.png` (owner-only, gitignored) |
 | `db_init.py [--check]` | create/upgrade/check the databases (runs automatically at listener start) |
 | `radio_info.py` | print the radio's settings, battery and contacts |
+| `setup_radio.py` (`--name`, `--lat/--lon`, `--radio f,bw,sf,cr`, `--power`) | show or set the radio's name, advertised position and LoRa settings (listener stopped) |
+| `check_setup.sh` | read-only check that a Pi has everything (services, sudo rules, journal, cron, venv, DB perms, Reticulum) |
 | `sync_radio_time.py` | set the radio's clock from the Pi once NTP has synced (the listener does this too) |
 | `grant_telemetry.py NAME [--revoke]` | let a contact request telemetry from RoboCore-One |
 | `import_msglog.py [--write]` | one-time import of the old `messages.log` into the log DB (done) |

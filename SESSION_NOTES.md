@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 19:04 | **New-Pi setup kept in the repo** (owner's request): `docs/new-pi-setup.md` (every step in order, what's per-bot, what's not copied), `check_setup.sh` (read-only check; RoboCore-One: 0 missing), `setup_radio.py`; `install_service.sh` now also installs the reboot rule and the persistent-journal override, `systemd/install_cron.sh` the nightly backup. Note: two bots on one mesh would both answer `!info` |
 | 18:57 | Owner added the journald override: **journal persistent** (written to `/var/log/journal`, test entry seen). `/var/log/journal` alone hadn't been enough (Pi OS drop-in). Docs updated (CLAUDE.md access when the Pi is unreachable, backups, journal; HANDOFF §2/§10; user guide troubleshooting) |
 | 18:48 | **Contact management** (`contacts.py`): keep `[contacts] free` (10) slots empty, drop blocked -> repeaters/strangers -> guests (oldest first), never owners/users/members/anyone with mail waiting/favourites/pins; re-add from the DB before the engine sends (relay to someone dropped works); newcomers added when full; `CONTACTS_FULL`/`CONTACT_DELETED` handled; owner `contacts [tidy|drop|add|keep]`. 41 cases (230/230 all suites). Radio reports **160** max, holds 1. Deployed |
 | ~18:20–18:37 | **Pi offline** (not reachable by name or IP; RoboCore-Two next to it was fine). Owner power-cycled it; back 18:37, all services up, throttled=0x0. No cause visible: journal isn't persistent, listener log quiet since 15:20. Not related to the backup cron (runs 03:30 only) |
@@ -200,6 +201,9 @@ telemetry/location permission for the RoboCore-One contact.
 |---|---|
 | `listener.py` | The long-running service: answers commands, periodic adverts/reports, reboot notice, radio clock, logging |
 | `radio_info.py` | One-shot: print radio settings, battery, contacts (stop the listener first) |
+| `setup_radio.py` | Show/set radio name, position, LoRa settings, TX power (stop the listener first) |
+| `check_setup.sh` | Read-only check that a Pi is set up like RoboCore-One |
+| `docs/new-pi-setup.md` | Step-by-step setup of another Pi |
 | `sync_radio_time.py` | One-shot: wait for NTP, set radio clock (stop the listener first). Its `wait_for_ntp`/`ntp_synced` are reused by the listener |
 | `systemd/robocore-listener.service` | systemd unit: runs the listener as `radiomanalpha`, `Restart=always`, `RestartSec=10`, logs appended to `logs/listener.log` |
 | `systemd/install_service.sh` | `sudo` installer (safe to re-run): removes cron entry, stops a non-systemd listener, installs unit + sudo rule + logrotate config, enables and starts |
