@@ -19,7 +19,8 @@ behind=$(git rev-list --count HEAD..origin/main 2>/dev/null)
 [ "${behind:-0}" = 0 ] && ok "code is the last one fetched" || note "$behind commit(s) not pulled" "git pull, then restart the listener"
 
 echo "== Services"
-for s in robocore-listener robocore-lxmf rnsd; do
+web=""; systemctl cat robocore-web >/dev/null 2>&1 && web=robocore-web   # once install_web.sh has run
+for s in robocore-listener robocore-lxmf rnsd $web; do
     st=$(systemctl is-active "$s" 2>/dev/null)
     [ "$st" = active ] && ok "$s running (since $(systemctl show -p ActiveEnterTimestamp --value "$s" | cut -d' ' -f2-3))" \
         || prob "$s is $st" "sudo systemctl restart $s; journalctl -u $s -n 30"

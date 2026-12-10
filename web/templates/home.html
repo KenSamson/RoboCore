@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block body %}
+<section class="hero card">
+  <h1>📻 {{ bot_name }}</h1>
+  <p>A RoboCore bot: it answers MeshCore radios and Sideband (LXMF), keeps rooms,
+     passes messages between people, and collects STATREPs (status reports).</p>
+  <div class="buttons">
+    {% if s %}
+      <a class="btn" href="{{ url_for('me') }}">👤 My account</a>
+    {% else %}
+      <a class="btn" href="{{ url_for('login') }}">🔑 Sign in</a>
+    {% endif %}
+    <span class="btn ghost" title="Coming with the next web step">📝 Send a STATREP <small>(soon)</small></span>
+  </div>
+</section>
+<section class="card">
+  <h2>On the mesh</h2>
+  <p>Most of the bot is used by DM from your radio or Sideband: send <code>help</code>.
+     A STATREP is one DM: <code>st g all fine</code> (🟢 G, 🟡 Y, 🔴 R and a few words).</p>
+  <p class="muted">No web account? An owner sends <code>webinvite</code> with your name; the bot DMs
+     you a code for the <a href="{{ url_for('setup') }}">setup page</a>.</p>
+</section>
+{% endblock %}

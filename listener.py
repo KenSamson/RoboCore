@@ -95,8 +95,9 @@ import rooms
 import playback
 import profiles
 import statrep
+import webauth
 from delivery import DeliveryEngine, fit
-from robodb import YES, RoboDB, channel_kind, split_sender
+from robodb import YES, RoboDB, channel_kind, mask_codes, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
 
 PORT_ARG = sys.argv[1] if len(sys.argv) > 1 else None
@@ -137,7 +138,7 @@ _msgs_since_report = 0
 
 
 def log(msg: str) -> None:
-    print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}", flush=True)
+    print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {mask_codes(msg)}", flush=True)
 
 
 db = RoboDB(log=log)
@@ -181,7 +182,7 @@ def msglog(direction: str, kind: str, peer: str, key: str,
         clean = lambda s: str(s).replace("\t", " ").replace("\n", " ")
         line = "\t".join(clean(x) for x in (
             f"{datetime.now():%Y-%m-%d %H:%M:%S}", direction, kind,
-            peer, key, text, info))
+            peer, key, mask_codes(text), info))
         try:
             os.makedirs(os.path.dirname(MSG_LOG), exist_ok=True)
             with open(MSG_LOG, "a") as f:
@@ -624,6 +625,7 @@ def own_commands(prefix: str) -> set[str] | None:
 
 
 STATREP_COMMANDS = {"st", "ok", "statrep", "statreps"}  # anyone ([statrep] guests), spec 22.5b
+WEB_COMMANDS = {"web"}  # anyone: answers only people an owner invited (webinvite)
 
 
 def commands_for(role: str, prefix: str = "") -> list[str]:
@@ -631,8 +633,8 @@ def commands_for(role: str, prefix: str = "") -> list[str]:
     if user is None:
         user = USER_COMMANDS
     sr = STATREP_COMMANDS if db.state is not None and db.get_bool("statrep", "guests", True) else set()
-    allowed = {"owner": set(COMMANDS), "user": user | PUBLIC_COMMANDS | {"help"} | sr,
-               "guest": PUBLIC_COMMANDS | sr}.get(role, set())
+    allowed = {"owner": set(COMMANDS), "user": user | PUBLIC_COMMANDS | {"help"} | sr | WEB_COMMANDS,
+               "guest": PUBLIC_COMMANDS | sr | WEB_COMMANDS}.get(role, set())
     return [c for c in COMMANDS if c in allowed]
 
 
@@ -653,6 +655,7 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "peer": "peer add TAG addr | del TAG",
     "st": "st g|y|r a few words", "statrep": "statrep [same|me|NAME|call]",
     "statreps": "statreps [all|missing]", "tag": "tag name TAG", "untag": "untag name TAG",
+    "web": "web [reset]", "webinvite": "webinvite name", "webcode": "webcode name",
 }
 
 
@@ -1543,6 +1546,70 @@ async def cmd_tags(mc: MeshCore, msg: dict) -> list[str]:
     return pack_bar(statrep.tag_list(db)) if db.state else ["No database."]
 
 
+# --- Web accounts (webauth.py; spec 22.8) --------------------------------------
+
+async def cmd_webinvite(mc: MeshCore, msg: dict) -> str:
+    """webinvite NAME (owner): make NAME a web account; they get a setup code by DM."""
+    words = (msg.get("text") or "").split()
+    if len(words) < 2:
+        return "webinvite NAME: they get a setup code by DM and make their own username and password."
+    if db.state is None:
+        return "No database."
+    p, err = profiles.pick(db, " ".join(words[1:]))
+    if err:
+        return err
+    if webauth.role(db, p[0]) == "blocked":
+        return f"{p[1]} is blocked."
+    how = webauth.invite(db, p[0], msg.get("_sender_name", "owner"))
+    if how == "active":
+        return f"{p[1]} already has a web account ({webauth.account(db, p[0])['username']})."
+    ok, note = webauth.send_code(db, engine, p[0], "setup")
+    if not ok:
+        return f"{p[1]}: invited, but {note[0].lower()}{note[1:]}"
+    return (f"Invited {p[1]}: a setup code went to them by DM (24 h). {note}").strip()[:MAX_REPLY]
+
+
+async def cmd_web(mc: MeshCore, msg: dict) -> list[str] | str:
+    """web: a fresh setup code (invited) or where to sign in; web reset: a reset code."""
+    if db.state is None:
+        return "No database."
+    uid = sender_uid(mc, msg)
+    if uid is None:
+        return "I need your full contact first: send an advert."
+    a = webauth.account(db, uid)
+    if a is None:
+        return "No web account. Ask an owner (they send webinvite with your name)."
+    if a["state"] == "disabled":
+        return "Your web account is turned off. Ask an owner."
+    want_reset = (msg.get("text") or "").lower().split()[1:2] == ["reset"]
+    if a["state"] == "invited" or not a["username"]:
+        ok, note = webauth.send_code(db, engine, uid, "setup")
+        return [] if ok else note
+    if want_reset:
+        ok, note = webauth.send_code(db, engine, uid, "reset")
+        return [] if ok else note
+    return (f"Web account {a['username']}: sign in at {webauth.base_url(db)} "
+            "(home network). Forgot the password? web reset")[:MAX_REPLY]
+
+
+async def cmd_webcode(mc: MeshCore, msg: dict) -> str:
+    """webcode NAME (owner): a one-off sign-in code for NAME, to give them by voice."""
+    words = (msg.get("text") or "").split()
+    if len(words) < 2:
+        return "webcode NAME: a one-off sign-in code for them (10 min), when their own can't arrive."
+    if db.state is None:
+        return "No database."
+    p, err = profiles.pick(db, " ".join(words[1:]))
+    if err:
+        return err
+    a = webauth.account(db, p[0])
+    if a is None or a["state"] != "active":
+        return f"{p[1]} has no web account in use (webinvite {p[1]})."
+    code = webauth.new_code(db, p[0], "login")
+    webauth._event(db, "one-off code made", p[0], by=msg.get("_sender_name", "owner"))
+    return webauth.code_text(db, "oneoff", code, p[1])[:MAX_REPLY]
+
+
 def statrep_answering(mc: MeshCore | None, msg: dict, word: str) -> int | None:
     """users.id if this DM is an answer in the sender's STATREP conversation."""
     if db.state is None or (word in COMMANDS and word not in statrep.STOP):
@@ -1912,6 +1979,9 @@ COMMANDS = {
     "tag": cmd_tag,
     "untag": cmd_untag,
     "tags": cmd_tags,
+    "web": cmd_web,
+    "webinvite": cmd_webinvite,
+    "webcode": cmd_webcode,
     "peer": cmd_peer,
     "help": cmd_help,
 }
@@ -1936,6 +2006,7 @@ LXMF_COMMANDS = {
     "last", "days", "stop", "post", "use", "mute", "join", "leave",
     "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
     "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags",
+    "web", "webinvite", "webcode",
 }
 # ... and of those, the ones that don't need the radio connected
 RADIO_FREE = {"ping", "temp", "help", "rooms", "who", "whois", "fields",
@@ -1944,7 +2015,8 @@ RADIO_FREE = {"ping", "temp", "help", "rooms", "who", "whois", "fields",
               "last", "days", "stop", "post", "use", "mute", "join", "leave",
               "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
               "allow", "deny", "block", "perms", "unpark", "ban", "unban", "kick", "member",
-              "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags"}
+              "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags",
+              "web", "webinvite", "webcode"}
 LXMF_PREFIX = "lxmf:"  # msg["pubkey_prefix"] for LXMF senders (roles, own command lists)
 _mc: MeshCore | None = None  # the connected radio, None while it's away
 
@@ -1998,7 +2070,7 @@ async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
             log(f"   ignored: {name} is a guest ('{word}' not public)")
             return None
         now = time.monotonic()
-        if word not in STATREP_COMMANDS and now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
+        if word not in STATREP_COMMANDS | WEB_COMMANDS and now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
             log(f"   ignored: {word} from {name} again within {PUBLIC_COOLDOWN_S}s")
             return None
         _public_reply_at[prefix] = now
@@ -2034,8 +2106,15 @@ async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
 async def lxmf_loop() -> None:
     """Answer LXMF messages from the queue (every second; settings every minute)."""
     last_settings = time.monotonic()
+    last_web_tidy = 0.0
     while True:
         try:
+            if time.monotonic() - last_web_tidy > 300 and db.state is not None:
+                last_web_tidy = time.monotonic()
+                try:
+                    webauth.tidy(db)  # old codes, sessions; code DMs blanked after a day
+                except Exception as exc:
+                    log(f"web tidy error: {exc}")
             if time.monotonic() - last_settings > 60:
                 last_settings = time.monotonic()
                 if _mc is None:  # advert_loop reloads them while the radio is up
@@ -2195,7 +2274,7 @@ async def handle_message(mc: MeshCore, event) -> None:
             msglog("IN", "ignored", name, prefix, shown, info + " (guest)", **ev)
             return
         now = time.monotonic()
-        if word not in STATREP_COMMANDS and now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
+        if word not in STATREP_COMMANDS | WEB_COMMANDS and now - _public_reply_at.get(prefix, -1e9) < PUBLIC_COOLDOWN_S:
             log(f"   ignored: {word} from {prefix} again within {PUBLIC_COOLDOWN_S}s")
             msglog("IN", "ignored", name, prefix, shown, info + " (public cooldown)", **ev)
             return

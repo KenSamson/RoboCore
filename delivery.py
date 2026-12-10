@@ -73,6 +73,7 @@ KINDS = {
     "playback": ("playback", 2),
     "report": ("system", 3),
     "reboot-notice": ("system", 3),
+    "webcode": ("reply", 0),   # a one-time web code (webauth.py): first in line
 }
 MAX_ATTEMPT = 2   # attempt numbers 0 (first), 1 (same route), 2 (flood)
 ACTIVE = ("queued", "inflight", "parked")

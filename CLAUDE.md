@@ -74,6 +74,8 @@ ssh radiomanalpha@RoboCore-One.local
   - `sudo systemctl start|stop|restart robocore-listener`
   - `sudo systemctl start|stop|restart rnsd` (Reticulum)
   - `sudo systemctl start|stop|restart robocore-lxmf` (the LXMF bot)
+  - `sudo systemctl start|stop|restart robocore-web` (the web pages),
+    once the owner has run `sudo bash systemd/install_web.sh` on that Pi
   - `sudo /usr/sbin/reboot` (used by the mesh `reboot` command)
 
   Anything else (installing packages, editing `/etc`, `sudo reboot` by
@@ -128,6 +130,12 @@ ssh radiomanalpha@RoboCore-One.local
   listener first (it migrates), then robocore-lxmf. The bots' LXMF
   addresses stay out of git too.
 - **`logrotate`** is `/usr/sbin/logrotate` (not on the user PATH).
+- **Web pages** (`robocore-web`, `web/`, `webauth.py`, log `logs/web.log`,
+  spec §22.8): home network only. One-time codes ("code 123456") must
+  never reach a log: anything new that logs message text goes through
+  `robodb.mask_codes()`. Never print `secrets/web_secret`. The web
+  process never migrates the DB: after a schema change restart the
+  listener first, then robocore-web.
 - Use the meshcore_py version on the Pi (`meshcore` 2.3.24) as the API
   reference: read its source under `~/RoboCore/.venv/lib/python3.13/site-packages/meshcore/`
   rather than guessing. Firmware behaviour (telemetry permissions etc.) is in

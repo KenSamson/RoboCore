@@ -80,6 +80,16 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('statrep', 'call_at',      '0',   'when the current STATREP call opened (unix time; 0 = none). Set by statrep call / statrep call off', 'seed'),
 ('statrep', 'timeout_min',  '30',  'a mesh STATREP conversation ends after this many minutes without an answer', 'seed'),
 
+-- [web]  the web pages (robocore-web, spec 22.2-22.8)
+('web', 'port',              '8080', 'robocore-web listens here (home network only); restart robocore-web after a change', 'seed'),
+('web', 'url',               '',     'the address put in code DMs; empty = http://<this Pi>.local:<port>', 'seed'),
+('web', 'signup',            'owners', 'who may make web accounts: owners (webinvite NAME); nobody signs themselves up', 'seed'),
+('web', 'trust_days',        '30',   '"trust this browser": skip the mesh code (not the password) for this many days; 0 = never', 'seed'),
+('web', 'admin_always_code', 'no',   'yes = owners always need the mesh code, even on a trusted browser', 'seed'),
+('web', 'idle_h',            '12',   'a signed-in browser is signed out after this many hours without a page', 'seed'),
+('web', 'https',             'no',   'yes = cookies only over HTTPS (set when Gunicorn has a certificate, spec 22.3)', 'seed'),
+('web', 'lan_only',          'yes',  'refuse requests from outside private addresses (192.168/16, 10/8, 172.16/12, localhost)', 'seed'),
+
 -- [channel:*]  defaults for every channel
 ('channel:*', 'description',     '(no description yet)', 'one line, shown by info', 'seed'),
 ('channel:*', 'keep',            '500',  'messages held for playback (unlogged: RAM ring of this size)', 'seed'),

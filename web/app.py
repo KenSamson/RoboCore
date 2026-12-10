@@ -1,0 +1,329 @@
+"""RoboCore web pages (spec 22.2-22.9). W3: the skeleton - home, sign-in
+with a mesh code, account setup from an owner's invite, password reset,
+"Me" (account and signed-in browsers), sign out.
+
+Runs as its own service (robocore-web: Gunicorn, 1 worker, 4 threads; see
+web/gunicorn_conf.py), next to the listener, on the same robocore.db. It
+never touches the radio: a code DM is put in the delivery queue and the
+listener sends it (within a second or two).
+
+Try it on the PC (scratch data, never the real DB):
+    set ROBOCORE_DATA=%TEMP%\\rc-web & python -m flask --app web.app run
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import ipaddress
+import secrets
+import socket
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from flask import (Flask, abort, flash, g, redirect, render_template, request, session as fsession,
+                   url_for)
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import webauth  # noqa: E402
+from delivery import DeliveryEngine  # noqa: E402
+from robodb import RoboDB, mask_codes  # noqa: E402
+
+NEED_VERSION = 12                      # state DB schema with the web tables
+SESSION_COOKIE, TRUST_COOKIE = "rc_session", "rc_trust"
+PENDING_S = 10 * 60                    # password OK, waiting for the code
+LOG_FILE = ROOT / "logs" / "web.log"
+
+
+def weblog(text: str) -> None:
+    line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {mask_codes(text)}"
+    print(line, flush=True)
+    try:
+        LOG_FILE.parent.mkdir(exist_ok=True)
+        with open(LOG_FILE, "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def open_db() -> RoboDB:
+    """One connection pair per request (threads don't share sqlite connections).
+    No migrations here: the listener owns the schema."""
+    d = RoboDB(log=weblog)
+    d.state = d._connect("robocore.db")
+    d.logdb = d._connect("robocore-log.db")
+    return d
+
+
+def create_app() -> Flask:
+    app = Flask(__name__)
+    probe = RoboDB(log=weblog)
+    app.secret_key = hmac.new(webauth.server_secret(probe), b"flask-session", hashlib.sha256).digest()
+    app.config.update(SESSION_COOKIE_NAME="rc_form", SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=3600,
+                      MAX_CONTENT_LENGTH=64 * 1024)
+    app.jinja_env.globals.update(bot_name=socket.gethostname(), csrf=csrf_token, ago=ago)
+
+    @app.before_request
+    def before():
+        if not lan_ok(request.remote_addr):
+            abort(403)
+        if request.endpoint == "static":
+            return None
+        g.db = open_db()
+        v = g.db.state.execute("PRAGMA user_version").fetchone()[0]
+        if v < NEED_VERSION:
+            return render_template("message.html", title="Updating",
+                                   text="The bot's database is being updated. Try again in a minute."), 503
+        g.secure = g.db.get_bool("web", "https", False)
+        g.sess = webauth.session(g.db, request.cookies.get(SESSION_COOKIE))
+        if request.method == "POST":
+            sent = request.form.get("csrf", "")
+            if not sent or not hmac.compare_digest(sent, csrf_token()):
+                weblog(f"csrf refused {request.path} from {request.remote_addr}")
+                abort(400)
+        return None
+
+    @app.teardown_request
+    def teardown(exc):
+        d = g.pop("db", None)
+        if d is not None:
+            for con in (d.state, d.logdb):
+                try:
+                    con.close()
+                except Exception:
+                    pass
+
+    @app.after_request
+    def headers(resp):
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "same-origin"
+        resp.headers["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data:; "
+                                                   "style-src 'self'; form-action 'self'")
+        if request.endpoint != "static":
+            resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.errorhandler(400)
+    def bad(e):
+        return render_template("message.html", title="Please try again",
+                               text="The form had expired. Go back, reload the page and send it again."), 400
+
+    @app.errorhandler(403)
+    def forbidden(e):
+        return "Home network only.", 403
+
+    @app.errorhandler(404)
+    def missing(e):
+        return render_template("message.html", title="Not here", text="There's no page at that address."), 404
+
+    @app.errorhandler(500)
+    def broken(e):
+        weblog(f"error on {request.path}: {e}")
+        return render_template("message.html", title="Something went wrong",
+                               text="The bot couldn't make this page. It's in logs/web.log."), 500
+
+    # ------------------------------------------------------------ pages
+
+    @app.get("/")
+    def home():
+        return render_template("home.html", s=g.sess)
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if g.sess:
+            return redirect(url_for("me"))
+        if request.method == "GET":
+            return render_template("login.html")
+        f = request.form
+        uid, err = webauth.login(g.db, f.get("username", ""), f.get("password", ""), request.remote_addr)
+        if uid is None:
+            flash(err, "bad")
+            return render_template("login.html", username=f.get("username", "")), 401
+        if not webauth.needs_code(g.db, uid, request.cookies.get(TRUST_COOKIE)):
+            return signed_in(uid, trust=False)
+        fsession["pending"], fsession["pending_at"] = uid, int(time.time())
+        return send_login_code(uid)
+
+    @app.route("/login/code", methods=["GET", "POST"])
+    def login_code():
+        uid = pending_uid()
+        if uid is None:
+            flash("Start again: username and password first.", "bad")
+            return redirect(url_for("login"))
+        if request.method == "GET":
+            return render_template("code.html", trust_days=g.db.get_int("web", "trust_days", 30))
+        if request.form.get("action") == "resend":
+            return send_login_code(uid)
+        if webauth.check_code(g.db, uid, "login", request.form.get("code", "")):
+            fsession.pop("pending", None)
+            return signed_in(uid, trust=bool(request.form.get("trust")))
+        flash("That code isn't right, or it has run out. Five wrong tries and you need a new one.", "bad")
+        return render_template("code.html", trust_days=g.db.get_int("web", "trust_days", 30)), 401
+
+    @app.route("/setup", methods=["GET", "POST"])
+    def setup():
+        if request.method == "GET":
+            return render_template("setup.html", f={})
+        f = request.form
+        uid, err = webauth.setup(g.db, f.get("name", ""), f.get("code", ""), f.get("username", ""),
+                                 f.get("password", ""), f.get("password2", ""))
+        if uid is None:
+            flash(err, "bad")
+            return render_template("setup.html", f=f), 400
+        flash("Your web account is ready.", "good")
+        return signed_in(uid, trust=False)
+
+    @app.route("/reset", methods=["GET", "POST"])
+    def reset():
+        if request.method == "GET":
+            return render_template("reset.html", f={})
+        f = request.form
+        uid, err = webauth.reset(g.db, f.get("username", ""), f.get("code", ""),
+                                 f.get("password", ""), f.get("password2", ""))
+        if uid is None:
+            flash(err, "bad")
+            return render_template("reset.html", f=f), 400
+        flash("Password changed, and every browser signed out. Sign in with the new one.", "good")
+        resp = redirect(url_for("login"))
+        resp.delete_cookie(SESSION_COOKIE)
+        resp.delete_cookie(TRUST_COOKIE)
+        return resp
+
+    @app.get("/me")
+    def me():
+        s = need_sign_in()
+        a = webauth.account(g.db, s["user_id"])
+        return render_template("me.html", s=s, a=a, browsers=webauth.browsers(g.db, s["user_id"]))
+
+    @app.post("/me/password")
+    def me_password():
+        s = need_sign_in()
+        f = request.form
+        err = webauth.change_pw(g.db, s["user_id"], f.get("old", ""), f.get("password", ""),
+                                f.get("password2", ""))
+        flash(err or "Password changed.", "bad" if err else "good")
+        return redirect(url_for("me"))
+
+    @app.post("/me/signout-all")
+    def signout_all():
+        s = need_sign_in()
+        webauth.end_all(g.db, s["user_id"])
+        webauth._event(g.db, "web signed out everywhere", s["user_id"])
+        resp = redirect(url_for("home"))
+        resp.delete_cookie(SESSION_COOKIE)
+        resp.delete_cookie(TRUST_COOKIE)
+        flash("Signed out on every browser; none is trusted any more.", "good")
+        return resp
+
+    @app.post("/logout")
+    def logout():
+        webauth.end_session(g.db, request.cookies.get(SESSION_COOKIE))
+        resp = redirect(url_for("home"))
+        resp.delete_cookie(SESSION_COOKIE)
+        fsession.clear()
+        return resp
+
+    return app
+
+
+# ------------------------------------------------------------ helpers
+
+def lan_ok(ip: str | None) -> bool:
+    """Home network only (spec 22.3): private, link-local or this machine."""
+    if not g_lan_only():
+        return True
+    try:
+        a = ipaddress.ip_address((ip or "").split("%")[0])
+    except ValueError:
+        return False
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    return a.is_private or a.is_loopback or a.is_link_local
+
+
+_lan = {"at": 0.0, "on": True}
+
+
+def g_lan_only() -> bool:
+    """[web] lan_only, read at most once a minute."""
+    if time.monotonic() - _lan["at"] > 60:
+        d = RoboDB(log=weblog)
+        try:
+            d.state = d._connect("robocore.db")
+            _lan["on"] = d.get_bool("web", "lan_only", True)
+        except Exception:
+            _lan["on"] = True
+        finally:
+            if d.state is not None:
+                d.state.close()
+        _lan["at"] = time.monotonic()
+    return _lan["on"]
+
+
+def csrf_token() -> str:
+    s = getattr(g, "sess", None)
+    if s:
+        return s["csrf"]
+    if "csrf" not in fsession:
+        fsession["csrf"] = secrets.token_urlsafe(24)
+    return fsession["csrf"]
+
+
+def ago(ts) -> str:
+    if not ts:
+        return "never"
+    d = int(time.time()) - int(ts)
+    for unit, n in (("d", 86400), ("h", 3600), ("min", 60)):
+        if d >= n:
+            return f"{d // n} {unit} ago"
+    return "just now"
+
+
+def need_sign_in() -> dict:
+    if not g.sess:
+        abort(redirect(url_for("login")))
+    return g.sess
+
+
+def pending_uid() -> int | None:
+    uid, at = fsession.get("pending"), fsession.get("pending_at", 0)
+    if uid is None or time.time() - at > PENDING_S:
+        return None
+    return int(uid)
+
+
+def send_login_code(uid: int):
+    recent = g.db.state.execute("SELECT count(*), max(created_at) FROM web_codes WHERE user_id = ?"
+                                " AND purpose = 'login' AND created_at > ?",
+                                (uid, int(time.time()) - 3600)).fetchone()
+    if recent[0] and time.time() - recent[1] < 60:
+        flash("A code went out less than a minute ago; give it a moment.", "bad")
+    elif recent[0] >= 6:
+        flash("Too many codes this hour. Ask an owner for a one-off code (webcode).", "bad")
+    else:
+        engine = DeliveryEngine(g.db, weblog, lambda *a, **k: None)
+        ok, note = webauth.send_code(g.db, engine, uid, "login")
+        flash(("A code is on its way to your radio or Sideband. " + note).strip() if ok else note,
+              "good" if ok and not note else "bad")
+    return redirect(url_for("login_code"))
+
+
+def signed_in(uid: int, trust: bool):
+    token, _ = webauth.start_session(g.db, uid, request.remote_addr or "", request.user_agent.string)
+    resp = redirect(url_for("me"))
+    resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="Strict", secure=g.secure,
+                    max_age=30 * 86400)
+    if trust:
+        t = webauth.trust(g.db, uid, request.user_agent.string)
+        if t:
+            resp.set_cookie(TRUST_COOKIE, t[0], httponly=True, samesite="Strict", secure=g.secure, max_age=t[1])
+    fsession.pop("csrf", None)
+    return resp
+
+
+app = create_app()

@@ -40,7 +40,7 @@ OUT = HERE / "RoboCore-commands.pdf"
 # ---------------------------------------------------------------- who may use what
 seed = (ROOT / "db" / "seed_config.sql").read_text(encoding="utf-8")
 USER_DEFAULT = {w.strip() for w in re.search(r"'user_commands',\s*'([^']*)'", seed).group(1).split(",")}
-GUEST = set(L.PUBLIC_COMMANDS) | set(L.STATREP_COMMANDS)
+GUEST = set(L.PUBLIC_COMMANDS) | set(L.STATREP_COMMANDS) | set(L.WEB_COMMANDS)
 USER = USER_DEFAULT | GUEST
 
 
@@ -163,6 +163,16 @@ CMDS = {
              [("mute lobby 2h", "lobby muted for 2h. mute lobby off to end it.")], ""),
 
     # ---------- profile
+    "web": (G_PROF, "web  |  web reset",
+            "Your account on the bot's web pages (home network only). After an owner invited you "
+            "(<font face='Courier'>webinvite</font>), <b>web</b> sends a fresh setup code by DM; once your "
+            "account is set up it says your username and where to sign in. <b>web reset</b> sends a code "
+            "for a new password (the reset page; every browser is signed out).",
+            [("web", "(a DM: Web account: code 482913 (24 h). Open http://RoboCore-One.local:8080/setup)"),
+             ("web", "Web account bob: sign in at http://RoboCore-One.local:8080 (home network). ..."),
+             ("web reset", "(a DM: Web password reset: code 731... (1 h). Open .../reset)")],
+            "Signing in also sends a code by DM, unless you ticked \"trust this browser\" (30 days). "
+            "Anyone may send web; it only helps people an owner invited."),
     "me": (G_PROF, "me",
            "Your profile: role, the fields you've set (and which are private), your rooms and channels, "
            "whether you're listed to other bots, and your current STATREP.",
@@ -275,6 +285,18 @@ CMDS = {
             [("tag ann statrep", "Ann tagged statrep.")], ""),
     "untag": (G_OPEOPLE, "untag NAME TAG", "Remove a tag.", [("untag ann statrep", "Ann: statrep removed.")], ""),
     "tags": (G_OPEOPLE, "tags", "Every tag and who has it.", [("tags", "statrep: Ann, Dan")], ""),
+    "webinvite": (G_OPEOPLE, "webinvite NAME",
+                  "Give someone a web account. The bot DMs <b>them</b> a setup code (24 h) and the address of "
+                  "the setup page, where they pick a username and password. You never see the code. Invite "
+                  "yourself the same way.",
+                  [("webinvite bob", "Invited Bob: a setup code went to them by DM (24 h).")],
+                  "The web pages work on the home network only. Nobody can make an account without an invite."),
+    "webcode": (G_OPEOPLE, "webcode NAME",
+                "A one-off sign-in code for someone whose own code can't reach them (radio out of range, "
+                "no radio at hand). The code comes to <b>you</b>; give it to them by voice. It works for 10 "
+                "minutes, once.",
+                [("webcode bob", "Sign-in code 123456 for Bob (10 min). Give it to them by voice.")],
+                "Codes never appear in the bot's logs."),
 
     # ---------- owner: channels
     "addchan": (G_OCHAN, "addchan #name",
@@ -390,6 +412,9 @@ SHORT = {
     'tag': 'Give someone a tag (statrep = full STATREPs)',
     'untag': 'Remove a tag',
     'tags': 'List tags',
+    'web': 'Your web account: a setup or reset code by DM',
+    'webinvite': 'Give someone a web account',
+    'webcode': 'A one-off web sign-in code to pass on by voice',
     'addchan': 'Put a hashtag channel on the radio',
     'delchan': 'Take a hashtag channel off',
     'describe': "Show or set a channel's description",

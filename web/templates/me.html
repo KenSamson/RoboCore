@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Me{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>👤 {{ s.name }}</h1>
+  <p>
+    <span class="badge">{{ '📻 MeshCore' if s.kind == 'meshcore' else '🌐 Sideband / LXMF' if s.kind == 'lxmf' else s.kind }}</span>
+    <span class="badge role-{{ s.role }}">{{ s.role }}</span>
+  </p>
+  <table class="kv">
+    <tr><th>Username</th><td>{{ a.username }}</td></tr>
+    <tr><th>Password set</th><td>{{ ago(a.pw_set_at) }}</td></tr>
+    <tr><th>Last sign-in</th><td>{{ ago(a.last_login) }}</td></tr>
+  </table>
+  <p class="muted">Your profile and STATREP history come here in the next web steps.
+     On the mesh: <code>me</code>.</p>
+</section>
+
+<section class="card">
+  <h2>Signed-in browsers</h2>
+  <table class="list">
+    <tr><th>Browser</th><th>From</th><th>Signed in</th><th>Last page</th></tr>
+    {% for b in browsers %}
+    <tr><td>{{ (b.agent or '?')[:60] }}</td><td>{{ b.ip or '' }}</td><td>{{ ago(b.created_at) }}</td><td>{{ ago(b.last_seen) }}</td></tr>
+    {% endfor %}
+  </table>
+  <form method="post" action="{{ url_for('signout_all') }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <button class="btn ghost">Sign out everywhere (and forget trusted browsers)</button>
+  </form>
+</section>
+
+<section class="card narrow">
+  <h2>Change password</h2>
+  <form method="post" action="{{ url_for('me_password') }}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label>Current password <input name="old" type="password" autocomplete="current-password" required></label>
+    <label>New password <input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+    <label>The same again <input name="password2" type="password" autocomplete="new-password" required></label>
+    <button class="btn">Change it</button>
+  </form>
+</section>
+{% endblock %}

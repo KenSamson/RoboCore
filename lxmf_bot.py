@@ -63,7 +63,7 @@ _log_lock = threading.Lock()
 
 
 def log(text: str) -> None:
-    line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {text}"
+    line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {robodb.mask_codes(text)}"
     with _log_lock:
         print(line)
         try:

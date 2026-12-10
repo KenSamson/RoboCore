@@ -749,6 +749,16 @@ Home network only. Username + password, plus a one-time code sent by
 mesh DM (two-factor, mesh style). Stay on the Pi Zero 2 W; a Pi 5 is the
 fallback if it gets too heavy.
 
+**Status, later 2026-12-10: W3 built** (the web skeleton: state DB v12
+`web_accounts` / `web_codes` / `web_sessions` / `web_trusted`, `webauth.py`,
+`web/app.py` under Gunicorn as `robocore-web`; mesh commands `webinvite`,
+`web`, `web reset`, `webcode`). Differences from 22.7/22.8 as built:
+trusted browsers have their own table (`web_trusted`) instead of a column
+on `web_sessions`; codes are kept as an HMAC with a server secret
+(`secrets/web_secret`) rather than a plain SHA-256, since six digits are
+too few to hide behind a plain hash; the copy of a code DM waiting in the
+delivery queue is blanked once the code is used, or after a day.
+
 **Status: W1 and W2 built 2026-12-10 10:52 (`fdee1b5`, `f9c47e1`): state
 DB v10, profile field definitions, STATREP over the mesh (`st`, `ok`,
 `statrep`, views, tags, the owner's STATREP call), `show_statreps.py`.
@@ -1290,7 +1300,7 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 |---|---|---|
 | W1 | schema: `profile_fields` (seeded from 22.4; `[user-fields]` moved over), `statrep_*` tables; `fields` / `set` use the new definitions | no |
 | W2 | `st` (the required two in one DM, 22.5a), **the STATREP conversation** with `stop` after the required two (22.6), `statreps` / `statrep NAME` / `statreps missing`, tags (`tag`, `untag`, `tags`), the 24 h reminder, and **`show_statreps.py` on the Pi** | no |
-| W3 | web skeleton: `robocore-web` service (HTTP), LAN-only check, accounts by owner invite (`webinvite`), `web` / `web reset` / mesh login codes, trusted browsers, sessions | yes |
+| W3 | web skeleton: `robocore-web` service (HTTP), LAN-only check, accounts by owner invite (`webinvite`), `web` / `web reset` / mesh login codes, trusted browsers, sessions — **built 2026-12-10** (state DB v12; `webauth.py`, `web/`; pages Home, Sign in, Code, Setup, Reset, Me) | yes |
 | W4 | My profile, Account | yes |
 | W5 | STATREP form (required two on top, optional below) and my history | yes |
 | W5a | public pages: Home, **Send a STATREP** (anyone, 22.9b), status board (short form) | yes |

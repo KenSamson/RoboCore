@@ -11,6 +11,7 @@
 /home/radiomanalpha/RoboCore/logs/listener.log
 /home/radiomanalpha/RoboCore/logs/sync_radio_time.log
 /home/radiomanalpha/RoboCore/logs/lxmf.log
+/home/radiomanalpha/RoboCore/logs/web.log
 {
     su radiomanalpha radiomanalpha
     weekly

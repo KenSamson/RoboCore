@@ -25,14 +25,15 @@ t=$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2)
 echo "== Code"
 chk "git checkout from GitHub" 'git remote get-url origin | grep -q KenSamson/RoboCore' "git clone https://github.com/KenSamson/RoboCore.git ~/RoboCore"
 chk "venv" '[ -x .venv/bin/python ]' "python3 -m venv .venv"
-for p in meshcore rns lxmf qrcode pypng; do
+for p in meshcore rns lxmf qrcode pypng flask gunicorn; do
     chk "venv has $p" ".venv/bin/pip show $p" ".venv/bin/pip install -r requirements.txt"
 done
 chk "radio on /dev/ttyACM0" '[ -c /dev/ttyACM0 ]' "plug in the companion radio (USB firmware)"
 
-echo "== Services and permissions (sudo bash systemd/install_service.sh, install_rnsd.sh, install_lxmf.sh)"
-for u in robocore-listener rnsd robocore-lxmf; do
+echo "== Services and permissions (sudo bash systemd/install_service.sh, install_rnsd.sh, install_lxmf.sh, install_web.sh)"
+for u in robocore-listener rnsd robocore-lxmf robocore-web; do
     inst=install_service.sh; [ "$u" = rnsd ] && inst=install_rnsd.sh; [ "$u" = robocore-lxmf ] && inst=install_lxmf.sh
+    [ "$u" = robocore-web ] && inst=install_web.sh
     chk "$u unit matches the repo" "cmp -s systemd/$u.service /etc/systemd/system/$u.service" "sudo bash systemd/$inst"
     chk "$u enabled at boot" "systemctl is-enabled $u" "sudo systemctl enable $u"
     chk "$u running" "systemctl is-active $u" "sudo systemctl start $u"
@@ -41,6 +42,7 @@ rules=$(sudo -n -l 2>/dev/null)
 chk "passwordless restart of the listener" 'grep -q "restart robocore-listener" <<<"$rules"' "sudo bash systemd/install_service.sh"
 chk "passwordless restart of rnsd" 'grep -q "restart rnsd" <<<"$rules"' "sudo bash systemd/install_rnsd.sh"
 chk "passwordless restart of the LXMF bot" 'grep -q "restart robocore-lxmf" <<<"$rules"' "sudo bash systemd/install_lxmf.sh"
+chk "passwordless restart of the web pages" 'grep -q "restart robocore-web" <<<"$rules"' "sudo bash systemd/install_web.sh"
 chk "passwordless /usr/sbin/reboot" 'grep -q "/usr/sbin/reboot" <<<"$rules"' "sudo bash systemd/install_service.sh"
 chk "logrotate config matches the repo" 'cmp -s logrotate/robocore /etc/logrotate.d/robocore' "sudo bash systemd/install_service.sh"
 chk "journal persistent (override present)" 'grep -qs "^Storage=persistent" /etc/systemd/journald.conf.d/*.conf' "sudo bash systemd/install_service.sh"

@@ -1,3 +1,5 @@
 meshcore
 qrcode[png]
 lxmf
+flask
+gunicorn

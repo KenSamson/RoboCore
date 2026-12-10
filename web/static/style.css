@@ -1,0 +1,75 @@
+/* RoboCore web: one hand-made stylesheet, no CDN (spec 22.9). Phone first;
+   light and dark follow the device. */
+:root {
+  --bg: #f2f5f9; --card: #ffffff; --ink: #1f2933; --muted: #6b7785; --line: #dbe2ea;
+  --head: #1d3557; --head-ink: #e8eef7; --accent: #2b6cb0; --accent-ink: #ffffff;
+  --good: #2f855a; --good-bg: #e6f4ea; --bad: #b03030; --bad-bg: #fbeaea;
+  --shadow: 0 2px 10px rgba(20, 40, 70, .08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1724; --card: #172235; --ink: #e3e9f2; --muted: #93a1b3; --line: #2a3850;
+    --head: #0b1322; --accent: #5a9be0; --accent-ink: #0b1322;
+    --good: #7bd197; --good-bg: #183327; --bad: #f08a8a; --bad-bg: #3a1c1f;
+    --shadow: 0 2px 12px rgba(0, 0, 0, .4);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+       font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--accent); }
+code { background: rgba(127, 140, 160, .15); padding: .05em .35em; border-radius: 4px; font-size: .92em; }
+small, .muted { color: var(--muted); }
+
+header.top { background: var(--head); color: var(--head-ink); display: flex; align-items: center;
+             justify-content: space-between; padding: .6rem 1rem; box-shadow: var(--shadow); }
+header.top a { color: var(--head-ink); text-decoration: none; }
+.brand { display: flex; align-items: center; gap: .5rem; font-weight: 700; font-size: 1.1rem; }
+nav { display: flex; align-items: center; gap: 1rem; }
+nav .link { color: var(--head-ink); }
+
+main { max-width: 860px; margin: 1rem auto; padding: 0 .8rem; }
+footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 2rem 0 1rem; }
+
+.card { background: var(--card); border-radius: 14px; box-shadow: var(--shadow);
+        padding: 1.1rem 1.3rem; margin-bottom: 1rem; border: 1px solid var(--line); }
+.card.narrow { max-width: 480px; margin-left: auto; margin-right: auto; }
+.card h1 { margin: .1rem 0 .6rem; font-size: 1.45rem; }
+.card h2 { margin: .1rem 0 .5rem; font-size: 1.15rem; }
+.hero h1 { font-size: 1.8rem; }
+
+form label { display: block; margin: .7rem 0; font-weight: 600; }
+form label small { font-weight: 400; }
+input[type=text], input:not([type]), input[type=password] {
+  display: block; width: 100%; margin-top: .25rem; padding: .6rem .7rem; font-size: 1rem;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); }
+input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+label.check { font-weight: 400; display: flex; gap: .5rem; align-items: flex-start; }
+form.inline { display: inline; }
+
+.btn { display: inline-block; background: var(--accent); color: var(--accent-ink); border: 0;
+       border-radius: 10px; padding: .6rem 1.1rem; font-size: 1rem; font-weight: 600; cursor: pointer;
+       text-decoration: none; margin: .3rem .4rem .3rem 0; }
+.btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+.btn:hover { filter: brightness(1.08); }
+button.link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; font: inherit;
+              text-decoration: underline; }
+.buttons { margin-top: .8rem; }
+
+.flash { border-radius: 10px; padding: .6rem .9rem; margin-bottom: .8rem; border: 1px solid var(--line); }
+.flash.good { background: var(--good-bg); color: var(--good); }
+.flash.bad { background: var(--bad-bg); color: var(--bad); }
+
+.badge { display: inline-block; border-radius: 999px; padding: .1rem .6rem; font-size: .85rem;
+         border: 1px solid var(--line); margin-right: .3rem; }
+.role-owner { background: #fff3cd; color: #7a5b00; border-color: #f0d98a; }
+
+table.kv th { text-align: left; padding: .2rem 1rem .2rem 0; color: var(--muted); font-weight: 500; }
+table.list { width: 100%; border-collapse: collapse; margin-bottom: .8rem; font-size: .92rem; }
+table.list th, table.list td { text-align: left; padding: .35rem .4rem; border-bottom: 1px solid var(--line); }
+table.list th { color: var(--muted); font-weight: 600; }
+
+/* G/Y/R balls (STATREP pages, coming next) */
+.ball { display: inline-block; width: .95em; height: .95em; border-radius: 50%; vertical-align: -.1em; }
+.ball.g { background: #2fb36d; } .ball.y { background: #f2c94c; } .ball.r { background: #e05252; }
+.ball.none { background: transparent; border: 2px solid var(--muted); }

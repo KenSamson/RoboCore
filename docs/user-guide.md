@@ -980,6 +980,34 @@ contact) are **web only** so they never go over the air; `fields` marks
 them with `*`. Exact-location fields (what3words, lat/long) are private
 by default.
 
+## 7b. The web pages (home network)
+
+RoboCore-One also has a few web pages, at `http://RoboCore-One.local:8080`
+on the home network only (not from the internet). Today: a home page,
+signing in, and **Me** (your account and the browsers you're signed in
+on). Profiles and STATREP pages come next.
+
+**Getting an account.** Nobody signs themselves up: an owner sends
+`webinvite YOURNAME`. The bot DMs you (radio or Sideband) a setup code,
+good for 24 hours, and the address of the setup page. There you type your
+mesh name, the code, a username and a password (at least 10 characters;
+a few words is easiest). Lost the code? DM the bot `web` for a new one.
+
+**Signing in.** Username and password, then the bot DMs a 6-digit code to
+the radio or Sideband your account belongs to; type it in (10 minutes).
+Tick **Trust this browser for 30 days** to skip the code on that browser
+(the password is still needed). If your radio is out of range the code
+waits until the bot hears you; an owner can give you a one-off code
+instead (`webcode YOURNAME`, read to you by voice).
+
+**Forgot the password?** DM `web reset`, then use the reset page with the
+code. A new password signs you out on every browser.
+
+Safety: passwords are kept only as a scrambled fingerprint (nobody, owners
+included, can read them); codes never appear in the bot's logs; five wrong
+passwords lock the account for 15 minutes; a browser left alone for 12
+hours is signed out.
+
 ## 8. Commands
 
 Every command, with examples, in one printable file:

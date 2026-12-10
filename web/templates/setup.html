@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Set up your account{% endblock %}
+{% block body %}
+<section class="card narrow">
+  <h1>✨ Set up your web account</h1>
+  <p>An owner invited you, and the bot DMed you a setup code (it works for 24 hours;
+     DM the bot <code>web</code> for a new one).</p>
+  <form method="post" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label>Your name on the mesh <small>(your radio's or Sideband name)</small>
+      <input name="name" value="{{ f.get('name', '') }}" required autofocus></label>
+    <label>Setup code <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+    <label>Pick a username <small>(3-30 letters, digits, . - _)</small>
+      <input name="username" value="{{ f.get('username', '') }}" autocomplete="username" required></label>
+    <label>Password <small>(at least 10 characters: a few words is fine)</small>
+      <input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+    <label>The same password again <input name="password2" type="password" autocomplete="new-password" required></label>
+    <button class="btn">Make my account</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,246 @@
+"""Web accounts and the web skeleton (webauth.py, web/app.py; spec 22.8, W3):
+webinvite / web / web reset / webcode over the mesh, setup, sign-in with a
+mesh code, trusted browsers, lockout, reset, sessions, codes kept out of
+the logs, and the pages themselves (Flask's test client, no server).
+
+Run: python tests/test_web.py   (or python tests/run_tests.py for all)
+Fake radio, throwaway ROBOCORE_DATA and ROBOCORE_SECRETS; never touches real data.
+"""
+import os, re, sys, tempfile, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault("ROBOCORE_DATA", tempfile.mkdtemp(prefix="robocore-test-"))
+os.environ["ROBOCORE_SECRETS"] = tempfile.mkdtemp(prefix="robocore-secrets-")
+import asyncio, types
+import listener as L
+import webauth as W
+OWNER = "0ef56ae89e98" + "a" * 52; BOB = "b0b0" * 16; GUS = "9" * 64; ANN = "a1a1" * 16
+C = {OWNER: "RadioManAlpha", BOB: "Bob", GUS: "Gus", ANN: "Ann"}
+CONTACTS = {k: {"adv_name": n, "public_key": k, "type": 1} for k, n in C.items()}
+mc = types.SimpleNamespace(contacts=CONTACTS, get_contact_by_key_prefix=lambda p: next((c for k, c in CONTACTS.items() if k.startswith(p.lower())), None))
+out = []
+async def fake_send(mc, prefix, text, kind, contact=None): out.append(text); return True
+L.send_dm = fake_send
+n = 0
+async def dm(key, text):
+    global n; n += 1; out.clear()
+    await L.handle_message(mc, types.SimpleNamespace(payload={"pubkey_prefix": key[:12], "text": text, "sender_timestamp": n}))
+    return " // ".join(out)
+res = []
+def ok(c, m, got=""): print(("PASS " if c else "FAIL ") + m + (f"\n     {got!r}" if got != "" else "")); res.append(bool(c))
+db = L.db
+def uid(key): return db.state.execute("SELECT id FROM users WHERE pubkey = ?", (key,)).fetchone()[0]
+def code_dms(key):
+    return [r[0] for r in db.state.execute(
+        "SELECT m.text FROM messages m JOIN deliveries d ON d.message_id = m.id"
+        " WHERE d.recipient_id = ? AND m.log_kind = 'webcode' ORDER BY m.created_at, d.id", (uid(key),))]
+def last_code(key):
+    m = re.search(r"code (\d{6})", (code_dms(key) or [""])[-1])
+    return m.group(1) if m else None
+PW = "correct horse battery"
+
+async def main():
+    db.open(); db.set("logging", "tsv", "no", "t"); db.set("bot", "public_cooldown_s", "30", "t"); L.load_settings()
+    db.set_role(BOB, "Bob", "user", "t"); db.set_role(ANN, "Ann", "user", "t")
+    for k in C: db.user_heard(k, C[k], owner=(k == OWNER))
+    ok(db.state.execute("PRAGMA user_version").fetchone()[0] >= 12, "state DB v12 has the web tables")
+
+    # --- passwords and roles ---
+    h = W.hash_pw(PW)
+    ok(h.startswith("scrypt$16384$8$1$") and PW not in h, "passwords: scrypt with its settings, never in clear")
+    ok(W.check_pw(PW, h) and not W.check_pw(PW + "x", h) and not W.check_pw(PW, "junk"), "check_pw right / wrong / junk")
+    ok(W.pw_problem("short") and W.pw_problem(PW, PW + "!") and W.pw_problem(PW, PW) is None, "password rules: 10+ chars, both the same")
+    ok(W.role(db, uid(OWNER)) == "owner" and W.role(db, uid(BOB)) == "user" and W.role(db, uid(GUS)) == "guest",
+       "role(): owner from allowed_senders, user, guest")
+
+    # --- invite over the mesh ---
+    r = await dm(GUS, "web"); ok("No web account" in r and "webinvite" in r, "a guest may send web: no account yet", r)
+    r = await dm(BOB, "webinvite Gus"); ok("for the owner" in r, "webinvite is for owners", r)
+    r = await dm(OWNER, "webinvite Bob")
+    ok(r.startswith("Invited Bob: a setup code went to them by DM (24 h)") and not re.search(r"\d{6}", r),
+       "owner: webinvite Bob; the owner never sees the code", r)
+    a = W.account(db, uid(BOB))
+    ok(a and a["state"] == "invited" and a["username"] is None and a["invited_by"] == "RadioManAlpha", "account row: invited")
+    first = last_code(BOB)
+    ok(first and "/setup" in code_dms(BOB)[-1], "a setup code DM is queued for Bob, with the setup page", code_dms(BOB))
+    exp = db.state.execute("SELECT m.expires_at - m.created_at FROM messages m WHERE m.log_kind = 'webcode'"
+                           " ORDER BY created_at DESC LIMIT 1").fetchone()[0]
+    ok(exp <= 24 * 3600, "the code DM expires with the code (not sent days late)", exp)
+    ok(db.state.execute("SELECT priority FROM deliveries ORDER BY id DESC LIMIT 1").fetchone()[0] == 0,
+       "code DMs go first in Bob's queue")
+    r = await dm(OWNER, "webinvite nobodyhere"); ok("don't know" in r, "webinvite an unknown name", r)
+    r = await dm(BOB, "web"); ok(r == "", "invited Bob sends web: a fresh code by DM, no other reply", r)
+    second = last_code(BOB)
+    ok(second and len(code_dms(BOB)) == 2, "web: a second setup code queued")
+
+    # --- setup ---
+    if first != second:
+        u, e = W.setup(db, "Bob", first, "bob", PW, PW); ok(u is None, "the older setup code no longer works", e)
+    u, e = W.setup(db, "Bob", second, "b", PW, PW); ok(u is None and "Username" in e, "setup: username too short", e)
+    u, e = W.setup(db, "Bob", second, "bob", "short", "short"); ok(u is None and "10 characters" in e, "setup: password too short", e)
+    u, e = W.setup(db, "Ann", second, "bob", PW, PW); ok(u is None and "don't match" in e, "setup: someone else's name with the code", e)
+    u, e = W.setup(db, "Bob", "000000" if second != "000000" else "111111", "bob", PW, PW); ok(u is None, "setup: wrong code", e)
+    u, e = W.setup(db, "Bob", second, "bob", PW, PW)
+    a = W.account(db, uid(BOB))
+    ok(u == uid(BOB) and a["state"] == "active" and a["username"] == "bob" and W.check_pw(PW, a["pw_hash"]),
+       "setup: Bob's account is active with his username and password", e)
+    ok(all(t == W.SCRUBBED for t in code_dms(BOB)), "after use, the queued code DMs are blanked", code_dms(BOB))
+    u, e = W.setup(db, "Bob", second, "bob2", PW, PW); ok(u is None, "a used setup code can't be used again")
+    r = await dm(BOB, "web"); ok("Web account bob" in r and "web reset" in r, "web when active: username and where", r)
+
+    # --- sign in ---
+    u, e = W.login(db, "bob", PW); ok(u == uid(BOB) and e == "", "login: right username and password")
+    u, e = W.login(db, "BOB", PW); ok(u == uid(BOB), "login: username in any case")
+    u, e = W.login(db, "nobody", PW); ok(u is None and "not right" in e, "login: unknown username, same answer", e)
+    for i in range(4):
+        u, e = W.login(db, "bob", "wrong password!")
+    ok(u is None and W.account(db, uid(BOB))["fails"] == 4, "four wrong passwords counted")
+    u, e = W.login(db, "bob", "wrong password!"); ok("locked for 15 min" in e, "the fifth: locked for 15 minutes", e)
+    u, e = W.login(db, "bob", PW); ok(u is None and "try again in" in e, "while locked even the right password waits", e)
+    db.state.execute("UPDATE web_accounts SET locked_until = NULL WHERE user_id = ?", (uid(BOB),))
+    ok(W.needs_code(db, uid(BOB), None), "a new browser needs the mesh code")
+    eng = L.engine
+    okq, note = W.send_code(db, eng, uid(BOB), "login"); c1 = last_code(BOB)
+    ok(okq and c1 and "sign-in code" in code_dms(BOB)[-1], "a login code is queued for Bob", note)
+    for i in range(5):
+        W.check_code(db, uid(BOB), "login", "999999" if c1 != "999999" else "888888")
+    ok(not W.check_code(db, uid(BOB), "login", c1), "five wrong codes: the code is void")
+    W.send_code(db, eng, uid(BOB), "login"); c2 = last_code(BOB)
+    ok(W.check_code(db, uid(BOB), "login", c2[:3] + " " + c2[3:]), "the new code works (a space in it is fine)")
+    ok(not W.check_code(db, uid(BOB), "login", c2), "a code works once")
+    db.state.execute("UPDATE users SET last_heard = ? WHERE id = ?", (int(time.time()) - 3 * 86400, uid(BOB)))
+    okq, note = W.send_code(db, eng, uid(BOB), "login")
+    ok(okq and "may not arrive soon" in note, "radio not heard lately: the page says the code may not arrive", note)
+    db.state.execute("UPDATE users SET last_heard = ? WHERE id = ?", (int(time.time()), uid(BOB)))
+
+    # --- trusted browsers, sessions ---
+    tok, secs = W.trust(db, uid(BOB), "test browser")
+    ok(secs == 30 * 86400 and not W.needs_code(db, uid(BOB), tok), "trusted browser: no code for 30 days")
+    ok(W.needs_code(db, uid(ANN), tok), "trust is per person")
+    s_tok, csrf = W.start_session(db, uid(BOB), "192.168.1.5", "test browser")
+    s = W.session(db, s_tok)
+    ok(s and s["user_id"] == uid(BOB) and s["csrf"] == csrf and s["role"] == "user" and s["name"] == "Bob", "a session finds Bob")
+    ok(db.state.execute("SELECT count(*) FROM web_sessions WHERE token_hash = ?", (s_tok,)).fetchone()[0] == 0,
+       "only a hash of the session token is stored")
+    db.state.execute("UPDATE web_sessions SET last_seen = last_seen - 13 * 3600")
+    ok(W.session(db, s_tok) is None, "12 h without a page: signed out")
+    s_tok, _ = W.start_session(db, uid(BOB))
+    db.set_role(BOB, "Bob", "blocked", "t")
+    ok(W.session(db, s_tok) is None and W.login(db, "bob", PW)[0] is None, "a blocked person is signed out and can't sign in")
+    db.set_role(BOB, "Bob", "user", "t")
+
+    # --- reset ---
+    s_tok, _ = W.start_session(db, uid(BOB))
+    r = await dm(BOB, "web reset"); rc = last_code(BOB)
+    ok(r == "" and rc and "/reset" in code_dms(BOB)[-1], "web reset: a reset code by DM", r)
+    u, e = W.reset(db, "bob", rc, "short", "short"); ok(u is None and "10 characters" in e, "reset: password rules", e)
+    NEW = "a brand new passphrase"
+    u, e = W.reset(db, "bob", rc, NEW, NEW)
+    ok(u == uid(BOB) and W.login(db, "bob", NEW)[0] == uid(BOB) and W.login(db, "bob", PW)[0] is None,
+       "reset: the new password works, the old one doesn't", e)
+    ok(W.session(db, s_tok) is None and W.needs_code(db, uid(BOB), tok), "reset signs out every browser and forgets trusted ones")
+
+    # --- owner tools ---
+    r = await dm(OWNER, "webcode Bob"); m = re.search(r"code (\d{6})", r)
+    ok(r.startswith("Sign-in code") and m and "by voice" in r, "webcode Bob: the owner gets a one-off code", r)
+    ok(W.check_code(db, uid(BOB), "login", m.group(1)), "the one-off code signs Bob in")
+    r = await dm(OWNER, "webcode Ann"); ok("no web account" in r, "webcode for someone without an account", r)
+    W.invite(db, uid(OWNER), "t")
+    db.state.execute("UPDATE web_accounts SET username = 'owner', pw_hash = ?, state = 'active' WHERE user_id = ?",
+                     (W.hash_pw(PW), uid(OWNER)))
+    otok, _ = W.trust(db, uid(OWNER))
+    ok(not W.needs_code(db, uid(OWNER), otok), "an owner's trusted browser skips the code by default")
+    db.set("web", "admin_always_code", "yes", "t")
+    ok(W.needs_code(db, uid(OWNER), otok), "admin_always_code yes: owners always need the code")
+    db.set("web", "admin_always_code", "no", "t")
+    W.disable(db, uid(BOB), "t")
+    ok(W.login(db, "bob", NEW)[0] is None, "a disabled account can't sign in")
+    r = await dm(BOB, "web"); ok("turned off" in r, "web when disabled", r)
+    ok(W.invite(db, uid(BOB), "t") == "active" and W.login(db, "bob", NEW)[0] == uid(BOB), "webinvite again re-opens it")
+
+    # --- codes never in the logs ---
+    L.msglog("OUT", "webcode", "Bob", "b0b0", "Web sign-in code 123456 (10 min).")
+    L.msglog("OUT", "reply", "Owner", "0ef5", "Sign-in code 654321 for Bob (10 min).")
+    texts = [t for (t,) in db.logdb.execute("SELECT text FROM events WHERE text LIKE '%code%'")]
+    ok(texts and not any(re.search(r"code \d{6}", t, re.I) for t in texts), "the log DB never keeps a code", texts[-3:])
+    ok(L.mask_codes("Web account: code 482913 (24 h)") == "Web account: code ###### (24 h)", "mask_codes hides the digits")
+
+    # --- tidy ---
+    W.send_code(db, eng, uid(BOB), "login")
+    db.state.execute("UPDATE messages SET created_at = created_at - 2 * 86400 WHERE log_kind = 'webcode'")
+    db.state.execute("UPDATE web_codes SET expires_at = expires_at - 8 * 86400")
+    W.tidy(db)
+    ok(all(t == W.SCRUBBED for t in code_dms(BOB)), "tidy: code DMs older than a day are blanked")
+    ok(db.state.execute("SELECT count(*) FROM web_codes").fetchone()[0] == 0, "tidy: codes a week past expiry are deleted")
+
+    # --- help, LXMF ---
+    L._public_reply_at.clear()
+    r = await dm(GUS, "help"); ok("web" in r.split("e.g.")[0], "help lists web for guests", r)
+    ok({"web", "webinvite", "webcode"} <= L.LXMF_COMMANDS and {"web", "webinvite", "webcode"} <= L.RADIO_FREE,
+       "web commands work over LXMF and without the radio")
+
+    # --- the pages ---
+    try:
+        import flask  # noqa: F401
+    except ImportError:
+        print("NOTE flask isn't installed here: page tests skipped (pip install -r requirements.txt)")
+        return
+    from web.app import app
+    app.config["TESTING"] = True
+    cl = app.test_client()
+    def csrf_of(html): m = re.search(r'name="csrf" value="([^"]+)"', html); return m.group(1) if m else ""
+    r = cl.get("/"); body = r.get_data(as_text=True)
+    ok(r.status_code == 200 and "Sign in" in body and "X-Frame-Options" in r.headers and "no-store" in r.headers.get("Cache-Control", ""),
+       "home page, with the safety headers", r.status_code)
+    ok(cl.get("/", environ_base={"REMOTE_ADDR": "8.8.8.8"}).status_code == 403, "outside the home network: refused")
+    ok(cl.get("/", environ_base={"REMOTE_ADDR": "10.1.2.3"}).status_code == 200, "10.x is the home network too")
+    ok(cl.get("/static/style.css").status_code == 200, "the stylesheet is served")
+    ok(cl.get("/me").status_code == 302, "Me without signing in: sent to sign in")
+    r = cl.post("/login", data={"username": "bob", "password": NEW}); ok(r.status_code == 400, "a form without its CSRF token is refused")
+    tok_ = csrf_of(cl.get("/login").get_data(as_text=True))
+    r = cl.post("/login", data={"username": "bob", "password": "nope nope nope", "csrf": tok_})
+    ok(r.status_code == 401 and "not right" in r.get_data(as_text=True), "wrong password on the page")
+    before = len(code_dms(BOB))
+    r = cl.post("/login", data={"username": "bob", "password": NEW, "csrf": tok_})
+    ok(r.status_code == 302 and r.headers["Location"].endswith("/login/code") and len(code_dms(BOB)) == before + 1,
+       "right password: a code goes to Bob's radio, then the code page")
+    page = cl.get("/login/code").get_data(as_text=True)
+    ok("on its way" in page and "Trust this browser for 30 days" in page, "code page: the note and the trust box")
+    r = cl.post("/login/code", data={"code": "000000" if last_code(BOB) != "000000" else "111111", "csrf": csrf_of(page)})
+    ok(r.status_code == 401, "a wrong code on the page")
+    r = cl.post("/login/code", data={"code": last_code(BOB), "trust": "1", "csrf": csrf_of(page)})
+    cookies = r.headers.getlist("Set-Cookie")
+    ok(r.status_code == 302 and r.headers["Location"].endswith("/me")
+       and any(c.startswith("rc_session=") and "HttpOnly" in c and "SameSite=Strict" in c for c in cookies)
+       and any(c.startswith("rc_trust=") for c in cookies), "right code: signed in, browser trusted (HttpOnly, SameSite=Strict)")
+    page = cl.get("/me").get_data(as_text=True)
+    ok("bob" in page and "Bob" in page and "Signed-in browsers" in page, "Me: username, name, browsers")
+    r = cl.post("/logout", data={"csrf": csrf_of(page)}); ok(r.status_code == 302 and cl.get("/me").status_code == 302, "sign out")
+    before = len(code_dms(BOB))
+    tok_ = csrf_of(cl.get("/login").get_data(as_text=True))
+    r = cl.post("/login", data={"username": "bob", "password": NEW, "csrf": tok_})
+    ok(r.status_code == 302 and r.headers["Location"].endswith("/me") and len(code_dms(BOB)) == before,
+       "a trusted browser: password only, no code sent")
+    page = cl.get("/me").get_data(as_text=True)
+    r = cl.post("/me/password", data={"old": NEW, "password": PW, "password2": PW, "csrf": csrf_of(page)})
+    ok(r.status_code == 302 and W.login(db, "bob", PW)[0] == uid(BOB), "change password on Me")
+    r = cl.post("/me/signout-all", data={"csrf": csrf_of(page)})
+    ok(cl.get("/me").status_code == 302 and db.state.execute("SELECT count(*) FROM web_trusted WHERE user_id = ?",
+                                                            (uid(BOB),)).fetchone()[0] == 0, "sign out everywhere")
+    # setup through the page
+    await dm(OWNER, "webinvite Ann")
+    cl2 = app.test_client()
+    page = cl2.get("/setup").get_data(as_text=True)
+    r = cl2.post("/setup", data={"name": "Ann", "code": last_code(ANN), "username": "ann", "password": PW,
+                                 "password2": PW, "csrf": csrf_of(page)})
+    ok(r.status_code == 302 and W.account(db, uid(ANN))["username"] == "ann" and cl2.get("/me").status_code == 200,
+       "setup page: Ann's account made and she's signed in")
+    page = cl2.get("/reset").get_data(as_text=True)
+    r = cl2.post("/reset", data={"username": "ann", "code": "123456", "password": PW, "password2": PW, "csrf": csrf_of(page)})
+    ok(r.status_code == 400 and "not right" in r.get_data(as_text=True), "reset page: a wrong code")
+    texts = [t for (t,) in db.logdb.execute("SELECT text FROM events WHERE kind = 'web'")]
+    ok(texts and not any(PW in (t or "") or NEW in (t or "") for t in texts), "web events never hold a password", texts[-4:])
+
+asyncio.run(main())
+print(f"{sum(res)}/{len(res)} passed")
+sys.exit(0 if all(res) else 1)

@@ -14,6 +14,7 @@ Schema and seed settings: db/*.sql (applied by db_init.py, also on open()).
 """
 import json
 import os
+import re
 import sqlite3
 import time
 from collections import deque
@@ -23,6 +24,16 @@ import db_init
 
 HERE = Path(__file__).resolve().parent
 YES = {"yes", "y", "true", "on", "1"}
+
+
+# One-time web codes (webauth.py) are DMed as "... code 123456 ...": they
+# never reach a log. Everything that logs message text goes through this.
+_CODE = re.compile(r"\b(code:? )\d{6}\b", re.IGNORECASE)
+
+
+def mask_codes(text):
+    """'code 482913' -> 'code ######' (anything else unchanged)."""
+    return _CODE.sub(r"\1######", text) if isinstance(text, str) else text
 
 
 def channel_kind(name: str) -> str:
@@ -169,6 +180,7 @@ class RoboDB:
             return
         if isinstance(info, str):
             info = {"note": info} if info else None
+        text = mask_codes(text)
         if cmd:  # the command word, so stats don't have to parse text (spec 22.9a)
             info = dict(info or {}, cmd=str(cmd)[:30])
         info_d = info or {}

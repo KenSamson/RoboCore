@@ -1,0 +1,20 @@
+[Unit]
+Description=RoboCore web pages (home network only)
+After=network-online.target robocore-listener.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=radiomanalpha
+WorkingDirectory=/home/radiomanalpha/RoboCore
+ExecStart=/home/radiomanalpha/RoboCore/.venv/bin/gunicorn -c web/gunicorn_conf.py web.app:app
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=10
+# Gunicorn writes logs/web.log itself; anything else (crashes) goes to the journal
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

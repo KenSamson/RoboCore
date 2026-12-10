@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 470 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 549 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -75,14 +75,14 @@ ok   test_engine      21/21  (35s)
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-469/470 cases passed in 11 suites; FAILED: test_rooms
+548/549 cases passed in 12 suites; FAILED: test_rooms
 ```
 
 - `ok` = every case in that suite passed. `FAIL` lists each failing case
   by name, with what it got on the next line.
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
-- The last line is the total. All good = `470/470 cases passed in 11 suites`
+- The last line is the total. All good = `549/549 cases passed in 12 suites`
   (the count grows as tests are added; it's in [HANDOFF.md](../HANDOFF.md)).
 
 ### Saving the outcome to a file
@@ -117,6 +117,7 @@ something fails.
 | `test_relay` | 30 | `@name` relays, `re`, receipts, away notes, splitting long relays into parts, the hourly limit |
 | `test_rooms` | 51 | rooms: join, post, catch-up, mute, read-only, invite, passwords, summaries, splitting long posts |
 | `test_lxmf` | 65 | Sideband/LXMF: commands, the queue between the bots, direct-only sends, parking and resuming on announce |
+| `test_web` | 79 | web accounts and pages (W3): `webinvite` / `web` / `web reset` / `webcode`, setup from an invite, passwords (scrypt, rules, lockout after 5), codes (once, 5 tries, expiry, voided by a newer one), trusted browsers, sessions (12 h idle, blocked people out), reset signs out everywhere, codes never in a log and blanked in the queue, the pages through Flask's test client (LAN only, CSRF, cookies, sign-in with a code, a trusted browser, setup, reset). Needs `flask` (in requirements.txt); without it the page cases are skipped with a NOTE |
 | `test_federation` | 73 | two bots side by side: peering, heartbeat, roles, who-heard-whom, relays through the other bot, handover of waiting messages, shared rooms (join, post, mute, catch-up, `last`, admin, summaries), expiry |
 
 Times: about 2 minutes on the PC and on a Pi Zero 2 W. `test_engine`,
@@ -149,8 +150,9 @@ It checks, read-only:
 
 - **Code:** which commit is running and whether a fetched update hasn't
   been pulled.
-- **Services:** `robocore-listener`, `robocore-lxmf`, `rnsd` running, and
-  since when.
+- **Services:** `robocore-listener`, `robocore-lxmf`, `rnsd` (and
+  `robocore-web`, once `install_web.sh` has put it on that Pi) running,
+  and since when.
 - **Radio:** plugged in, and the listener's latest connect line.
   RoboCore-Two warns "no radio" until its radio arrives; that's expected.
 - **Federation:** each peer bot up or DOWN (seen within 3 heartbeats, 30
