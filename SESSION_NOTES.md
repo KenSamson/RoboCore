@@ -134,6 +134,11 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 20:33 | Owner installed `robocore-lxmf` on both Pis (`install_lxmf.sh`): enabled, running, sudo rule in. Replies now go **direct first** (before, they were left at the propagation node, where Sideband never collected them); the bot answers any sender (`[lxmf] ack`) |
+| 20:13–20:24 | Owner's Sideband messages **received direct** on both Pis; the bots' replies were left at the propagation node (one failed to reach it) and never showed up on the phone |
+| 20:01 | **`lxmf_bot.py`** running on both Pis (by hand): receives LXMF, asks the propagation node every 5 min (path → link → request → complete in 3–5 s, 0 waiting), announces at start/+3/+6/+10 min then every 30 |
+| 19:53 | RoboCore-Two's first announce: the one-time **proof-of-work stamp took 108 s** on all 4 cores (an earlier run that was stopped mid-stamp left its worker processes running at 100% CPU, which looked like a hang). Then its test was **delivered direct** to the owner's phone |
+| 19:40 | **LXMF from the Pis** (`lxmf_send.py`): owner's propagation node and Sideband address put in `[lxmf]` on each Pi (not in git); each Pi got its own identity `secrets/lxmf_identity`. RoboCore-One's test **delivered direct** (2 hops); owner confirmed on the phone |
 | 19:30 | **Off-Pi backups to RoboCore-Two** (owner's choice): RoboCore-One got a backup-only key; on Two it's `restrict,command="/usr/bin/rrsync -wo -no-del -no-overwrite ~/RoboCore-One-backups"`. Two's host key checked against the PC's record before trusting it. `copy_backups.sh` + cron 03:35 on One, prune to 60 at 03:50 on Two. Tested: all 4 backups copied, checksums identical; second run copies nothing; shell, read-back, delete, overwrite and writing outside the folder all refused |
 | 19:26 | Owner ran the sudo steps on RoboCore-Two (sqlite3, `install_service.sh --no-start`, `install_rnsd.sh`). `check_setup.sh`: 3 missing, all radio-related (radio, bot service enabled/running) as the doc predicts; rnsd up with 10 interfaces and its own identity |
 | 19:23 | **RoboCore-Two** set up by following docs/new-pi-setup.md (no radio yet): owner added the PC's key; clone + venv (meshcore 2.3.24, rns 1.6.2, lxmf 1.3.2, same as One), `db_init` (settings identical to One's except tag `R2` and the channel descriptions), backup cron + test backup ok, Reticulum config copied from One. Doc fixes found doing it: SSH key options for a password-only Imager setup, `dialout` already set by Imager, and `install_service.sh --no-start` for a Pi without a radio (else the bot restarts every 10 s). Owner's sudo steps pending |
@@ -460,6 +465,24 @@ available of 415 MB (rnsd ≈ 43 MB, listener ≈ 27 MB), 4% of 117 GB SD used.
   `TCPClientInterface` connects to them fine (same framing), which keeps the
   config the same style as the PC's.
 - The MeshCore⇄LXMF relay is designed, not built: [docs/reticulum-relay.md](docs/reticulum-relay.md).
+- **LXMF bot (evening):** RoboCore-Two runs rnsd with the same config
+  (own identity). Each Pi has an LXMF identity in `secrets/lxmf_identity`
+  and runs `lxmf_bot.py` as `robocore-lxmf` (after rnsd). Settings in
+  `[lxmf]` on each Pi: `owner_address`, `propagation_node`, `display_name`,
+  `ack`, `sync_min`, `announce_min`. Learnings:
+  - RNS 1.6 stamps every announce with proof-of-work, made once per
+    destination and saved. On a Pi Zero 2 W: ~108 s on 4 cores. It runs
+    in worker processes; kill the script mid-stamp and the workers keep
+    going (kill them by PID, they are orphans of the old script).
+  - Reticulum threads keep Python alive after main() returns: scripts
+    end with `os._exit`.
+  - Only one LXMRouter per identity at a time: stop `robocore-lxmf`
+    before `lxmf_send.py`.
+  - A reply left at the propagation node only reaches the phone if
+    Sideband syncs from that node; reply direct first.
+  - The phone's messages came in direct (a link), even though
+    `Transport.has_path` to the phone was false at that moment; LXMF finds
+    the path itself when sending DIRECT.
 
 ## Open items / ideas
 
@@ -621,3 +644,7 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `313dc8b` | Nightly backups (cron on the Pi); docs |
 | `e337790` | Contact management |
 | (this commit) | Docs: contact management |
+| `aed05d3` `4e96c5d` `96c79b8` | `lxmf_send.py`: one LXMF message from the bot's identity; always exits; waits for the announce stamp |
+| `75126e1` `03d7505` | `lxmf_bot.py`: receive, propagation-node sync, announces; sync logging |
+| `9978380` | lxmf_bot replies direct first; `robocore-lxmf` service + `install_lxmf.sh`; logrotate `lxmf.log` |
+| (this commit) | Docs + check_setup: LXMF bot |

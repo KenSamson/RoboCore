@@ -161,6 +161,21 @@ scp $env:TEMP\rns-config radiomanalpha@RoboCore-Two.local:.reticulum/config
    passwordless restart rule). Check: `.venv/bin/rnstatus`. rnsd doesn't
    need the radio, so this can be done before it arrives; its first start
    creates the node's own identity in `~/.reticulum/storage`.
+4. LXMF bot: settings, identity, service. The addresses are the owner's
+   (ask; they are not in git):
+
+```bash
+./set_config.py lxmf propagation_node <node hash> --new
+./set_config.py lxmf owner_address <owner's Sideband address> --new
+./set_config.py lxmf display_name RoboCore-Two --new
+.venv/bin/python lxmf_send.py --show      # makes secrets/lxmf_identity, prints the bot's address
+.venv/bin/python lxmf_send.py --announce  # first time: ~2 min one-time proof-of-work stamp
+```
+
+5. **(you)** `sudo bash ~/RoboCore/systemd/install_lxmf.sh` (service
+   `robocore-lxmf`, starts after rnsd; passwordless restart rule;
+   logrotate). Check: `tail logs/lxmf.log`; message the bot from Sideband,
+   it answers "got it".
 
 ## 9. Nightly backup
 
@@ -233,6 +248,7 @@ HANDOFF.md §2 and SESSION_NOTES.md with the new Pi.
 |---|---|
 | `data/*.db` | each bot has its own users, rooms, queue and log (copy only to *replace* a Pi: stop the listener, copy both files from a backup, start) |
 | `~/.reticulum/storage` | the node's identity |
+| `secrets/lxmf_identity` | the bot's LXMF identity (= its address) |
 | the radio's private key | each radio is its own node |
 | `secrets/` | only for private channels this bot should join |
 | owner coordinates, Wi-Fi details | never in git (the repo is public) |

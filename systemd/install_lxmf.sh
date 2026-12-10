@@ -7,6 +7,7 @@
 #   starts after rnsd and restarts with it)
 # - adds a sudo rule so radiomanalpha can start/stop/restart only this
 #   service without a password (used when updating code over SSH)
+# - installs the logrotate config (it rotates logs/lxmf.log too)
 # - enables it at boot and starts it now
 # Safe to re-run. Needs secrets/lxmf_identity (lxmf_send.py --show makes it).
 set -euo pipefail
@@ -40,6 +41,8 @@ else
     echo "sudo rule failed validation; not installed" >&2
 fi
 rm -f "$TMP"
+
+install -m 644 "$HERE/../logrotate/robocore" /etc/logrotate.d/robocore
 
 systemctl daemon-reload
 systemctl enable --now "$UNIT"

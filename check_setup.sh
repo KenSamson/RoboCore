@@ -30,9 +30,9 @@ for p in meshcore rns lxmf qrcode pypng; do
 done
 chk "radio on /dev/ttyACM0" '[ -c /dev/ttyACM0 ]' "plug in the companion radio (USB firmware)"
 
-echo "== Services and permissions (sudo bash systemd/install_service.sh, install_rnsd.sh)"
-for u in robocore-listener rnsd; do
-    inst=install_service.sh; [ "$u" = rnsd ] && inst=install_rnsd.sh
+echo "== Services and permissions (sudo bash systemd/install_service.sh, install_rnsd.sh, install_lxmf.sh)"
+for u in robocore-listener rnsd robocore-lxmf; do
+    inst=install_service.sh; [ "$u" = rnsd ] && inst=install_rnsd.sh; [ "$u" = robocore-lxmf ] && inst=install_lxmf.sh
     chk "$u unit matches the repo" "cmp -s systemd/$u.service /etc/systemd/system/$u.service" "sudo bash systemd/$inst"
     chk "$u enabled at boot" "systemctl is-enabled $u" "sudo systemctl enable $u"
     chk "$u running" "systemctl is-active $u" "sudo systemctl start $u"
@@ -40,6 +40,7 @@ done
 rules=$(sudo -n -l 2>/dev/null)
 chk "passwordless restart of the listener" 'grep -q "restart robocore-listener" <<<"$rules"' "sudo bash systemd/install_service.sh"
 chk "passwordless restart of rnsd" 'grep -q "restart rnsd" <<<"$rules"' "sudo bash systemd/install_rnsd.sh"
+chk "passwordless restart of the LXMF bot" 'grep -q "restart robocore-lxmf" <<<"$rules"' "sudo bash systemd/install_lxmf.sh"
 chk "passwordless /usr/sbin/reboot" 'grep -q "/usr/sbin/reboot" <<<"$rules"' "sudo bash systemd/install_service.sh"
 chk "logrotate config matches the repo" 'cmp -s logrotate/robocore /etc/logrotate.d/robocore' "sudo bash systemd/install_service.sh"
 chk "journal persistent (override present)" 'grep -qs "^Storage=persistent" /etc/systemd/journald.conf.d/*.conf' "sudo bash systemd/install_service.sh"

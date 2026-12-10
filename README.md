@@ -29,6 +29,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 sudo bash systemd/install_service.sh     # robocore-listener service, sudo rules, logrotate
 sudo bash systemd/install_rnsd.sh        # optional: Reticulum (rnsd) service
+sudo bash systemd/install_lxmf.sh        # optional: LXMF bot service (after rnsd)
 ```
 
 The listener creates its databases in `data/` on first start
@@ -172,7 +173,14 @@ Only one program can use the radio's serial port at a time.
 
 `rnsd` runs as a service (shared instance, transport **off**) with a
 config based on the PC's plus tested public nodes in and outside the US;
-`~/RoboCore/.venv/bin/rnstatus` shows them. The MeshCore⇄Reticulum relay
+`~/RoboCore/.venv/bin/rnstatus` shows them.
+
+`lxmf_bot.py` (service `robocore-lxmf`, installed with
+`sudo bash systemd/install_lxmf.sh`) gives the bot its own LXMF address:
+it receives messages (direct and from the propagation node in `[lxmf]`),
+answers with a short "got it", and announces regularly; log
+`logs/lxmf.log`. `lxmf_send.py` sends one message (stop the service
+first). No commands over LXMF yet. The MeshCore⇄Reticulum relay
 is designed ([docs/reticulum-relay.md](docs/reticulum-relay.md),
 [docs/robocore-spec.md](docs/robocore-spec.md)) but not built.
 

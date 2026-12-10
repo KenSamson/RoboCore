@@ -65,6 +65,7 @@ ssh radiomanalpha@RoboCore-One.local
 - **sudo with a password:** you can't type it. Only these are passwordless:
   - `sudo systemctl start|stop|restart robocore-listener`
   - `sudo systemctl start|stop|restart rnsd` (Reticulum)
+  - `sudo systemctl start|stop|restart robocore-lxmf` (the LXMF bot)
   - `sudo /usr/sbin/reboot` (used by the mesh `reboot` command)
 
   Anything else (installing packages, editing `/etc`, `sudo reboot` by
@@ -98,6 +99,9 @@ ssh radiomanalpha@RoboCore-One.local
 - **The repo is public.** No secrets, Wi-Fi details or the owner's exact
   coordinates in commits.
 - **`gh` works in PowerShell, not Git Bash** (not on Bash's PATH).
+- **LXMF bot** (`robocore-lxmf`, both Pis, log `logs/lxmf.log`): stop it
+  before running `lxmf_send.py` (one router per identity). The phone's
+  address and the propagation node live in `[lxmf]` on each Pi, never in git.
 - **`logrotate`** is `/usr/sbin/logrotate` (not on the user PATH).
 - Use the meshcore_py version on the Pi (`meshcore` 2.3.24) as the API
   reference: read its source under `~/RoboCore/.venv/lib/python3.13/site-packages/meshcore/`

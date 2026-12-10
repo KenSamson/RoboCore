@@ -40,9 +40,9 @@ extending MeshCore *through the bot*, never by bridging packets.
 | GitHub | https://github.com/KenSamson/RoboCore — **public**, branch `main` |
 | Dev PC | Windows 11, repo at `C:\Users\ka0pi\Documents\Dev\RoboCore-1` |
 | Pi | `ssh radiomanalpha@RoboCore-One.local` (key auth from the PC); checkout `~/RoboCore`, venv `~/RoboCore/.venv` |
-| Second Pi | **RoboCore-Two** (`RoboCore-Two.local`, 192.168.216.84): no radio yet. Code, venv, DBs (`[bot] tag` R2), backup cron, rnsd (10 interfaces up), sudo rules, logrotate, persistent journal done; bot service installed with `--no-start`. `check_setup.sh`: 3 missing (radio, service enabled/running). Next: radio → `setup_radio.py` → owner `sudo systemctl enable --now robocore-listener` → channels ([docs/new-pi-setup.md](docs/new-pi-setup.md) steps 5, 10–12) |
+| Second Pi | **RoboCore-Two** (`RoboCore-Two.local`, 192.168.216.84): no radio yet. Code, venv, DBs (`[bot] tag` R2), backup cron, rnsd (10 interfaces up), sudo rules, logrotate, persistent journal done; bot service installed with `--no-start`; **LXMF bot `robocore-lxmf` running** (its own address). `check_setup.sh`: 3 missing (radio, service enabled/running). Next: radio → `setup_radio.py` → owner `sudo systemctl enable --now robocore-listener` → channels ([docs/new-pi-setup.md](docs/new-pi-setup.md) steps 5, 10–12) |
 | Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
-| Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off) — both enabled at boot |
+| Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off), `robocore-lxmf` (the LXMF bot, after rnsd; on both Pis) — all enabled at boot |
 | Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms, schema v6), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
 | Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`), `logs/backup.log` |
 | Backups | `~/RoboCore/backups/<date-time>/`, nightly 03:30 (user crontab, `# robocore-backup`), newest 30 kept. **Off-Pi copy** at 03:35 to RoboCore-Two `~/RoboCore-One-backups/` (`copy_backups.sh`; One's key `~/.ssh/robocore_backup` is locked on Two to `rrsync -wo -no-del -no-overwrite` on that folder); Two prunes to 60 at 03:50. All in `logs/backup.log` on each Pi |
@@ -88,7 +88,7 @@ tested).
   a command line, in output you'll paste, or in git — filter
   `add_channel.py` output (it prints a QR of the secret).
 - sudo with a password needs the owner. Passwordless only: start/stop/restart
-  of `robocore-listener` and `rnsd`, and `/usr/sbin/reboot`.
+  of `robocore-listener`, `rnsd` and `robocore-lxmf`, and `/usr/sbin/reboot`.
 - Anything on RadioManAlpha (sending messages, app settings) — ask the owner.
 - Use meshcore_py **2.3.24** on the Pi as the API reference (read its source
   in the venv), and MeshCore's `examples/companion_radio/MyMesh.cpp` for
@@ -116,7 +116,9 @@ tested).
 | `add_channel.py` | list/create/add/remove radio channels; private-channel secrets + QR into `secrets/` |
 | `import_msglog.py` | one-time TSV → log DB import (done: 141 rows) |
 | `radio_info.py`, `sync_radio_time.py`, `grant_telemetry.py`, `setup_radio.py` | radio utilities (stop the listener first); `setup_radio.py` sets name/position/LoRa settings |
-| `systemd/`, `logrotate/` | service units and installers: `install_service.sh` (listener + its sudo rule + reboot rule + logrotate + persistent journal), `install_rnsd.sh`, `install_cron.sh` (nightly backup, no sudo), `journald-robocore.conf`; log rotation |
+| `systemd/`, `logrotate/` | service units and installers: `install_service.sh` (listener + its sudo rule + reboot rule + logrotate + persistent journal), `install_rnsd.sh`, `install_lxmf.sh` (LXMF bot service + sudo rule + logrotate), `install_cron.sh` (nightly backup, no sudo), `journald-robocore.conf`; log rotation |
+| `lxmf_bot.py` | the LXMF (Reticulum) bot, service `robocore-lxmf`: receives messages (direct, and from `[lxmf] propagation_node` every `sync_min`), answers with a short "got it" (direct first, node only as fallback), announces at start/+3/+6/+10 min then every `announce_min`; logs to `logs/lxmf.log` and the log DB (kind `lxmf`). Identity `secrets/lxmf_identity` (600). No commands over LXMF yet (§8 C1) |
+| `lxmf_send.py` | send one LXMF message from the bot's identity (`--show` = its address; first run makes the identity). **Stop `robocore-lxmf` first** (one router per identity). First announce of a new identity makes a one-time proof-of-work stamp: ~2 min on a Pi Zero, saved after |
 | `check_setup.sh` | read-only check of a Pi against [docs/new-pi-setup.md](docs/new-pi-setup.md); RoboCore-One: 0 missing |
 | `docs/user-guide.md` | for people: private channels, new users, **permissions with examples**, commands, logging |
 | `docs/robocore-spec.md` | the design (config, channels, playback, users, rooms, relay, federation, DBs, phases, open questions) |
@@ -140,6 +142,7 @@ descriptions/roles). The bot re-reads within a minute.
 | `relay` | `per_hour` 100 (0 = no limit; owners never limited), `held_notice` yes |
 | `contacts` | `free` 10 (slots kept empty), `tidy_min` 10 (0 = never automatically), `max_drop` 20, `readd` yes, `add_new` yes, `keep` (pinned names/keys), `max` 100 (only if the radio doesn't say; RoboCore-One says 160) — §13 |
 | `room:*` / `room:<name>` | `description`, `logged` yes, `keep` 500, `catchup_max` 100, `ttl_days` 15, `max_members` 32, `playback` members, `summary` held (§11) |
+| `lxmf` | `owner_address` (the owner's Sideband address), `propagation_node`, `display_name` (RoboCore-One / RoboCore-Two), `ack` yes/owner/no, `sync_min` 5, `announce_min` 30. Set per Pi (`--new`), not seeded; addresses are kept out of git |
 | `users`, `user-fields` | `user-fields`: profile fields; `users`: sign-up settings for features not built yet |
 
 ## 6. Commands (DM to RoboCore-One)
@@ -160,6 +163,10 @@ remote reboot; crash restart; boot sequence; DM ACKs (replies ~0.7 s,
 reports ~2 s) and a real direct retry; channel logging (Public, #test);
 `join #test`; `info`, `info #test`, `!info` in #test; `describe #test`;
 DB logging + settings from config since 13:28; rnsd with 10 interfaces up;
+**LXMF** (20:00–20:35): a test from each Pi delivered direct to the
+owner's Sideband; the owner's messages received direct on both Pis;
+propagation-node sync completes (0 waiting); `robocore-lxmf` service
+running on both;
 **delivery engine** live since 14:11 (state DB v3; startup report queued,
 sent and ACKed in 2.0 s). Index audit at scale (1M events) done 14:20:
 state v4 / log v2 indexes deployed; see §9.
@@ -299,6 +306,15 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 
 ### C. Reticulum (after the owner's Reticulum work on other machines)
 
+**Started 2026-12-09 evening:** both Pis have an LXMF identity and run
+`robocore-lxmf` (receive, propagation-node sync, "got it" replies,
+announces). Owner's decisions so far: transport stays off; propagation
+node and owner address are in `[lxmf]` on each Pi; display names
+RoboCore-One / RoboCore-Two. Still open: who may message the bot, and
+wiring LXMF into the command handler and delivery engine (C1 below; it
+was planned inside the listener, but a separate service turned out
+simpler: C1 can talk to it through the DB queue).
+
 **What the bot needs from the owner's side first.** At least one other
 Reticulum node that reliably reaches the Pi (check with
 `rnpath`/`rnprobe` both ways), plus a Sideband or MeshChat user to test
@@ -396,6 +412,8 @@ vcgencmd get_throttled                        # 0x0 = never under-voltage / thro
 ./set_config.py channel:#test logged no --new # change a setting
 .venv/bin/python db_init.py --check           # DB health
 .venv/bin/rnstatus                            # Reticulum interfaces
+tail -f logs/lxmf.log                         # LXMF bot: messages in/out, syncs, announces
+sudo systemctl restart robocore-lxmf          # after git pull of lxmf_bot.py (announces again)
 sudo systemctl restart robocore-listener      # after git pull (sends an advert!)
 ```
 
