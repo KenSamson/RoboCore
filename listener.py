@@ -183,6 +183,7 @@ def msglog(direction: str, kind: str, peer: str, key: str,
 engine = DeliveryEngine(db, log, msglog)  # every DM goes through its queue
 fed = federation.Federation(db, log)      # other RoboCores over LXMF (docs/federation-build.md)
 db.on_role = fed.role_changed             # roles follow people to every peer bot
+fed.engine = engine
 
 
 def load_settings() -> None:
@@ -1115,12 +1116,20 @@ async def cmd_bans(mc: MeshCore, msg: dict) -> str | list[str]:
 # --- DM relay (relay.py; spec section 8) -----------------------------------------
 
 def on_relay(d: dict, event: str) -> None:
-    """Engine callback: a relayed DM was held (recipient away) or delivered."""
+    """Engine callback: a relayed DM was held (recipient away) or delivered.
+    The note goes back to the bot the relay came from, if another one."""
     n = relay.notice(db, d, event)
     if n:
         pubkey, text = n
         row = db.state.execute("SELECT name FROM users WHERE addr = ?", (pubkey,)).fetchone()
-        engine.enqueue(pubkey, row[0] if row else pubkey[:12], text, "receipt")
+        name = row[0] if row else pubkey[:12]
+        o = db.state.execute("SELECT b.tag FROM messages m JOIN bots b ON b.id = m.origin_bot_id"
+                             " WHERE m.id = ? AND b.trust = 'peer'", (d.get("message_id"),)).fetchone()
+        peer = fed.peer(o[0]) if o else fed.route(pubkey)
+        if peer:
+            fed.send_dm(peer, pubkey, name, [text], "receipt")
+        else:
+            engine.enqueue(pubkey, name, text, "receipt")
 
 
 async def _relay_to(mc: MeshCore, msg: dict, to: tuple, text: str) -> str | list[str]:
@@ -1128,12 +1137,22 @@ async def _relay_to(mc: MeshCore, msg: dict, to: tuple, text: str) -> str | list
     if uid is None:
         return "Relays need the database and your full contact (send an advert)."
     key = to[2] or ""
+    peer = fed.route(key)  # someone near another RoboCore: that bot delivers
     has_contact = (key.startswith(LXMF_PREFIX)  # LXMF: no contact list
+                   or peer is not None
                    or (mc is not None and mc.get_contact_by_key_prefix(key[:12]) is not None)
                    or contacts.known(db, key))  # re-added when it's sent
     err, outs = relay.check(db, uid, msg.get("_role", "user"), to, text, MAX_REPLY, has_contact)
     if err:
         return err
+    if peer is not None:
+        me = db.state.execute("SELECT addr, name, receipts FROM users WHERE id = ?", (uid,)).fetchone()
+        fed.send_dm(peer, key, to[1], outs, "relay", author_key=me[0], author_name=me[1],
+                    receipts=bool(me[2]))
+        db.event("relay", "sys", peer_name=msg.get("_sender_name"), peer_key=msg.get("pubkey_prefix"),
+                 info={"to": to[1], "to_key": key[:12], "via": peer["tag"]})
+        log(f"   relay {msg.get('_sender_name')} -> {to[1]} via {peer['tag']}")
+        return []
     if engine.enqueue_many(to[2], to[1], outs, "relay", author_id=uid) != len(outs):
         return "Couldn't queue it (database problem, see listener.log)"
     db.event("relay", "sys", peer_name=msg.get("_sender_name"), peer_key=msg.get("pubkey_prefix"),

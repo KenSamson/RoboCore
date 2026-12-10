@@ -185,7 +185,7 @@ class DeliveryEngine:
 
     def enqueue_many(self, pubkey: str, name: str, texts: list[str], kind: str,
                      priority: int | None = None, request_id: int | None = None,
-                     author_id: int | None = None) -> int:
+                     author_id: int | None = None, origin_bot_id: int | None = None) -> int:
         """Queue several DMs to one person, in order, in one transaction.
         Returns how many were queued (0 = none: no DB or no full key)."""
         if self.sql is None or not valid_key(pubkey) or not texts:
@@ -202,10 +202,10 @@ class DeliveryEngine:
                     mid = uuid.uuid4().hex
                     self.sql.execute(
                         "INSERT INTO messages (id, kind, log_kind, author_id, author_label, text,"
-                        " priority, request_id, created_at, expires_at)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        " priority, request_id, created_at, expires_at, origin_bot_id)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (mid, mkind, kind, author_id, "bot" if author_id is None else None,
-                         text, prio, request_id, now, now + self.ttl_s))
+                         text, prio, request_id, now, now + self.ttl_s, origin_bot_id))
                     self.sql.execute(
                         "INSERT INTO deliveries (message_id, recipient_id, transport, radio_id,"
                         " priority, created_at) VALUES (?, ?, ?, ?, ?, ?)",

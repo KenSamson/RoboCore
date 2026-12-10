@@ -129,6 +129,34 @@ before = state(A, "SELECT count(*) FROM fed_out WHERE type = 'HEARD'")[0][0]
 FA.heard(K["Carol"], "Carol"); FA.heard("short", "x")
 ok(state(A, "SELECT count(*) FROM fed_out WHERE type = 'HEARD'")[0][0] == before, "same person again within 30 min: not sent")
 
+# --- M3: relays to people near another bot ---
+from delivery import DeliveryEngine
+EA = DeliveryEngine(A, lambda *a, **k: None, lambda *a, **k: None); FA.engine = EA
+EB = DeliveryEngine(B, lambda *a, **k: None, lambda *a, **k: None); FB.engine = EB
+K.update(Ann="5" * 64, Dan="6" * 64)
+FB.heard(K["Dan"], "Dan"); pump()
+ok(FA.route(K["Dan"])["tag"] == "Two" and "heard by Two" in FA.where(K["Dan"])[2], "Dan heard only by Two: One routes to Two", FA.where(K["Dan"]))
+A.state.execute("UPDATE users SET last_heard = ? WHERE pubkey = ?", (int(time.time()) + 60, K["Dan"]))
+ok(FA.route(K["Dan"]) is None, "One heard Dan more recently: One delivers itself")
+A.state.execute("UPDATE users SET last_heard = NULL WHERE pubkey = ?", (K["Dan"],))
+ok(FA.route("lxmf:" + "e" * 32) is None and FA.route("") is None, "LXMF people and nobody: here")
+FA.user_id(K["Ann"], "Ann")
+FA.send_dm(pa, K["Dan"], "Dan", ["[Ann] hi Dan (1/2)", "[Ann] more (2/2)"], "relay", author_key=K["Ann"], author_name="Ann", receipts=True); pump()
+rows = state(B, "SELECT m.text, m.origin_bot_id, m.author_id, d.state, d.transport FROM deliveries d JOIN messages m ON m.id = d.message_id"
+               " JOIN users u ON u.id = d.recipient_id WHERE u.pubkey = ? ORDER BY d.id", K["Dan"])
+ann_b = state(B, "SELECT id, role, receipts FROM users WHERE pubkey = ?", K["Ann"])[0]
+ok([r[0] for r in rows] == ["[Ann] hi Dan (1/2)", "[Ann] more (2/2)"] and rows[0][1] == pb["id"] and rows[0][2] == ann_b[0]
+   and rows[0][3] == "queued" and rows[0][4] == "meshcore", "DM from One: queued on Two in order, from Ann, origin One", rows)
+ok(ann_b[1] == "guest" and ann_b[2] == 1, "Ann known on Two (guest) with her receipts setting", ann_b)
+p2, _, how = FB.where(K["Ann"])
+ok(p2 and p2["tag"] == "One" and how == "wrote via One", "re from Dan on Two goes back via One", (p2, how))
+FB.send_dm(pb, K["Ann"], "Ann", ["Delivered to Dan 10:01p: hi Dan"], "receipt"); pump()
+r = state(A, "SELECT m.text, m.kind, m.author_id FROM deliveries d JOIN messages m ON m.id = d.message_id"
+             " JOIN users u ON u.id = d.recipient_id WHERE u.pubkey = ?", K["Ann"])
+ok(r == [("Delivered to Dan 10:01p: hi Dan", "receipt", None)], "the receipt comes back to Ann on One", r)
+FA.send(pa["id"], "DM", to_key="bad", texts=["x"]); pump()
+ok(any("not deliverable here" in l for l in LOG), "a DM with a bad key: refused, logged", LOG[-2:])
+
 # --- expiry, peer del ---
 offline.add("Two")
 FA.send(pa["id"], "TEST", x=3); pump()

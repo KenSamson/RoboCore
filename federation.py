@@ -23,6 +23,13 @@ Shared (M2): roles (ROLE on each change, ROLES after a HELLO; last change
 wins by users.role_ts; owners never travel) and who each bot heard over
 its radio (HEARD, at most every 30 min per person -> fed_heard).
 
+Relays (M3): route(key) says which peer, if any, should deliver to
+someone: wherever they were heard most recently (this bot's radio, a
+peer's radio per HEARD, or the bot their last relay came from), this bot
+on a tie. A `DM` carries the text(s) as they'll be delivered; the peer
+queues them in its own engine with messages.origin_bot_id set, and its
+held/delivered notes come back as a `DM` of kind 'receipt'.
+
 Handlers for message types are registered with on(type, fn(bot, msg)).
 """
 from __future__ import annotations
@@ -63,6 +70,8 @@ class Federation:
         self.on("ROLE", self._role)
         self.on("ROLES", self._roles)
         self.on("HEARD", self._heard)
+        self.on("DM", self._dm)
+        self.engine = None  # the listener's DeliveryEngine (set by the listener)
         self.on("PING", self._ping)
         self.on("PONG", lambda bot, m: None)
 
@@ -384,6 +393,77 @@ class Federation:
         return self.sql.execute(
             "SELECT b.tag, h.how, h.at FROM fed_heard h JOIN bots b ON b.id = h.bot_id"
             " WHERE h.user_id = ? AND b.trust = 'peer' ORDER BY h.at DESC", (user_id,)).fetchall()
+
+
+    # ---------- relays (M3) ----------
+
+    def user_id(self, key: str, name: str | None = None) -> int | None:
+        """users.id for a key, made (a guest) if new."""
+        if not _key_ok(key):
+            return None
+        if key.startswith("lxmf:"):
+            self.sql.execute("INSERT INTO users (kind, lxmf_hash, name, role) VALUES ('lxmf', ?, ?, 'guest')"
+                             " ON CONFLICT(lxmf_hash) DO NOTHING", (key[5:], name or key[5:17]))
+        else:
+            self.sql.execute("INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, 'guest')"
+                             " ON CONFLICT(pubkey) DO NOTHING", (key, name or key[:12]))
+        row = self.sql.execute("SELECT id FROM users WHERE addr = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def where(self, key: str) -> tuple[dict | None, int, str]:
+        """(peer or None = here, when heard, how we know) for a MeshCore key."""
+        if self.sql is None or len(key or "") != 64:
+            return None, 0, "here"
+        row = self.sql.execute("SELECT id, last_heard FROM users WHERE pubkey = ?", (key,)).fetchone()
+        if row is None:
+            return None, 0, "here"
+        uid, here = row[0], row[1] or 0
+        adv = self.sql.execute("SELECT MAX(last_advert) FROM contacts_seen WHERE pubkey = ?",
+                               (key,)).fetchone()[0] or 0
+        here = max(here, adv)
+        best, best_at, how = None, here, "here"
+        for tag, h, at in self.heard_by(uid):
+            if h in ("meshcore", "rns-radio") and at > best_at:
+                best, best_at, how = self.peer(tag), at, f"heard by {tag}"
+            break  # newest first
+        o = self.sql.execute(
+            "SELECT b.tag, m.created_at FROM messages m JOIN bots b ON b.id = m.origin_bot_id"
+            " WHERE m.author_id = ? AND b.trust = 'peer' ORDER BY m.created_at DESC LIMIT 1", (uid,)).fetchone()
+        if o and o[1] > best_at:
+            best, best_at, how = self.peer(o[0]), o[1], f"wrote via {o[0]}"
+        return best, best_at, how
+
+    def route(self, key: str) -> dict | None:
+        """The peer that should deliver to this person, or None (this bot)."""
+        if not key or key.startswith("lxmf:") or not self.peers():
+            return None  # LXMF people: over the internet, from here
+        return self.where(key)[0]
+
+    def send_dm(self, peer: dict, to_key: str, to_name: str, texts: list[str], kind: str,
+                author_key: str | None = None, author_name: str | None = None,
+                receipts: bool = False) -> str | None:
+        self.log(f"   federation: {kind} for {to_name} -> {peer['tag']} ({len(texts)} part(s))")
+        return self.send(peer["id"], "DM", to_key=to_key, to_name=to_name, texts=texts, kind=kind,
+                         author_key=author_key, author_name=author_name, receipts=int(bool(receipts)))
+
+    def _dm(self, bot: dict, msg: dict) -> None:
+        to_key, texts = str(msg.get("to_key") or ""), [str(t) for t in (msg.get("texts") or []) if t]
+        kind = msg.get("kind") if msg.get("kind") in ("relay", "receipt") else "relay"
+        if not _key_ok(to_key) or not texts or self.engine is None:
+            self.log(f"   federation: DM from {bot['tag']} not deliverable here (to {to_key[:12]!r})")
+            return
+        author = None
+        if msg.get("author_key") and _key_ok(str(msg["author_key"])):
+            author = self.user_id(str(msg["author_key"]), str(msg.get("author_name") or ""))
+            if author and msg.get("receipts") is not None:  # their own setting, from their bot
+                self.sql.execute("UPDATE users SET receipts = ? WHERE id = ?", (int(bool(msg["receipts"])), author))
+        n = self.engine.enqueue_many(to_key, str(msg.get("to_name") or to_key[:12]), texts, kind,
+                                     author_id=author if kind == "relay" else None, origin_bot_id=bot["id"])
+        self.log(f"   federation: {kind} from {bot['tag']} for {msg.get('to_name')}: {n} queued here")
+        self.db.event("relay" if kind == "relay" else "fed", "in", peer_name=msg.get("to_name"),
+                      peer_key=to_key[:12], text=None, transport="lxmf",
+                      info={"via": bot["tag"], "kind": kind, "parts": len(texts),
+                            "from": msg.get("author_name")})
 
 
 def _key_ok(key: str) -> bool:

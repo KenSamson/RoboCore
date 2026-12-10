@@ -70,7 +70,7 @@ queued outbox sent at once.
       users.role_ts), settings `[federation]`, lxmf_bot carries
       `robocore/1`, peers + HELLO, heartbeat PING/PONG, `peers`
 - [x] M2 ROLE/ROLES, HEARD
-- [ ] M3 relay routing: `@name` for someone near a peer goes as a DM to
+- [x] M3 relay routing (core; follow-ups a-c in the log): `@name` for someone near a peer goes as a DM to
       that peer; held/delivered notes come back as receipts; `re` works
       back; parked local relays handed to a peer that hears the person
 - [ ] M4 federated rooms
@@ -132,4 +132,24 @@ queued outbox sent at once.
   - Pre-v9 roles have no `role_ts`: they travel as `at = 0`, so they only
     fill in where the other bot doesn't know the person (or has them as a
     default guest); any real change since wins.
+- **22:35 M3 core built** (PC): `fed.where(key)` / `fed.route(key)`:
+  newest of (this bot: `users.last_heard`, `contacts_seen.last_advert`),
+  (peers: newest radio `fed_heard`), (the bot their last relay came from:
+  `messages.origin_bot_id` of messages they wrote); this bot on a tie;
+  LXMF people always here. `_relay_to` asks `fed.route` first: a peer gets
+  `DM {to_key, to_name, texts (already "[Ann] ..." and split to MeshCore
+  size), kind relay, author_key/name, receipts}`; the peer queues it in
+  its engine (`enqueue_many(..., origin_bot_id=)`, new param), the author
+  becomes a guest user there with their receipts setting. `on_relay`
+  sends held/delivered notes to the message's origin bot as `DM kind
+  receipt` (else routes them like any relay). `re` on the far side works
+  because `where()` sees "wrote via One". Tests: federation 41.
+  - **Not done in M3 (follow-ups):** (a) parked relays here are not
+    handed to a peer that later hears the person (they wait here; plan:
+    in `_heard`, if `route()` now says that peer, cancel the parked relay
+    deliveries and send them as DMs); (b) the relay per-hour limit only
+    counts relays queued here, not ones sent to a peer; (c) the engine
+    still tries MeshCore DM + flood to anyone queued here, even if this
+    bot hasn't heard them within `near_h` (the §10.1 rule; plan: park
+    straight away instead of sending when not heard within near_h).
 
