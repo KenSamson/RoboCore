@@ -26,6 +26,7 @@ database's `config` table.
 | Dev machine | Windows 11 PC, repo at `C:\Users\ka0pi\Documents\Dev\RoboCore-1` |
 | GitHub | https://github.com/KenSamson/RoboCore — **public**, branch `main` |
 | Pi checkout | `~/RoboCore` on the Pi (user `radiomanalpha`), venv `~/RoboCore/.venv` |
+| Second Pi | **RoboCore-Two** (`ssh radiomanalpha@RoboCore-Two.local`, LAN 192.168.216.84), Pi Zero 2 W, same OS/user/key. Set up 2026-12-09 per [docs/new-pi-setup.md](docs/new-pi-setup.md) but **no radio yet**: code, venv, DBs (tag `R2`), backup cron and Reticulum config done; sudo steps (sqlite3, `install_service.sh --no-start`, `install_rnsd.sh`) by the owner. The bot service isn't enabled until the radio arrives. Everything else in this file is about RoboCore-One unless it says otherwise |
 | Databases on Pi | `~/RoboCore/data/robocore.db` (settings, channels, users/roles), `robocore-log.db` (every event, kept forever) — view with `./show_config.py`, `./show_history.py`, `./watch_channel.py`; change settings with `./set_config.py` |
 | Logs on Pi | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (old TSV log, still written), `logs/backup.log` (nightly backup). System journal: `journalctl -b -1` = the previous boot (persistent since 2026-12-09, capped 200 MB) |
 | Backups on Pi | `~/RoboCore/backups/<date-time>/`, nightly at 03:30 from the user crontab (`backup_db.py --keep 30`); `./backup_db.py --list` |

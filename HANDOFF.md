@@ -40,6 +40,7 @@ extending MeshCore *through the bot*, never by bridging packets.
 | GitHub | https://github.com/KenSamson/RoboCore — **public**, branch `main` |
 | Dev PC | Windows 11, repo at `C:\Users\ka0pi\Documents\Dev\RoboCore-1` |
 | Pi | `ssh radiomanalpha@RoboCore-One.local` (key auth from the PC); checkout `~/RoboCore`, venv `~/RoboCore/.venv` |
+| Second Pi | **RoboCore-Two** (`RoboCore-Two.local`, 192.168.216.84): no radio yet. Code, venv, DBs (`[bot] tag` R2), backup cron, Reticulum config done; bot service installed with `--no-start`. `bash ~/RoboCore/check_setup.sh` shows what's left |
 | Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
 | Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off) — both enabled at boot |
 | Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms, schema v6), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |

@@ -1,6 +1,8 @@
 #!/bin/bash
 # Install the RoboCore listener as a systemd service.
 # Run once on the Pi:   sudo bash ~/RoboCore/systemd/install_service.sh
+#   --no-start   install everything but don't enable or start the bot (a Pi
+#                with no radio yet); later: sudo systemctl enable --now robocore-listener
 #
 # - removes the old cron @reboot entry and stops a cron-started listener
 # - installs /etc/systemd/system/robocore-listener.service (Restart=always)
@@ -12,6 +14,8 @@
 # - enables the service at boot and starts it now
 # Safe to re-run.
 set -euo pipefail
+NO_START=no
+[ "${1:-}" = "--no-start" ] && NO_START=yes
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "Run with sudo: sudo bash $0" >&2
@@ -73,8 +77,13 @@ echo "== installing logrotate config"
 install -m 644 "$DIR/../logrotate/robocore" /etc/logrotate.d/robocore
 /usr/sbin/logrotate -d /etc/logrotate.d/robocore 2>&1 | grep -iE "error|warning" || echo "logrotate config OK"
 
-echo "== enabling and starting"
 systemctl daemon-reload
+if [ "$NO_START" = yes ]; then
+    echo "== --no-start: $UNIT installed but not enabled or started"
+    echo "   when the radio is plugged in: sudo systemctl enable --now $UNIT"
+    exit 0
+fi
+echo "== enabling and starting"
 systemctl enable --now "$UNIT"
 sleep 3
 systemctl --no-pager status "$UNIT" | head -n 12

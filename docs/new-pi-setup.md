@@ -32,7 +32,7 @@ settings (OS customisation):
 | Password | yours (needed for sudo) |
 | Wi-Fi | your network, country **US** |
 | Locale | time zone **America/Chicago** |
-| SSH | enabled, **public-key only**: paste the PC's `%USERPROFILE%\.ssh\id_ed25519.pub` |
+| SSH | enabled: either **public-key only** (paste the PC's `%USERPROFILE%\.ssh\id_ed25519.pub`), or **password**, then add the key in step 3 |
 
 Boot it; give it 1–2 minutes (SSH and `.local` names come up last).
 
@@ -41,7 +41,7 @@ Boot it; give it 1–2 minutes (SSH and `.local` names come up last).
 ```bash
 sudo apt update && sudo apt full-upgrade -y
 sudo apt install -y git python3-venv sqlite3
-sudo usermod -aG dialout radiomanalpha     # serial port access (log out/in after)
+sudo usermod -aG dialout radiomanalpha     # serial port access; a user made by Imager already has it
 ```
 
 Optional: Raspberry Pi Connect for a browser shell (RoboCore-One has it).
@@ -53,6 +53,19 @@ The first connection records the Pi's host key. Run once in PowerShell:
 ```powershell
 ssh -o StrictHostKeyChecking=accept-new radiomanalpha@RoboCore-Two.local hostname
 ```
+
+If the key wasn't put in by Imager (it asks for a password), add it. Either
+from the PC, in one go (asks for the Pi's password once):
+
+```powershell
+Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub | ssh radiomanalpha@RoboCore-Two.local "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+```
+
+or show it on the PC (`Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub`; it's
+the public half, safe to copy) and on the Pi run
+`mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '<the line>' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`.
+Test: `ssh -o BatchMode=yes radiomanalpha@RoboCore-Two.local hostname`
+prints the name without asking for a password.
 
 After that the assistant uses `ssh -o BatchMode=yes radiomanalpha@RoboCore-Two.local`.
 Add the new Pi to the "Where things are" table in [CLAUDE.md](../CLAUDE.md)
@@ -112,8 +125,13 @@ rooms and queue; DMs go only to the bot they're sent to.
 ## 7. Services, permissions, log rotation, journal (you)
 
 ```bash
-sudo bash ~/RoboCore/systemd/install_service.sh
+sudo bash ~/RoboCore/systemd/install_service.sh             # radio plugged in
+sudo bash ~/RoboCore/systemd/install_service.sh --no-start  # no radio yet
 ```
+
+With `--no-start` everything is installed but the bot isn't enabled or
+started (without a radio it would only fail and restart every 10 s). When
+the radio arrives: `sudo systemctl enable --now robocore-listener`.
 
 This one script (safe to re-run) installs and starts `robocore-listener`
 (`Restart=always`), the passwordless start/stop/restart rule for it, the
@@ -140,7 +158,9 @@ scp $env:TEMP\rns-config radiomanalpha@RoboCore-Two.local:.reticulum/config
 2. Check it has `enable_transport = false` (a plain client) and the dead
    testnet hosts disabled.
 3. **(you)** `sudo bash ~/RoboCore/systemd/install_rnsd.sh` (service +
-   passwordless restart rule). Check: `.venv/bin/rnstatus`.
+   passwordless restart rule). Check: `.venv/bin/rnstatus`. rnsd doesn't
+   need the radio, so this can be done before it arrives; its first start
+   creates the node's own identity in `~/.reticulum/storage`.
 
 ## 9. Nightly backup
 
@@ -165,6 +185,13 @@ bash ~/RoboCore/systemd/install_cron.sh    # 03:30 every night, keeps 30, log in
 - Telemetry: grant it location/telemetry in the app if you want `where` to
   work both ways; on the bot side `grant_telemetry.py RadioManAlpha` (stop
   the listener first).
+
+## A Pi with no radio yet
+
+Do steps 1–4, 6–9 (`--no-start` in step 7), skip 5, 10, 11. `check_setup.sh`
+then reports only the radio and the bot service as missing. When the radio
+arrives: plug it in, step 5, `sudo systemctl enable --now robocore-listener`,
+steps 10–12. (RoboCore-Two was set up this way on 2026-12-09.)
 
 ## 12. Check
 
