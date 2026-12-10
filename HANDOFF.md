@@ -167,7 +167,7 @@ DB logging + settings from config since 13:28; rnsd with 10 interfaces up;
 owner's Sideband; the owner's messages received direct on both Pis;
 propagation-node sync completes (0 waiting); `robocore-lxmf` service
 running on both; the bot's direct "got it" reply seen on the phone
-(RoboCore-One, 20:33; RoboCore-Two not yet re-tested);
+(RoboCore-One 20:33, RoboCore-Two 20:34);
 **delivery engine** live since 14:11 (state DB v3; startup report queued,
 sent and ACKed in 2.0 s). Index audit at scale (1M events) done 14:20:
 state v4 / log v2 indexes deployed; see §9.
