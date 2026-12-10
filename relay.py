@@ -14,11 +14,17 @@ when the held message finally gets through. `receipts on` adds a note for
 every delivery. Relays are refused to and from blocked people, from anyone
 banned from everything, and to people the radio has no contact for.
 
-Settings `[relay]`: per_hour (100 relays per sender per hour; 0 = no limit),
-held_notice (yes).
+Long relays to MeshCore people (more than one ~150-byte DM, e.g. typed in
+Sideband) are split at word boundaries into numbered parts, `[Ann] ...
+(1/3)`, up to `[relay] max_parts`; they go in order. Relays to LXMF people
+go whole (no size limit).
+
+Settings `[relay]`: per_hour (100 relay messages per sender per hour, each
+part counts; 0 = no limit), held_notice (yes), max_parts (4).
 """
 from __future__ import annotations
 
+import re
 import time
 
 import members
@@ -48,9 +54,38 @@ def label(db, uid: int) -> str:
     return (r[0] if r else "?")[:20]
 
 
+PART_RE = re.compile(r" \((\d+)/(\d+)\)$")
+
+
+def _nbytes(s: str) -> int:
+    return len(s.encode("utf-8"))
+
+
+def split_text(text: str, limit: int) -> list[str]:
+    """Cut text into pieces of at most `limit` UTF-8 bytes, at spaces where
+    possible (a word longer than a piece is cut)."""
+    out, cur = [], ""
+    for word in text.split():
+        while _nbytes(word) > limit:  # one very long word
+            if cur:
+                out.append(cur); cur = ""
+            cut = word.encode("utf-8")[:limit].decode("utf-8", "ignore")
+            out.append(cut); word = word[len(cut):]
+        if not word:
+            continue
+        if cur and _nbytes(cur) + 1 + _nbytes(word) > limit:
+            out.append(cur); cur = word
+        else:
+            cur = f"{cur} {word}" if cur else word
+    if cur:
+        out.append(cur)
+    return out
+
+
 def check(db, uid: int, bot_role: str, to: tuple, text: str, max_bytes: int,
-          has_contact: bool) -> tuple[str | None, str]:
-    """(error or None, the text as delivered)."""
+          has_contact: bool) -> tuple[str | None, list[str]]:
+    """(error or None, the message(s) as delivered: several numbered parts
+    when it's too long for one MeshCore DM)."""
     to_id, to_name, to_key = to
     if to_id == uid:
         return "That's you.", ""
@@ -61,23 +96,29 @@ def check(db, uid: int, bot_role: str, to: tuple, text: str, max_bytes: int,
     reachable = to_key and (len(to_key) == 64 or to_key.startswith("lxmf:"))
     if not reachable or (role and role[0] == "blocked") or not has_contact:
         return (f"I can't reach {to_name}: they're not in my contacts. "
-                f"They need to send an advert or DM me."), ""
+                f"They need to send an advert or DM me."), []
     text = " ".join(text.split())
     if not text:
-        return f"Nothing to send. @{to_name.split()[0]} your text", ""
-    out = f"[{label(db, uid)}] {text}"
-    room_for = max_bytes - 12 - (len(out.encode("utf-8")) - len(text.encode("utf-8")))
-    if len(text.encode("utf-8")) > room_for:
-        return (f"Too long: {len(text.encode('utf-8'))} bytes, {room_for} max for {to_name}. "
-                f"Not sent."), ""
+        return f"Nothing to send. @{to_name.split()[0]} your text", []
+    head = f"[{label(db, uid)}] "
+    outs = [head + text]
+    # 12 bytes kept free for the engine's late prefix ("12/9 12:25p ")
+    room_for = max_bytes - 12 - _nbytes(head)
+    if not to_key.startswith("lxmf:") and _nbytes(text) > room_for:
+        most = max(1, db.get_int("relay", "max_parts", 4))
+        pieces = split_text(text, room_for - _nbytes(f" ({most}/{most})"))
+        if len(pieces) > most:
+            return (f"Too long: {_nbytes(text)} bytes; {to_name} gets at most {most} parts of "
+                    f"~{room_for} bytes. Not sent."), []
+        outs = [f"{head}{p} ({i}/{len(pieces)})" for i, p in enumerate(pieces, 1)]
     limit = db.get_int("relay", "per_hour", 100)
     if bot_role != "owner" and limit > 0:  # 0 = no limit
         n = db.state.execute(
             "SELECT count(*) FROM messages WHERE author_id = ? AND log_kind = 'relay'"
             " AND created_at > ?", (uid, int(time.time()) - 3600)).fetchone()[0]
-        if n >= limit:
-            return f"That's {n} relays this hour (limit {limit}). Try later.", ""
-    return None, out
+        if n + len(outs) > limit:
+            return f"That's {n} relays this hour (limit {limit}). Try later.", []
+    return None, outs
 
 
 def last_from(db, uid: int) -> tuple | None:
@@ -132,12 +173,25 @@ def notice(db, d: dict, event: str) -> tuple[str, str] | None:
         return pubkey, (f"{to} is away: your message waits and goes when they're heard "
                         f"(up to {days} days).")
     if event == "acked":
+        part = PART_RE.search(d["text"] or "")
+        if part and part.group(1) != part.group(2):
+            return None  # one note for a split relay: when its last part arrives
         held = db.state.execute("SELECT reported_at FROM messages WHERE id = ?",
                                 (d["message_id"],)).fetchone()
         was_held = bool(held and held[0])
         if not (receipts or was_held):
             return None
-        return pubkey, (f"Delivered to {to} {short_time(int(time.time()))}"
+        parts, first = "", d["text"] or ""
+        if part:  # quote the start of the message: part 1, queued with this one
+            parts = f" ({part.group(2)} parts)"
+            row = db.state.execute(
+                "SELECT m1.text FROM messages m1 JOIN deliveries d1 ON d1.message_id = m1.id"
+                " JOIN messages m ON m.id = ? WHERE m1.author_id = m.author_id"
+                " AND d1.recipient_id = ? AND m1.created_at = m.created_at AND m1.log_kind = 'relay'"
+                " AND m1.text LIKE ? ORDER BY d1.id DESC LIMIT 1",
+                (d["message_id"], d["recipient_id"], f"% (1/{part.group(2)})")).fetchone()
+            first = row[0] if row else first
+        return pubkey, (f"Delivered to {to} {short_time(int(time.time()))}{parts}"
                         + (" (was held)" if was_held else "") + ": "
-                        + d["text"].split("] ", 1)[-1][:40])
+                        + PART_RE.sub("", first.split("] ", 1)[-1])[:40])
     return None

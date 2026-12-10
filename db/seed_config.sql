@@ -89,6 +89,7 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 -- [relay]  @name DMs through the bot
 ('relay', 'per_hour',    '100', 'most relays one person may send per hour; 0 = no limit (owners: never limited)', 'seed'),
 ('relay', 'held_notice', 'yes', 'tell the sender when the recipient is away (once per person per hour)', 'seed'),
+('relay', 'max_parts',   '4',   'a relay too long for one MeshCore DM is split into at most this many parts', 'seed'),
 
 -- [contacts]  keeping room on the radio's contact list (contacts.py)
 ('contacts', 'free',     '10',  'slots kept empty so new people can be added; the least-needed contacts are dropped first', 'seed'),

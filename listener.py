@@ -1127,14 +1127,15 @@ async def _relay_to(mc: MeshCore, msg: dict, to: tuple, text: str) -> str | list
     has_contact = (key.startswith(LXMF_PREFIX)  # LXMF: no contact list
                    or (mc is not None and mc.get_contact_by_key_prefix(key[:12]) is not None)
                    or contacts.known(db, key))  # re-added when it's sent
-    err, out = relay.check(db, uid, msg.get("_role", "user"), to, text, MAX_REPLY, has_contact)
+    err, outs = relay.check(db, uid, msg.get("_role", "user"), to, text, MAX_REPLY, has_contact)
     if err:
         return err
-    if not engine.enqueue(to[2], to[1], out, "relay", author_id=uid):
+    if engine.enqueue_many(to[2], to[1], outs, "relay", author_id=uid) != len(outs):
         return "Couldn't queue it (database problem, see listener.log)"
     db.event("relay", "sys", peer_name=msg.get("_sender_name"), peer_key=msg.get("pubkey_prefix"),
              info={"to": to[1], "to_key": to[2][:12]})
-    log(f"   relay {msg.get('_sender_name')} -> {to[1]}")
+    log(f"   relay {msg.get('_sender_name')} -> {to[1]}"
+        + (f" in {len(outs)} parts" if len(outs) > 1 else ""))
     return []  # the radio's ACK says the bot has it; notes follow if Bob is away
 
 

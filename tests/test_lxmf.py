@@ -281,6 +281,27 @@ async def engine_tests(con):
     with contextlib.redirect_stdout(LOGBUF):
         E.lxmf_step()
 
+    # --- long relays: split for MeshCore people, whole for LXMF people ---
+    MESH = "ab" * 32
+    L.db.user_heard(MESH, "Meshy")
+    long = " ".join(f"word{i}" for i in range(60))  # ~400 bytes, typed in Sideband
+    r = await ask(OWNER, "@Meshy " + long, radio=None)
+    ok(r == "", "long relay from Sideband to a MeshCore person: accepted", r)
+    parts = [t for (t,) in con.execute(
+        "SELECT m.text FROM messages m JOIN deliveries d ON d.message_id = m.id"
+        " JOIN users u ON u.id = d.recipient_id WHERE u.pubkey = ? ORDER BY d.id", (MESH,))]
+    ok(len(parts) == 4 and parts[0].startswith("[Ken] word0") and parts[-1].endswith("(4/4)")
+       and all(len(p.encode()) <= 138 for p in parts) and " ".join(p.split("] ", 1)[1].rsplit(" (", 1)[0] for p in parts) == long,
+       "split into numbered parts that fit a MeshCore DM, nothing lost", [p[-12:] for p in parts])
+    r = await ask(OWNER, "@Stranger " + long, radio=None)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+    o = outbox(con, GUEST)
+    ok(len(o) == 1 and o[0][2] == "[Ken] " + long, "to an LXMF person: one whole message", [x[2][:30] for x in o])
+    bot_sends(con)
+    with contextlib.redirect_stdout(LOGBUF):
+        E.lxmf_step()
+
     # --- rooms over LXMF ---
     r = await ask(OWNER, "radd lx", radio=None)
     ok("lx" in r, "owner makes a room over LXMF", r)

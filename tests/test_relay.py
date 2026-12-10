@@ -70,7 +70,10 @@ async def main():
     r, _ = await dm("Carol", "@Carol me"); ok("That's you" in r, "not to yourself", r)
     r, _ = await dm("Carol", "@Zed hi"); ok("don't know 'Zed'" in r, "unknown name", r)
     r, _ = await dm("Carol", "@Bob"); ok("Nothing to send" in r, "empty text", r)
-    r, _ = await dm("Carol", "@Dave " + "x" * 140); ok("Too long" in r and "Not sent" in r, "too long refused", r)
+    r, m = await dm("Owner", "@Dave " + "x" * 140); await settle()
+    ok([t[-5:] for t in got("Dave", m)] == ["(1/2)", "(2/2)"] and all(len(t.encode()) <= 138 for t in got("Dave", m)),
+       "too long for one DM: split into numbered parts, in order", got("Dave", m))
+    r, _ = await dm("Owner", "@Dave " + "word " * 120); ok("Too long" in r and "at most 4 parts" in r, "more than max_parts: refused", r)
     del CONTACTS[KEYS["Frank"]]; L.db.user_heard(KEYS["Frank"], "Frank")
     r, _ = await dm("Carol", "@Frank hi"); ok(r == "", "off the radio but known: accepted (put back when sent)", r)
     await settle(); ok(got("Frank")[-1:] == ["[Carol] hi"], "and Frank gets it", R.sent[-2:])
@@ -93,6 +96,10 @@ async def main():
     r, _ = await dm("Bob", "receipts on"); ok("Receipts on" in r, "receipts on", r)
     r, m = await dm("Bob", "@Carol with receipt"); await settle(); await asyncio.sleep(0.3)
     ok(any(t.startswith("Delivered to Carol") and "with receipt" in t for t in got("Bob", m)), "receipt for an ordinary delivery", got("Bob", m))
+    r, m = await dm("Bob", "@Carol " + " ".join(f"w{i:03d}" for i in range(40))); await settle(); await asyncio.sleep(0.3)
+    notes = [t for t in got("Bob", m) if t.startswith("Delivered")]
+    ok(len(got("Carol", m)) == 2 and len(notes) == 1 and "(2 parts)" in notes[0] and "w000" in notes[0],
+       "a split relay: one receipt, when the last part arrives", (got("Carol", m), notes))
     # rate limit (7/hour for the test); Carol has sent 7
     r, _ = await dm("Carol", "@Bob one more"); ok("relays this hour (limit 7)" in r, "per-hour limit", r)
     r, m = await dm("Owner", "@Bob owner unlimited"); ok(got("Bob", m) == ["[Owner] owner unlimited"], "owner not limited", R.sent[m:])
