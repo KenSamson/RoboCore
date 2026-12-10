@@ -40,7 +40,7 @@ extending MeshCore *through the bot*, never by bridging packets.
 | GitHub | https://github.com/KenSamson/RoboCore — **public**, branch `main` |
 | Dev PC | Windows 11, repo at `C:\Users\ka0pi\Documents\Dev\RoboCore-1` |
 | Pi | `ssh radiomanalpha@RoboCore-One.local` (key auth from the PC); checkout `~/RoboCore`, venv `~/RoboCore/.venv` |
-| Second Pi | **RoboCore-Two** (`RoboCore-Two.local`, 192.168.216.84): no radio yet. Code, venv, DBs (`[bot] tag` R2), backup cron, rnsd (10 interfaces up), sudo rules, logrotate, persistent journal done; bot service installed with `--no-start`; **LXMF bot `robocore-lxmf` running** (its own address). `check_setup.sh`: 3 missing (radio, service enabled/running). Next: radio → `setup_radio.py` → owner `sudo systemctl enable --now robocore-listener` → channels ([docs/new-pi-setup.md](docs/new-pi-setup.md) steps 5, 10–12) |
+| Second Pi | **RoboCore-Two** (`RoboCore-Two.local`, 192.168.216.84): no radio yet. Code, venv, DBs (`[bot] tag` R2), backup cron, rnsd (10 interfaces up), sudo rules, logrotate, persistent journal done; listener **running without a radio** since 21:00 (LXMF commands work; radio commands say it isn't connected); **LXMF bot `robocore-lxmf` running** (its own address). `check_setup.sh`: only the radio missing. Next: plug in the radio (the listener connects by itself) → `setup_radio.py` (listener stopped) → channels ([docs/new-pi-setup.md](docs/new-pi-setup.md) steps 5, 10–12) |
 | Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
 | Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off), `robocore-lxmf` (the LXMF bot, after rnsd; on both Pis) — all enabled at boot |
 | Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms + LXMF queue, schema v7), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
@@ -317,8 +317,8 @@ RoboCore-One / RoboCore-Two; the owner's LXMF address is an owner.
 **Left of C1:** an `lxmf` transport in the delivery engine, so the
 MeshCore-only commands (`last`/`days`, rooms, relay `@lxmf:`, receipts,
 profiles) work for LXMF people; `allow`/`perms` for LXMF people by name
-(today only via the DB `users.role`); RoboCore-Two's listener without a
-radio (owner's call).
+(today only via the DB `users.role`). RoboCore-Two's listener runs
+without a radio since 21:00 and answers LXMF commands.
 
 **What the bot needs from the owner's side first.** At least one other
 Reticulum node that reliably reaches the Pi (check with

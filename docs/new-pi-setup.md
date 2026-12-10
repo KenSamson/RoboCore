@@ -130,8 +130,10 @@ sudo bash ~/RoboCore/systemd/install_service.sh --no-start  # no radio yet
 ```
 
 With `--no-start` everything is installed but the bot isn't enabled or
-started (without a radio it would only fail and restart every 10 s). When
-the radio arrives: `sudo systemctl enable --now robocore-listener`.
+started. Without a radio it can still run: it retries the radio every
+10 s (logging that once an hour) and answers LXMF commands. To run it
+before the radio arrives: `sudo systemctl enable --now robocore-listener`;
+it connects to the radio by itself when it's plugged in.
 
 This one script (safe to re-run) installs and starts `robocore-listener`
 (`Restart=always`), the passwordless start/stop/restart rule for it, the
@@ -229,9 +231,12 @@ that a backup arrived in the last 2 days.
 ## A Pi with no radio yet
 
 Do steps 1–4, 6–9 (`--no-start` in step 7), skip 5, 10, 11. `check_setup.sh`
-then reports only the radio and the bot service as missing. When the radio
-arrives: plug it in, step 5, `sudo systemctl enable --now robocore-listener`,
-steps 10–12. (RoboCore-Two was set up this way on 2026-12-09.)
+then reports only the radio and the bot service as missing. To have it
+answer LXMF commands meanwhile, enable the listener anyway
+(`sudo systemctl enable --now robocore-listener`; RoboCore-Two runs like
+this). When the radio arrives: plug it in (a running listener connects by
+itself), step 5 with the listener stopped, steps 10–12. (RoboCore-Two was
+set up this way on 2026-12-09.)
 
 ## 12. Check
 

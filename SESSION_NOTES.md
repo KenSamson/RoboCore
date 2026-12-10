@@ -134,6 +134,7 @@ were written for the next session.
 | ~13:20 | Owner's additions to the spec: INI-style config table; per-channel description / logged (forever) / keep (500, RAM for unlogged); `info` and `!info`; `last`/`days` playback (100 normally, up to 500 on request, replays even seen messages); round-robin delivery; users + profile commands; room-server-style commands. Log DB changed from monthly compressed files to one file kept forever (compression deferred to the future trim functions) |
 | ~13:21 | `db_init.py` + `db/*.sql`: both databases created on the Pi, checked (integrity ok, 600 perms); listener untouched |
 | 13:28 | Listener moved to the databases (`robodb.py`): settings from `config`, all logging to the log DB, unlogged channels in RAM; restarted; report ACKed in 2.1 s |
+| 21:00 | Owner enabled **RoboCore-Two's listener without a radio** (`15ee03d`: a missing radio is logged once, then hourly, instead of every 10 s). From Sideband: `rooms`, `queue`, `help` answered; `status` says the radio isn't connected. `check_setup.sh` on Two: only the radio missing |
 | 20:55 | Owner tested from Sideband: RoboCore-One answered `help`, `status`, `ping`, `rooms` in ~1 s and `last #test 5` with "MeshCore only for now"; RoboCore-Two (no listener) answered "can't run commands right now" after the 20 s wait (owner saw it a little later) |
 | 20:46 | **Commands over LXMF** deployed (state DB v7 `lxmf_queue` on both Pis; RoboCore-One's listener restarted once). Found on the way: SQLite refused `lxmf_bot`'s DB writes from Reticulum's threads, so no LXMF event had reached the log DB; now all DB work is in its main loop. Tests 264/264 (new `test_lxmf.py` 34; `test_playback` was flaky on a day boundary, fixed) |
 | 20:33 | Owner installed `robocore-lxmf` on both Pis (`install_lxmf.sh`): enabled, running, sudo rule in. Replies now go **direct first** (before, they were left at the propagation node, where Sideband never collected them); the bot answers any sender (`[lxmf] ack`). RoboCore-One's direct reply to "testing..." delivered in 1 s; **owner confirmed it on the phone**; RoboCore-Two the same at 20:34. Installer re-run on both (logrotate): One 0 missing, Two only the radio + listener |
@@ -654,4 +655,6 @@ cd ~/RoboCore && .venv/bin/python -c 'import sqlite3;[print(r[0]) for r in sqlit
 | `9978380` | lxmf_bot replies direct first; `robocore-lxmf` service + `install_lxmf.sh`; logrotate `lxmf.log` |
 | (this commit) | Docs + check_setup: LXMF bot |
 | `7c5a9a4` | Commands over LXMF: `lxmf_queue` (state v7), `lxmfq.py`, listener `lxmf_loop`, `test_lxmf.py` |
-| (this commit) | Docs: commands over LXMF |
+| `05e744b` | Docs: commands over LXMF |
+| `15ee03d` | listener: missing radio logged once, then hourly |
+| `42542da` + (this commit) | Docs: RoboCore-Two's listener runs without a radio |
