@@ -426,6 +426,12 @@ airtime: while you're parked, the bot sends you nothing at all, and
 **everything for you waits on its disk**, in order. A reboot of the bot
 doesn't lose it.
 
+The bot also parks you **straight away, without sending anything**, if
+its radio hasn't heard you for a day (no DM, no advert, no ACK in 24
+hours). That keeps it from spending airtime on people who aren't
+around, and it's how several bots share the work: only a bot that heard
+you lately uses its radio for you.
+
 You're **un-parked as soon as the bot hears from you**:
 
 - you DM the bot anything (`ping` is enough), or

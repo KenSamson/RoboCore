@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (354 cases in
+**Test without airtime first: `python tests/run_tests.py`** (362 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -276,7 +276,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 354 cases in 9 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 362 cases in 9 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -356,7 +356,7 @@ open questions.
    **Next:** the owner's on-air tests (relay via Two; a federated room),
    then the follow-ups listed in the build log (hand parked relays to a
    peer that hears the person; relay limit counting relays sent to a peer;
-   no radio send to someone not heard within `near_h`; catch-up, `last`,
+   catch-up, `last`,
    `mute` and room admin from a peer). Real `ROOM_DELIVER` to a peer's
    MeshCore people needs RoboCore-Two's radio.
 3. **Cloud backups to Mega (future work, owner's choice 2026-12-09):**
@@ -741,7 +741,15 @@ RoboCore-One listener ── fed_out ──> lxmf_queue (kind fed) ──> lxmf_
   members near a peer go as one ROOM_DELIVER per peer.
 - **Deploying a schema change:** back up, restart `robocore-listener`
   first (it migrates), then `robocore-lxmf` (one unit per sudo command).
-- **Tests:** `tests/test_federation.py` (55 cases: two DBs, a fake wire).
+- **Radio only for people heard here** (2026-12-10 09:46, `1a93692`):
+  `DeliveryEngine.send` parks a MeshCore person before a first send or
+  resume when `last_heard_here()` (users.last_heard, contacts_seen
+  last_advert, last ACK, the radio contact's last_advert) is older than
+  `[federation] near_h` (24 h; 0 = off). Older test suites set it to 0.
+- **LXMF people's names travel** (same commit): `HEARD` with `how
+  rns-net` from `handle_lxmf`; the peer makes them a guest and takes the
+  name while it hasn't heard them itself.
+- **Tests:** `tests/test_federation.py` (59 cases: two DBs, a fake wire); engine rule in `test_engine.py` §8.
 - **Verified on air:** peering, HELLO both ways, PING/PONG, up/down
   (22:07). **Not yet:** a relay via a peer, a federated room (steps in the
   build log, 22:15 and 22:23 entries).

@@ -135,8 +135,11 @@ stateDiagram-v2
   acked --> [*]
 ```
 
-- **MeshCore:** DM, resend, flood resend; no ACK → the person is
-  **parked**. Everything for them waits on the Pi. When this bot's radio
+- **MeshCore:** the radio is only used for people **this radio heard
+  within the last 24 h** (a DM, an advert or an ACK; `[federation]
+  near_h`, since 2026-12-10). Anyone else is parked straight away, with
+  no airtime spent. For those it does send to: DM, resend, flood resend;
+  no ACK → the person is **parked**. Everything for them waits on the Pi. When this bot's radio
   **hears them again (an advert or a DM)**, their queue resumes, oldest
   first; late messages carry the time they were sent (`12/9 4:20p ...`).
 - **LXMF:** sent **direct only** (never left at a propagation node, by
@@ -212,10 +215,9 @@ the direct send fails, Bob is parked on One, and the message goes when
 Bob's Sideband announces or Bob messages One. Ann gets the "away" and
 "delivered" notes over MeshCore.
 
-**One must know who "Bob" is.** It does if Bob has messaged One, or if
-an owner gave Bob a role (allow / block) on either bot (roles travel). A
-Sideband person who has only ever been a *guest* on Two is unknown to
-One: `@Bob` there answers "I don't know 'Bob'" (see section 7).
+**One knows who "Bob" is** as soon as Bob has messaged *any* bot: the
+bot he messaged tells its peers his name (`HEARD`, fixed 2026-12-10), so
+`@Bob` works on One even if Bob only ever talked to Two.
 
 ### A shared room
 
@@ -284,14 +286,8 @@ bot's mesh. Today:
 
 Known gaps (also in [federation-build.md](federation-build.md)):
 
-- A Sideband person known to only one bot as a guest can't be named on
-  the other (roles travel, guests don't). Fix idea: share LXMF people's
-  names with peers like `HEARD` does for MeshCore people.
 - Relays parked on one bot aren't handed to another bot that later hears
   the person.
-- A bot still tries its radio for anyone in its queue, even if it hasn't
-  heard them within `[federation] near_h` (24 h); it should park them
-  straight away.
 - From another bot: no catch-up on re-joining a shared room, no
   `last ROOM`, no `mute`, no room admin.
 - Ann's radio and Ann's Sideband are two people; linking them is an idea,

@@ -153,6 +153,7 @@ queued outbox sent at once.
     still tries MeshCore DM + flood to anyone queued here, even if this
     bot hasn't heard them within `near_h` (the §10.1 rule; plan: park
     straight away instead of sending when not heard within near_h).
+    **(c) done 2026-12-10 09:46** (`1a93692`, see the log).
 - (Times above marked ~ were estimates written before checking the Pi
   clock; the ones below are from `date` on the Pi.)
 - **22:15 M2 + M3 deployed** (`325dbce`) on both Pis: listener restarted
@@ -235,4 +236,25 @@ queued outbox sent at once.
   spec §20 phase 4 status, SESSION_NOTES timeline + commits, README test
   count (354), CLAUDE.md line about federation; the M3 follow-ups (a)-(c)
   and the M4 "not in M4" list.
+- **2026-12-10 09:46 deployed `1a93692`** (listeners restarted on both;
+  One's report acked, RadioManAlpha last heard 09:20):
+  - **M3 follow-up (c) done:** `DeliveryEngine.send()` parks a MeshCore
+    person (reason `not heard here in 24h` / `... in ever`) before a first
+    send or a resume when this radio hasn't heard them within
+    `[federation] near_h`: `last_heard_here()` = max of users.last_heard
+    (DMs), contacts_seen.last_advert, the last ACK (deliveries
+    .delivered_at), and the radio contact's own `last_advert`. They
+    resume through the usual `engine.heard()` (DM/advert), and the check
+    passes then. `_park()` is shared with the no-ACK path. Applies with or
+    without peers (owner's rule). Old suites run with near_h 0; the rule's
+    tests are test_engine §8 (4 cases).
+  - **Gap fixed: LXMF people's names travel.** `handle_lxmf` calls
+    `fed.heard("lxmf:<addr>", name, "rns-net")` (same 30-min throttle);
+    `_heard` makes them a guest via `user_id()` and updates the name while
+    this bot hasn't heard them itself (`last_heard IS NULL`). `where()`
+    ignores rns-net, so LXMF people are still reached from whichever bot
+    has the message. Tests: federation 59, all 362 pass.
+  - Watch for: someone allowed long ago who never adverts and hasn't DMed
+    in a day now waits (parked) instead of being tried. That's the rule;
+    `unpark NAME` sends anyway.
 
