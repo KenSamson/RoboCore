@@ -61,6 +61,63 @@ per bot, and federation (section 4) keeps the bots in step.
 To a bot, Ann's radio and Ann's Sideband are **two different people**
 (two keys), each with their own rights, rooms and current room.
 
+## 2b. From guest to user
+
+Nobody signs up; **an owner lets people in.** Step by step:
+
+```mermaid
+flowchart LR
+  A["New person<br/>DMs a bot (MeshCore)<br/>or messages it (Sideband)"] --> B["guest<br/>info, help only<br/>(1 answer / 30 s)"]
+  B -- "owner: allow NAME" --> C["user<br/>standard list:<br/>rooms, relay, playback,<br/>profile, ..."]
+  B -- "owner: perms NAME cmd,cmd" --> D["user with<br/>their own list"]
+  C -- "deny NAME" --> B
+  C -- "block NAME" --> E["blocked<br/>ignored"]
+  D -- "perms NAME default" --> C
+  E -- "deny NAME" --> B
+```
+
+1. **Be heard.** The person DMs any bot (`help` is enough) from their
+   MeshCore radio, or messages a bot's LXMF address from Sideband. The
+   bot records them as a **guest**: `info` and `help` answer, nothing
+   else (and nothing at all for other commands, to save airtime).
+   MeshCore people should send an **advert** too, so the bot has their
+   full key.
+2. **The owner allows them.** An owner (RadioManAlpha on MeshCore, or the
+   owner's Sideband address) sends `allow NAME` to the bot that heard
+   them. NAME is their radio's advert name or their Sideband name, the
+   start of it, or a key prefix; the bot lists matches if it's unsure.
+   They're now a **user**: the standard list (`[bot] user_commands`):
+   rooms, `@name` relays, `re`, receipts, `last`/`days`, profiles, ...
+   The bot sends them a **welcome** (over their own network) saying what
+   they can do.
+3. **Optional, finer control:** `perms NAME cmd,cmd,...` gives them
+   exactly those commands (plus `info`, `help`); `perms NAME default` goes
+   back to the standard list; `deny NAME` makes them a guest again;
+   `block NAME` makes every bot ignore them. `users` lists who's allowed
+   and blocked.
+4. **Across bots (federation):** the role **travels**. Allowed (or
+   blocked) on RoboCore-Two means the same on RoboCore-One within a
+   heartbeat or so, and their name becomes known there, so people on One
+   can `@` them. Each bot keeps its **own owners**, and a `perms` command
+   list stays on the bot where it was set (only the role travels).
+   If two owners disagree, the **latest change wins**.
+5. **Two networks, two people.** Ann's MeshCore radio and Ann's Sideband
+   are separate entries: allow each one (`allow Ann`,
+   `allow Ann_p`).
+
+What it takes from the person: one message to a bot (plus an advert on
+MeshCore). What it takes from the owner: one `allow`. No passwords, no
+forms. A room or a private channel can still ask for its own password
+on top (`join lobby <pw>`).
+
+**Not built:** self sign-up. The setting `[users] open_signup` (default
+`no`) is reserved for it; the idea is that "yes" would let anyone use
+relays and rooms without being allowed first. It would need limits
+(per-hour relay caps already exist) and probably an owner notice ("new
+user Ann joined") before turning it on. There's also an `admin` role in
+the database (meant for helpers who can allow people but not change the
+bot); no command grants it yet.
+
 ## 3. Waiting for people who are away (one bot)
 
 Everything a bot sends to a person (relays, room posts, playback, notes)
