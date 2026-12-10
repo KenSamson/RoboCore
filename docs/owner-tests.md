@@ -170,3 +170,19 @@ Needs Geeks on both phones (user guide §1–2: scan the QR from the PC).
 When you've done a section, tell the assistant which boxes failed (or "all
 fine"). It checks the logs, fixes what's needed, and marks the section
 verified in HANDOFF §7.
+
+## Federation follow-ups (built 2026-12-10, test later)
+
+Needs a shared room at One (`rset fedtest federate yes`) and someone who
+talks to it through RoboCore-Two (Sideband to Two works now; MeshCore
+through Two needs its radio).
+
+| | Do | Expect |
+|---|---|---|
+| [ ] | From Two: `mute fedtest 1h`, then someone posts in fedtest on One | no post for you; `mute fedtest off` brings them back |
+| [ ] | From Two: `leave fedtest`; two posts on One; `join fedtest` | "2 missed post(s) coming", then both posts, through Two |
+| [ ] | From Two: `last fedtest 5` | the posts, oldest first, then "end of fedtest"; `stop` on Two cancels the rest |
+| [ ] | From Two as a plain member: `rset fedtest readonly on` | "Only fedtest's owners can change it" |
+| [ ] | From Two as fedtest's owner: `rset fedtest readonly on`, then `off` | done, the answer comes through Two |
+| [ ] | Post in fedtest on One with a member near Two who is off (needs Two's radio) | a second summary: `fedtest #n via Two: 0/1 delivered (NAME held)` |
+| [ ] | Someone parked on One, then heard by Two (advert near Two; needs Two's radio) | their waiting relay comes from Two, with its original time; your receipt comes back |
