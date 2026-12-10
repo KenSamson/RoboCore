@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (295 cases in
+**Test without airtime first: `python tests/run_tests.py`** (297 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -270,7 +270,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 295 cases in 8 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 297 cases in 8 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -317,10 +317,9 @@ RoboCore-One / RoboCore-Two; the owner's LXMF address is an owner.
 **LXMF transport in the delivery engine** (21:10, state v8): playback,
 rooms, relay both ways between MeshCore and LXMF, receipts and welcomes
 reach LXMF people; `allow`/`perms` find them by name. Verified from
-Sideband + RadioManAlpha 21:14–21:19. **C1 is done** except: long room
-posts from Sideband are refused over the MeshCore size (relays are split
-since 21:30, not yet tested on air), and
-an LXMF person and a MeshCore person are two users even when they're the
+Sideband + RadioManAlpha 21:14–21:19. **C1 is done.** Long relays (21:30)
+and room posts (21:40) are split into numbered parts for MeshCore people
+(not yet tested on air). An LXMF person and a MeshCore person are two users even when they're the
 same human (linking them is an idea, not planned). RoboCore-Two's listener runs
 without a radio since 21:00 and answers LXMF commands.
 
@@ -341,9 +340,9 @@ open questions.
    a separate service (`lxmf_bot.py`) instead of `rns_bridge.py` inside
    the listener; LXMF people are users (`kind = 'lxmf'`, `users.addr`),
    go through the same command handler and the delivery engine; dedup by
-   LXMF message hash. Long relays to MeshCore people are split (§12; spec
-   question 8 answered for relays; **room posts are still refused** over
-   the MeshCore size). Still to test on air: a long Sideband relay, and
+   LXMF message hash. Long relays and room posts are split into numbered
+   parts (§12, §13; spec question 8 answered). Still to test on air: a
+   long Sideband relay and room post (owner-tests.md §2, §3), and
    one side offline for a long time (parking over LXMF is covered by tests).
 2. **Phase 4, federation (bot ↔ bot over LXMF).** Needs a **second
    RoboCore**: one of the owner's other machines with a companion radio,

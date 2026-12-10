@@ -565,9 +565,10 @@ your post. Everyone else in lobby gets:
 Bot → each member:  [lobby] Alice: Anyone on 2m tonight?
 ```
 
-A post can be about 125 characters. A longer one is refused, not split,
-so nothing arrives half-sent:
-`Too long for lobby: 140 bytes, 125 max. Not sent.`
+A post can be about 125 characters. A longer one (easy to type in
+Sideband) goes as numbered posts, in order: `[lobby] Ann: ... (1/3)`,
+`(2/3)`, `(3/3)`. More than 4 parts is refused:
+`Too long for lobby: 600 bytes; at most 4 parts of ~125 bytes. Not sent.`
 
 If someone couldn't be reached, the bot tells you once everyone's copy
 has been dealt with: `lobby #42: 4/5 delivered (Carol held)`. Carol still
