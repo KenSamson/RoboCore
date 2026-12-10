@@ -76,7 +76,7 @@ queued outbox sent at once.
 - [x] M4 federated rooms (built + deployed 22:23; not tested on air)
 - [x] Deployed to both Pis, peered (22:07); hellos/heartbeats verified
 - [ ] On-air tests (owner, 2026-12-10): relay via Two, federated room
-- [ ] Docs: HANDOFF §15, user guide, spec status, SESSION_NOTES
+- [x] Docs: HANDOFF §15, user guide, spec status, SESSION_NOTES, README, system-overview (2026-12-09 22:27–22:40)
 
 ## Log
 
