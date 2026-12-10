@@ -128,6 +128,16 @@ ok(uid and uid[0][1] == "guest" and uid[0][2] is None and FB.heard_by(uid[0][0])
 before = state(A, "SELECT count(*) FROM fed_out WHERE type = 'HEARD'")[0][0]
 FA.heard(K["Carol"], "Carol"); FA.heard("short", "x")
 ok(state(A, "SELECT count(*) FROM fed_out WHERE type = 'HEARD'")[0][0] == before, "same person again within 30 min: not sent")
+LX = "lxmf:" + "f" * 32
+FA.heard(LX, "Bob_p", "rns-net"); pump()
+bob = state(B, "SELECT kind, name, role, last_heard FROM users WHERE addr = ?", LX)
+ok(bob == [("lxmf", "Bob_p", "guest", None)], "a Sideband person who messaged One: Two knows them by name (a guest)", bob)
+ok(FB.route(LX) is None, "... and Two still reaches them itself (LXMF people are reached from here)")
+FA.heard_sent.clear(); FA.heard(LX, "Bob phone", "rns-net"); pump()
+ok(state(B, "SELECT name FROM users WHERE addr = ?", LX)[0][0] == "Bob phone", "a new name follows while Two hasn't heard them itself")
+B.state.execute("UPDATE users SET last_heard = 1, name = 'Bobby' WHERE addr = ?", (LX,))
+FA.heard_sent.clear(); FA.heard(LX, "Other", "rns-net"); pump()
+ok(state(B, "SELECT name FROM users WHERE addr = ?", LX)[0][0] == "Bobby", "once Two has heard them itself, its own name wins")
 
 # --- M3: relays to people near another bot ---
 from delivery import DeliveryEngine

@@ -138,6 +138,8 @@ class DeliveryEngine:
         self.keep_done_s = g("delivery", "keep_done_h", 48) * 3600
         self.late_after_s = g("delivery", "late_after_s", 300)
         self.max_bytes = g("messages", "max_reply", 150)
+        # spec 10.1: the radio is only used for people it heard lately
+        self.near_s = max(0, g("federation", "near_h", 24)) * 3600
 
     def settings_text(self) -> str:
         return (f"tick={self.tick:g}s inflight={self.max_inflight} "
@@ -395,6 +397,30 @@ class DeliveryEngine:
 
     # ---------- sending ----------
 
+    def last_heard_here(self, uid: int, pubkey: str) -> int:
+        """When this bot's radio last heard someone: a DM (users.last_heard),
+        an advert (contacts_seen) or an ACK (deliveries.delivered_at)."""
+        row = self.sql.execute(
+            "SELECT MAX(COALESCE((SELECT last_heard FROM users WHERE id = ?), 0),"
+            " COALESCE((SELECT MAX(last_advert) FROM contacts_seen WHERE pubkey = ?), 0),"
+            " COALESCE((SELECT MAX(delivered_at) FROM deliveries WHERE recipient_id = ?"
+            "  AND transport = 'meshcore'), 0))", (uid, pubkey, uid)).fetchone()
+        return int(row[0] or 0)
+
+    def _park(self, did: int, d: dict, why: str) -> None:
+        """Stop sending to this person; everything waits until they're heard."""
+        prefix = (d["pubkey"] or "")[:12]
+        self._update(did, state="parked", attempts=0, next_try_at=None, last_error=why)
+        self.sql.execute("UPDATE users SET parked = 1 WHERE id = ?", (d["recipient_id"],))
+        waiting = self.sql.execute(
+            "SELECT count(*) FROM deliveries WHERE recipient_id = ? AND state IN "
+            "('queued', 'parked')", (d["recipient_id"],)).fetchone()[0]
+        self.log(f"   {d['name']} parked ({why}): {waiting} message(s) wait until heard again")
+        self.db.event("queue", "sys", peer_name=d["name"], peer_key=prefix,
+                      text=f"parked {d['name']}: {waiting} waiting ({why})",
+                      info={"delivery": did})
+        self._relay_event(d, "held")
+
     async def send(self, did: int) -> None:
         """Send attempt number `attempts` of a delivery (0 = first)."""
         d = self._row(did)
@@ -411,6 +437,16 @@ class DeliveryEngine:
             except Exception as exc:
                 self.log(f"-> {d['name']}: couldn't put back on the radio: {exc}")
         name = contact["adv_name"] if contact else d["name"]
+        if n == 0 and self.park and self.near_s:
+            heard = max(self.last_heard_here(d["recipient_id"], d["pubkey"] or ""),
+                        int((contact or {}).get("last_advert") or 0))  # the radio's own record
+            if time.time() - heard > self.near_s:  # not near this radio: no airtime
+                self._park(did, d, "not heard here in "
+                           + (f"{self.near_s // 3600}h" if heard else "ever"))
+                self._room_progress(d)
+                if self.wake is not None:
+                    self.wake.set()
+                return
         now = time.time()
         late = (self.late_after_s > 0 and d["kind"] not in NO_LATE_PREFIX
                 and now - d["created_at"] > self.late_after_s)
@@ -502,17 +538,7 @@ class DeliveryEngine:
             self.codes.pop(c, None)
         if self.park:
             # keep the timestamp and codes: a late ACK still counts
-            self._update(did, state="parked", attempts=0, next_try_at=None,
-                         last_error="no ack")
-            self.sql.execute("UPDATE users SET parked = 1 WHERE id = ?", (d["recipient_id"],))
-            waiting = self.sql.execute(
-                "SELECT count(*) FROM deliveries WHERE recipient_id = ? AND state IN "
-                "('queued', 'parked')", (d["recipient_id"],)).fetchone()[0]
-            self.log(f"   {d['name']} parked: {waiting} message(s) wait until heard again")
-            self.db.event("queue", "sys", peer_name=d["name"], peer_key=prefix,
-                          text=f"parked {d['name']}: {waiting} waiting",
-                          info={"delivery": did})
-            self._relay_event(d, "held")
+            self._park(did, d, "no ack")
         else:
             self._update(did, state="failed", last_error="no ack")
         self._room_progress(d)

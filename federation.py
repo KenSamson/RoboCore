@@ -368,8 +368,10 @@ class Federation:
     # ---------- heard (M2) ----------
 
     def heard(self, key: str, name: str, how: str = "meshcore") -> None:
-        """This bot heard someone over its radio (DM or advert)."""
-        if self.sql is None or len(key or "") != 64:
+        """This bot heard someone: over its radio (DM or advert), or an LXMF
+        person messaged it (how 'rns-net'; peers learn their name, so they
+        can be named in @relays and rooms there too)."""
+        if self.sql is None or not _key_ok(key or ""):
             return
         now = time.time()
         if now - self.heard_sent.get(key, 0) < HEARD_EVERY_S:
@@ -381,12 +383,16 @@ class Federation:
 
     def _heard(self, bot: dict, msg: dict) -> None:
         key, name, how = str(msg.get("key") or ""), str(msg.get("name") or ""), msg.get("how") or "meshcore"
-        if len(key) != 64 or how not in ("meshcore", "rns-radio", "rns-net"):
+        if not _key_ok(key) or how not in ("meshcore", "rns-radio", "rns-net"):
             return
-        # known person or a new one (a guest here; last_heard stays ours only)
-        self.sql.execute("INSERT INTO users (kind, pubkey, name, role) VALUES ('meshcore', ?, ?, 'guest')"
-                         " ON CONFLICT(pubkey) DO NOTHING", (key, name or key[:12]))
-        uid = self.sql.execute("SELECT id FROM users WHERE pubkey = ?", (key,)).fetchone()[0]
+        # known person or a new one (a guest here; last_heard stays ours only).
+        # Their name follows the peer's while this bot hasn't heard them itself.
+        uid = self.user_id(key, name)
+        if uid is None:
+            return
+        if name:
+            self.sql.execute("UPDATE users SET name = ? WHERE id = ? AND last_heard IS NULL AND name != ?",
+                             (name[:40], uid, name[:40]))
         self.sql.execute("INSERT INTO fed_heard (user_id, bot_id, how, at) VALUES (?, ?, ?, ?)"
                          " ON CONFLICT(user_id, bot_id, how) DO UPDATE SET at = MAX(at, excluded.at)",
                          (uid, bot["id"], how, int(msg.get("at") or time.time())))

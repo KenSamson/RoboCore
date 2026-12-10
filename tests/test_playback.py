@@ -14,6 +14,7 @@ from delivery import DeliveryEngine, short_time
 import playback as P
 
 db = RoboDB(log=lambda m: None); assert db.open()
+db.set("federation", "near_h", "0", "t")  # the near_h rule is tested in test_engine
 db.sync_radio("RoboCore-One", "/dev/x", {})
 chans = {0: "Public", 1: "#test", 2: "Geeks", 3: "#quiet"}
 db.sync_channels(chans)

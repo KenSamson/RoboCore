@@ -1827,6 +1827,7 @@ async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
     prefix = LXMF_PREFIX + peer
     log(f"<- {name} (lxmf {peer[:12]}): {redact(text)!r}")
     engine.heard(LXMF_PREFIX + peer)  # resumes their parked messages, if any
+    fed.heard(LXMF_PREFIX + lxmfq.addr(peer), name, "rns-net")  # peers learn their name
     word = text.split()[0].lower() if text else ""
     if text.startswith(">") and len(text) > 1:
         word = "post"

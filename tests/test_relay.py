@@ -50,6 +50,7 @@ res = []
 def ok(c, m, g=""): print(("PASS " if c else "FAIL ") + m + (f"\n     {g!r}" if g != "" else "")); res.append(bool(c))
 async def main():
     L.db.open(); L.db.set("logging", "tsv", "no", "t")
+    L.db.set("federation", "near_h", "0", "t"); L.engine.load_settings()  # the near_h rule has its own tests (test_engine)
     for f, v in [("tick_ms", "50"), ("retry_after_s", "1"), ("flood_after_s", "1"), ("park_after_s", "1")]:
         L.db.set("delivery", f, v, "t")
     L.db.set("bot", "user_commands", "ping, info, help, me, relay, re, receipts", "t")

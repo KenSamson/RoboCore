@@ -36,6 +36,7 @@ class Radio:
 R = Radio(); mc = types.SimpleNamespace(commands=R, get_contact_by_key_prefix=R.get_contact_by_key_prefix)
 
 db = RoboDB(log=lambda m: None); assert db.open()
+db.set("federation", "near_h", "0", "t")  # off for the old cases; the rule is tested at the end
 for f,v in [("tick_ms","200"),("retry_after_s","1"),("flood_after_s","1"),("park_after_s","1")]:
     db.set("delivery", f, v, "test")
 E = DeliveryEngine(db, log, msglog); R.engine = E
@@ -133,6 +134,27 @@ async def main():
     db.state.execute("UPDATE messages SET expires_at = 1")
     E2.last_house = 0; await asyncio.sleep(0.5)
     res.append(ok(states().get("expired",0) >= 4 and not states().get("queued") and not states().get("inflight"), f"expired: {states()}"))
+    # 8. spec 10.1: the radio is only used for people heard here within near_h
+    db.state.execute("DELETE FROM deliveries"); E2.waits=[1,1,1]
+    db.set("federation", "near_h", "24", "t"); E2.load_settings()
+    KEYS["Eve"] = "e" * 64; R.ackers = {"Eve"}; R.sent.clear()
+    def eve(): return db.state.execute("SELECT d.state, d.last_error FROM deliveries d JOIN users u ON u.id = d.recipient_id"
+                                       " WHERE u.pubkey = ? ORDER BY d.id DESC LIMIT 1", (KEYS["Eve"],)).fetchone()
+    q("Eve", "hello eve", "dm"); await asyncio.sleep(1)
+    res.append(ok(eve() == ("parked", "not heard here in ever") and not R.sent, f"never heard here: parked, nothing on air {eve()}"))
+    db.user_heard(KEYS["Eve"], "Eve"); E2.heard(KEYS["Eve"])
+    await until(lambda: eve()[0] == "acked")
+    res.append(ok([t for n, t, *_ in R.sent if n == "Eve"] == ["hello eve"], "heard (a DM): resumed and delivered"))
+    old = int(time.time()) - 25 * 3600
+    db.state.execute("UPDATE users SET last_heard = ? WHERE pubkey = ?", (old, KEYS["Eve"]))
+    db.state.execute("UPDATE deliveries SET delivered_at = ?", (old,)); R.sent.clear()
+    q("Eve", "a day later", "dm"); await asyncio.sleep(1)
+    res.append(ok(eve() == ("parked", "not heard here in 24h") and not R.sent, f"last heard 25 h ago: parked {eve()}"))
+    real = mc.get_contact_by_key_prefix
+    mc.get_contact_by_key_prefix = lambda p: dict(real(p) or {}, last_advert=int(time.time()))
+    E2.heard(KEYS["Eve"]); await until(lambda: eve()[0] == "acked")
+    res.append(ok(True, "the radio's own last_advert counts as heard"))
+    db.set("federation", "near_h", "0", "t"); E2.load_settings()
     task.cancel()
     print(f"\n{sum(res)}/{len(res)} passed")
 asyncio.run(main())
