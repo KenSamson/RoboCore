@@ -795,6 +795,7 @@ databases could also live in RAM-backed caches; not needed on the Zero.
 
 - Gunicorn binds to the LAN; the router forwards nothing to it. If remote
   access is ever wanted: Tailscale (or similar), never a port forward.
+  **Update (2026-12-10):** the owner's plan is a Cloudflare Tunnel; see 22.12.
 - **Plain HTTP for now** (owner, 2026-12-10): `http://RoboCore-One.local:8080`.
   Passwords then cross the home Wi-Fi unencrypted (the Wi-Fi's own WPA2
   encryption still covers the air), which is acceptable on a home network.
@@ -1320,3 +1321,169 @@ like the rest (and added to [testing-guide.md](testing-guide.md)).
 
 W1 and W2 are useful on their own (STATREPs over the mesh, no web at
 all), so they come first.
+
+### 22.12 From outside the home: Cloudflare Tunnel, and peers on the internet (design, not built)
+
+The owner's ask (2026-12-10): reach the web pages from anywhere with a
+real domain and certificate on Cloudflare's free plan, federate with
+RoboCore Pis both on the home network and out on the internet, and
+perhaps move RoboCore-One to a Pi 5. This replaces 22.3's "Tailscale,
+never a port forward" for the web: a tunnel isn't a port forward
+(nothing on the router opens), so 22.3's spirit holds.
+
+#### 22.12.1 Two separate paths
+
+| | Web pages | Federation (bot to bot) |
+|---|---|---|
+| Carried by | HTTPS → Cloudflare → `cloudflared` on the Pi → Gunicorn | LXMF over Reticulum (`rnsd`) |
+| Needs Cloudflare? | yes (domain, certificate, tunnel) | **no** |
+| Works today | home network only | **already over the internet**: One and Two reach each other through public Reticulum TCP nodes, not the LAN |
+
+Federation never goes through Cloudflare: a Reticulum link is end-to-end
+encrypted between the bots' identities, needs no domain, and Cloudflare's
+free tunnel carries HTTP, not Reticulum. So "peers on the internet" is
+mostly already built (22.12.6 says what's missing).
+
+#### 22.12.2 How the web gets out
+
+- **Domain** on Cloudflare (Cloudflare Registrar sells at cost). A `.us`
+  name can't hide the owner's contact details (the registry forbids
+  WHOIS privacy) and needs a US nexus; `.net` / `.org` / `.com` can be
+  hidden for free. The owner's choice.
+- **One hostname per Pi**: `one.DOMAIN`, `two.DOMAIN`, and for owner pages
+  `one-admin.DOMAIN` (22.12.4). A friend's Pi gets `NAME.DOMAIN` with its
+  own tunnel (its token works only for that tunnel), or uses its own domain.
+- **`cloudflared`** (official arm64 `.deb`), as a systemd service with a
+  token, installed by the owner (sudo). The token lives in
+  `~/RoboCore/secrets/cloudflared.token` (mode 600), never in git, never
+  printed. It forwards to `http://127.0.0.1:8080`. Memory: ~30–50 MB
+  expected; One had ~157 MB available (2026-12-10); measure after install.
+- **TLS** ends at Cloudflare. The tunnel to the Pi is encrypted, but
+  Cloudflare sees what crosses it (passwords, codes, STATREPs) in the
+  clear. Accepted, and said in the user guide.
+- **Cloudflare Access** (free up to 50 users) protects `one-admin.DOMAIN`:
+  an email one-time PIN, allowed emails = the owners'. Optional later: the
+  whole public hostname too (then only listed emails can open anything).
+
+#### 22.12.3 Telling home from outside (the code change that matters)
+
+Today `lan_ok()` lets private addresses **and loopback** in. `cloudflared`
+on the Pi connects from 127.0.0.1, so without a change **every internet
+visitor would look like home**. New rule, decided per request in
+`before_request` and kept in `g.where`:
+
+| Comes from | `g.where` | Visitor's address (`g.ip`) |
+|---|---|---|
+| a private / link-local address, not loopback | `home` | `remote_addr`; any `CF-Connecting-IP` it sends is **ignored** |
+| loopback, `[web] tunnel` = yes | `outside` | `CF-Connecting-IP` (Cloudflare sets it; only `cloudflared` can be loopback) |
+| loopback, `[web] tunnel` = no (default) | `home` | 127.0.0.1 (as today) |
+| anything else (a public address) | refused 403 "Home network only." (as today) | — |
+
+- Only someone on the Pi itself can connect from loopback, so the header
+  can't be forged from the LAN or the internet. Tools on the Pi
+  (`check_live.sh`) count as outside once the tunnel is on; they only
+  open public pages.
+- Gunicorn keeps one bind. (Its `SERVER_PORT` follows the `Host` header,
+  so a second port can't be trusted to mark tunnel traffic.)
+- Everything that uses the address uses `g.ip`: the anonymous STATREP
+  limit, sign-in events, `web.log` lines, the sessions list on Me. Without
+  this, the whole internet would share one "127.0.0.1" limit.
+- `g.secure` is true for `outside` (the browser is on HTTPS), so cookies
+  get `Secure`; responses to `outside` also send
+  `Strict-Transport-Security`.
+
+#### 22.12.4 What may be opened from outside
+
+Every page gets an audience (one table in `app.py`, tested so no route is
+missed):
+
+| Audience | Pages | From outside |
+|---|---|---|
+| public | Home, Board, Sign in, Code, Setup, Reset, Send a STATREP (signed out) | yes, if `[web] outside` is `public` or `members` |
+| members | Me, Profile, STATREP, Same, History, sign out | yes, if `[web] outside` = `members` |
+| detail | STATREPs: Matrix, Reports in, Review, Enter, Link | only on the admin hostname |
+| owner | Owner hub, People, Person, Fields, Seen, Traffic, Channels and rooms, history, System, Settings, Audit, delete | only on the admin hostname |
+
+- `[web] outside` = `off` (default: the tunnel answers "Home network
+  only."), `public`, or `members`.
+- **Admin hostname**: `[web] admin_host` (e.g. `one-admin.DOMAIN`).
+  Detail/owner pages from outside are served only when the `Host` is
+  that name. Cloudflare routes by host name and Access guards that host,
+  so reaching it means passing Access *and* our password + mesh code.
+  Later hardening: check Access's signed `Cf-Access-Jwt-Assertion` header
+  against the team's public keys (`[web] access_team`, `access_aud`).
+- **Signed-out STATREPs from outside**: `[web] outside_anonymous` (default
+  **no**: outside visitors must sign in). With yes, the 6-an-hour limit
+  per visitor address applies, plus a total of `[web]
+  outside_anonymous_per_day` (default 30), and owners delete spam on Review.
+- **Sign-in from outside**: as at home (password, then a code by DM). New:
+  a per-address limit on wrong passwords (`[web] outside_fails_per_hour`,
+  default 10), so a stranger can't keep locking an owner's account (the
+  15-minute lock per account stays). A trusted browser from outside lasts
+  `[web] outside_trust_days` (default 7) instead of 30.
+- Sign-in events and `web.log` say `outside` and the visitor's address,
+  so the Audit page shows who came from where.
+
+#### 22.12.5 Settings (all new, `[web]`)
+
+| Field | Default | Meaning |
+|---|---|---|
+| `tunnel` | no | loopback traffic is the tunnel (22.12.3) |
+| `outside` | off | off / public / members (22.12.4) |
+| `admin_host` | (empty) | hostname that may serve detail and owner pages from outside |
+| `outside_anonymous` | no | signed-out STATREPs from outside |
+| `outside_anonymous_per_day` | 30 | cap on them |
+| `outside_fails_per_hour` | 10 | wrong passwords per visitor address |
+| `outside_trust_days` | 7 | trusted-browser days from outside |
+| `access_team`, `access_aud` | (empty) | later: verify the Access token |
+
+Settings shows them read-only except `outside_anonymous` and the
+numbers; `tunnel`, `outside` and `admin_host` change with
+`set_config.py` on the Pi, so a web session can't open the bot to the
+internet.
+
+#### 22.12.6 Peers on the home network and on the internet
+
+- **Internet peers work now**: on the new Pi, follow
+  [new-pi-setup.md](new-pi-setup.md) (Reticulum with the public TCP
+  nodes), then `peer add` on both sides. Nothing from Cloudflare.
+- **Home-network peers**: add Reticulum's `AutoInterface` on each Pi's
+  `~/.reticulum/config` (the owner edits; it's outside git) so bots on
+  the same LAN find each other directly: faster, and federation keeps
+  working when the internet is down. The TCP nodes stay for everyone
+  else.
+- **Peers run by other people** need a new trust level. Today every peer
+  is trusted fully: allow / deny / block from any peer changes this bot's
+  people ("latest change wins"). New: `peer add TAG ADDR partner`
+  (`bots.trust = 'partner'`). A partner shares HEARD, relays, shared
+  rooms and receipts, but its **ROLE / ROLES are ignored** (logged), and
+  ours aren't sent to it. Existing peers stay `peer` (full). `peers`
+  shows the level.
+- Tests: a partner's ROLE is refused; relays and rooms still work; a
+  `peer` still shares roles.
+
+#### 22.12.7 Moving One to a Pi 5
+
+Nothing here depends on the Pi model. A Pi 5 (arm64, same OS) has
+plenty of memory for `cloudflared`, Gunicorn and Reticulum together. To
+keep everyone's view of the bot unchanged, move: `~/RoboCore/data/`
+(both DBs, from a fresh `backup_db.py`), `~/RoboCore/secrets/` (LXMF
+identity, so the LXMF address and every `peer add` stay valid; channel
+keys; web secret, so web accounts and trusted browsers keep working),
+`~/.reticulum/` (Reticulum identity), the radio (same name), and the
+tunnel token (or make a new one). Hostname `RoboCore-One` again. Then
+`check_setup.sh` and `check_live.sh`. A step-by-step goes into
+new-pi-setup.md when it happens.
+
+#### 22.12.8 Build order
+
+| Step | Delivers | Owner does |
+|---|---|---|
+| X1 | `g.where` / `g.ip`, page audiences, `[web] tunnel` / `outside` / `admin_host`, cookies and HSTS for outside, per-address sign-in limit, outside trust days, anonymous-from-outside switch and daily cap; tests that fake the tunnel (loopback + `CF-Connecting-IP`) and a LAN visitor forging the header | nothing |
+| X2 | domain, tunnel, `cloudflared` service, Access on the admin host; `check_live.sh` / `check_setup.sh` learn about `cloudflared` (running, connected) | buy the domain, make the tunnel and Access app in the dashboard, run the install commands I give (sudo), put the token in `secrets/` |
+| X3 | turn on: `tunnel yes`, `outside public` first, then `members`, then `admin_host` | try each from a phone off Wi-Fi |
+| X4 | `partner` trust level for peers run by others | — |
+| X5 | `AutoInterface` for home-network peers | edit `~/.reticulum/config` on each Pi (I give the lines) |
+| X6 | later: verify the Access JWT | Access team name and AUD tag |
+
+X1 is safe to deploy before X2: with `[web] tunnel` = no nothing changes.

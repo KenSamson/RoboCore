@@ -248,6 +248,17 @@ on air; `unpark` over the mesh; resume triggered by an advert
 the bot's `!info` answer there; roles with a real second person; rnsd
 across a reboot; radio clock after full power loss.
 
+## 7z. Next up: reaching the Pis from outside (design, 2026-12-10)
+
+Spec §22.12: web pages through a Cloudflare Tunnel (free plan; domain
+the owner buys), page audiences, home vs outside decided from loopback +
+`CF-Connecting-IP` (today loopback counts as home, so **don't run
+`cloudflared` before X1 is built**), an admin hostname behind Cloudflare
+Access, a `partner` trust level for peers run by other people, and
+`AutoInterface` for home-network peers. Federation already crosses the
+internet over Reticulum; it never goes through Cloudflare. Build order
+X1-X6; X1 changes nothing until `[web] tunnel` = yes.
+
 ## 8. What's next (plan as of 2026-12-09, 15:35)
 
 Phases 0–2 of the spec are built: the delivery engine, playback,
