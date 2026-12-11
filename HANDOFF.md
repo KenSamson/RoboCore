@@ -288,7 +288,10 @@ the newest 50 posts it passed on (schema v14 `shared_seen`,
 for more, `last net@Two` over the mesh. **T3 built 2026-12-10**: channel
 pages (read as `last`, through the listener: schema v15 lets
 `web_actions` be a `read`, whose answer the web deletes once shown; post
-box where an owner allowed web posts). Left: T4 (join / leave from the
+box where an owner allowed web posts). **Verified live 2026-12-10**: the
+owner posted to a room (Sideband got it) and to #test from the web (web
+posts turned on for #test; heard on the owner's phone in the channel).
+Left: T4 (join / leave from the
 web; full shared-room history from the home bot).
 **Designed 2026-12-10: spec §22.13** (the web queues a request in
 `web_actions`, the listener runs it through the mesh code paths; channels
