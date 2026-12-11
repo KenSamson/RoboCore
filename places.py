@@ -1,8 +1,10 @@
 """Where people have been (owner's ask 2026-12-10).
 
-Positions come only from people whose own radio shares them: a MeshCore
-advert with a location, or a telemetry answer the owner asked for (their
-radio has to allow telemetry/location for the bot). Each stay at one place
+Positions come only from people whose own device shares them: a MeshCore
+advert with a location, a telemetry answer the owner asked for (their
+radio has to allow telemetry/location for the bot), or the location
+Sideband attaches to a message when its telemetry sharing is on (key
+`lxmf:<address>`). Each stay at one place
 is one row of `positions` (first_at .. last_at, times heard); moving more
 than `[places] same_m` (100 m) starts a new row, so the rows say whether
 someone stays put. Owners only (web Person and Seen pages, `where NAME`);
@@ -13,7 +15,8 @@ from __future__ import annotations
 import math
 import time
 
-SOURCES = ("advert", "telemetry", "self")
+SOURCES = ("advert", "telemetry", "sideband", "self")
+LXMF = "lxmf:"
 
 
 def has_loc(lat, lon) -> bool:
@@ -51,11 +54,13 @@ def bearing(lat1, lon1, lat2, lon2) -> str:
 def record(db, pubkey: str, lat, lon, source: str, alt=None, at: int | None = None) -> int | None:
     """Note a position: extends the current stay, or starts a new one.
     Returns the row id (None if there's no position)."""
-    if db.state is None or len(pubkey or "") != 64 or not has_loc(lat, lon) or source not in SOURCES:
+    key = pubkey or ""
+    ok_key = len(key) == 64 or (key.startswith(LXMF) and len(key) == len(LXMF) + 32)
+    if db.state is None or not ok_key or not has_loc(lat, lon) or source not in SOURCES:
         return None
     at = int(at or time.time())
     same = db.get_int("places", "same_m", 100) / 1000
-    uid = db.state.execute("SELECT id FROM users WHERE pubkey = ?", (pubkey,)).fetchone()
+    uid = db.state.execute("SELECT id FROM users WHERE addr = ?", (key,)).fetchone()
     last = db.state.execute("SELECT id, lat, lon FROM positions WHERE pubkey = ? ORDER BY last_at DESC, id DESC"
                             " LIMIT 1", (pubkey,)).fetchone()
     if last and km_between(last[1], last[2], lat, lon) <= same:

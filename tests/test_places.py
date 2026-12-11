@@ -99,7 +99,7 @@ async def main():
 
     # --- where NAME (owner), telemetry kept ---
     r, m = await dm("Owner", "where Bob", wait=2.5)
-    ok(r.startswith("Bob: " + places.grid(45.20, 10.08)) and "km" in r and "asking their radio" in r, "where Bob: last place at once, then asks", r)
+    ok(r.startswith("Bob (advert") and "45.20000,10.08000 " + places.grid(45.20, 10.08) in r and "km N of me" in r and "asking their radio" in r, "where Bob: last place at once, then asks", r)
     later = got("Owner", m)
     ok(R.asked[-1:] == ["Bob"] and any(t_.startswith("Bob Telemetry: 45.05000,10.05000") for t_ in later),
        "the telemetry answer comes to the owner", later)
@@ -107,7 +107,49 @@ async def main():
     r, m = await dm("Owner", "where Carol", wait=2.5)
     ok(any("no telemetry reply" in t_ and "allow telemetry" in t_ for t_ in got("Owner", m)), "no answer: told their radio must allow it", got("Owner", m))
     r, _ = await dm("Bob", "where Carol", wait=2.5); ok(r.startswith("You") and "Carol" not in r and "asking telemetry" in r, "where NAME is owners only: a user gets their own", r)
-    r, _ = await dm("Owner", "where Nobody"); ok("No MeshCore contact" in r, "unknown name", r)
+    r, _ = await dm("Owner", "where Nobody"); ok("No contact" in r, "unknown name", r)
+
+    # --- Sideband: the location in its telemetry; where over LXMF ---
+    import struct, lxmfq
+    def sb(lat, lon, alt=250.0):  # as Sideband packs its location sensor
+        return {2: [struct.pack("!i", round(lat * 1e6)), struct.pack("!i", round(lon * 1e6)),
+                    struct.pack("!i", round(alt * 1e2)), struct.pack("!I", 0), struct.pack("!i", 0),
+                    struct.pack("!H", 500), int(time.time())]}
+    loc = lxmfq.sideband_location(sb(45.03, 10.02))
+    ok(loc and abs(loc[0] - 45.03) < 1e-6 and abs(loc[1] - 10.02) < 1e-6 and abs(loc[2] - 250) < 0.01,
+       "Sideband's packed location decoded", loc)
+    try:
+        from RNS.vendor import umsgpack
+        ok(lxmfq.sideband_location(umsgpack.packb(sb(45.03, 10.02)))[:2] == loc[:2], "...from the msgpack bytes of the field")
+    except ImportError:
+        print("NOTE RNS isn't installed here: msgpack case skipped")
+    ok(lxmfq.sideband_location(b"junk") is None and lxmfq.sideband_location({1: 5}) is None
+       and lxmfq.sideband_location(sb(0, 0)) is None, "no location, junk or 0,0: nothing")
+    ken = "lxmf:" + "a" * 32
+    L.engine.user_id(ken, "Ken_p")
+    db.set("lxmf", "owner_address", "a" * 32, "t")
+    async def lx(text, peer="a" * 32, name="Ken_p", wait=0.0):
+        mark = db.state.execute("SELECT count(*) FROM messages").fetchone()[0]
+        with contextlib.redirect_stdout(LOGBUF):
+            r_ = await L.handle_lxmf(mc, {"id": 0, "peer": peer, "text": text, "name": name})
+            await asyncio.sleep(wait)
+        later = [t_ for (t_,) in db.state.execute("SELECT m.text FROM messages m JOIN deliveries d ON d.message_id = m.id"
+                 " JOIN users u ON u.id = d.recipient_id WHERE u.lxmf_hash = ? ORDER BY m.created_at, d.id", ("a" * 32,))]
+        return r_, later
+    r, _ = await lx("where")
+    ok("No position from your Sideband yet" in r and "telemetry" in r, "Sideband where with no position: how to turn it on", r)
+    places.record(db, ken, *loc[:2], "sideband", loc[2])
+    r, _ = await lx("where")
+    ok(r.startswith("You (sideband") and "45.03000,10.02000" in r and " of me" in r, "Sideband where: lat/long, grid, from the bot", r)
+    r, later = await lx("where Bob", wait=2.5)
+    ok(r.startswith("Bob (") and "of me" in r and " of you" in r and "asking their radio" in r,
+       "owner on Sideband: where Bob gives lat/long, from the bot and from you", r)
+    ok(any(t_.startswith("Bob Telemetry: 45.05000,10.05000") and " of you" in t_ for t_ in later),
+       "...and Bob's radio's answer comes back on Sideband, with the distance from you", later[-1:])
+    r, _ = await lx("where Ken_p")
+    ok(r.startswith("Ken_p (sideband") and "45.03000" in r, "where NAME for a Sideband person: their Sideband position", r)
+    r, _ = await lx("where Bob", peer="d" * 32, name="Dora_p")
+    ok(not r or "Bob" not in r, "a Sideband guest gets nothing about Bob", r)
 
     # --- airtime command (owner) ---
     r, _ = await dm("Owner", "airtime"); ok(r.startswith("Airtime last 10 min:") and "of 60s" in r and "each person 20s" in r, "airtime: the radio's use", r)
@@ -118,7 +160,7 @@ async def main():
     # --- the radio gone: owners told over Sideband; DB size in the report ---
     db.set("lxmf", "owner_address", "a" * 32, "t")
     def notes(): return [t_ for (t_,) in db.state.execute("SELECT m.text FROM messages m JOIN deliveries d ON d.message_id = m.id"
-                                                          " JOIN users u ON u.id = d.recipient_id WHERE u.lxmf_hash = ? ORDER BY m.created_at", ("a" * 32,))]
+                                                          " JOIN users u ON u.id = d.recipient_id WHERE u.lxmf_hash = ? AND m.log_kind = 'report' ORDER BY m.created_at", ("a" * 32,))]
     t0 = time.time()
     with contextlib.redirect_stdout(LOGBUF):
         L.radio_down_check(t0); L.radio_down_check(t0 + 300)

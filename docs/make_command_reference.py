@@ -90,10 +90,12 @@ CMDS = {
               "How far you are from the bot, from your last advert's position; a second DM follows with "
               "your radio's live position (telemetry) if your radio shares it.",
               [("where", "You're 3.2 km NE of RoboCore-One (advert 5m ago). Asking your radio..."),
-               ("where Bob  (owners)", "Bob: JN55ab, 4.1km NE of me (advert 2h ago) | asking their radio...")],
-              "MeshCore only (not over LXMF). Your radio must advertise a position or allow telemetry. "
-              "Owners: <font face='Courier'>where NAME</font> shows that person's last known place and asks "
-              "their radio; the answer is kept on the web Person page (owners only)."),
+               ("where Bob  (owners)", "Bob (advert 2h ago): 45.05000,10.05000 JN55ab, 4.1km NE of me, 2.3km SE of you | asking their radio...")],
+              "Over MeshCore your radio must advertise a position or allow telemetry; over Sideband, turn on "
+              "Sideband's telemetry (location) and every message carries it. "
+              "Owners: <font face='Courier'>where NAME</font> gives that person's last known lat/long, grid, "
+              "and how far from the bot and from you, then asks their radio (the answer comes back the way you "
+              "asked, Sideband too); kept on the web Person page (owners only)."),
     "channels": (G_BASIC, "channels", "The radio's channel slots and what's in each.",
                  [("channels", "Channels (4/8 slots): 0=Public, 1=#test, 2=Geeks, 3=#ares")], ""),
     "stop": (G_PLAY, "stop",

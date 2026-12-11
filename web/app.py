@@ -524,7 +524,7 @@ def create_app() -> Flask:
         hist = statrep.history(g.db, uid, 10)
         for r in hist:
             r["where"] = statrep.where(g.db, r["id"], exact=True).removeprefix("Where: ")
-        key = p["key"] if p["kind"] == "meshcore" else ""
+        key = p["key"] if p["kind"] == "meshcore" else places.LXMF + p["key"] if p["key"] else ""
         stays = places.history(g.db, key) if key else []
         if stays:
             weblog(f"{s['name']} looked at {p['name']}'s places ({len(stays)})")

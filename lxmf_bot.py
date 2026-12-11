@@ -47,6 +47,7 @@ import RNS
 import LXMF
 
 import lxmfq
+import places
 import robodb
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -128,8 +129,9 @@ class Bot:
         try:
             text = m.content_as_string()
             title = m.title_as_string() or ""
+            loc = lxmfq.sideband_location((m.fields or {}).get(lxmfq.FIELD_TELEMETRY))
             self.work.put(("in", m.source_hash, text or "", title, METHOD.get(m.method, str(m.method)),
-                           m.timestamp, (m.hash or b"").hex()))
+                           m.timestamp, (m.hash or b"").hex(), loc))
         except Exception as exc:
             log(f"message handler error: {exc}")
 
@@ -155,9 +157,19 @@ class Bot:
             if parked:
                 log(f"announce from {parked[0]} {RNS.prettyhexrep(h)}: parked, their messages resume")
 
-    def got(self, src: bytes, text: str, title: str, how: str, ts, mid: str) -> None:
-        """Main loop: log it and queue it for the listener."""
+    def got(self, src: bytes, text: str, title: str, how: str, ts, mid: str, loc=None) -> None:
+        """Main loop: log it and queue it for the listener. A position in
+        Sideband's telemetry is kept in places (owners only; never logged)."""
         peer = src.hex()
+        if loc and db.state is not None:
+            try:
+                places.record(db, places.LXMF + peer, loc[0], loc[1], "sideband", loc[2],
+                              at=int(ts) if ts else None)
+                log(f"   position from {peer_name(src) or RNS.prettyhexrep(src)}'s Sideband kept")
+            except Exception as exc:
+                log(f"places: {exc}")
+            if not (text or "").strip() and not title:
+                return  # telemetry only: nothing to answer
         if title == lxmfq.FED_TITLE:  # another RoboCore: federation.py reads it
             kind = (text.split('"t":"', 1)[1].split('"', 1)[0] if '"t":"' in text else "?")
             log(f"<- bot {RNS.prettyhexrep(src)}: {kind}")

@@ -300,3 +300,5 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | the assistant | unplug One's radio for 12 minutes | Sideband: `RoboCore-One: the radio has been gone 10 min ...`; plug in: `... the radio is back after 12 min.` |
 | [ ] | you | `@Bob` while Bob stays off for a week (or the assistant shortens `[delivery] ttl_days`) | you get `1 message not delivered in 7 days, deleted: to Bob`; **Traffic → 🗑️** shows it |
 | [ ] | you | `status` | includes `db NNM` |
+| [ ] | you | Sideband (telemetry on): any message, then `where` | `You (sideband ...): lat,long grid, N km DIR of me`; One's/Two's lxmf.log: `position from ...'s Sideband kept` |
+| [ ] | you | Sideband: `where RadioManAlpha` | your radio's last place with lat/long, from the bot and from you (your phone); then `RadioManAlpha Telemetry: ... | N km DIR of you` on Sideband |

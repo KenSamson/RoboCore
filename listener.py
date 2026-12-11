@@ -392,14 +392,25 @@ def gps_from_lpp(lpp) -> tuple[float, float] | None:
 
 
 async def cmd_where(mc: MeshCore, msg: dict) -> str:
-    """Where is the sender? Answers at once from the sender's last advert,
-    then a second message follows with the live telemetry result.
-    Owners: `where NAME` asks that person's radio (it must allow telemetry
-    for the bot) and keeps the answer in their places."""
+    """Where is the sender? Over MeshCore: from the sender's last advert,
+    then a second message with the live telemetry result. Over Sideband:
+    the position Sideband last attached to a message (its telemetry).
+    Owners: `where NAME` gives that person's last known place (lat/long,
+    grid, how far from the bot and from you), then asks their radio (it
+    must allow telemetry for the bot) and keeps the answer in their places."""
     prefix = msg.get("pubkey_prefix", "")
     words = (msg.get("text") or "").split()
     if len(words) > 1 and msg.get("_role") == "owner":
         return await where_other(mc, msg, " ".join(words[1:]))
+    if prefix.startswith(LXMF_PREFIX):
+        p = places.last(db, prefix)
+        if not p:
+            me = _self_info.get("name") or db.get("lxmf", "display_name") or "the bot"
+            return (f"No position from your Sideband yet. Turn on its telemetry (location) for {me};"
+                    " it then comes with your messages.")
+        return f"You ({p['source']} {ago_short(p['last_at'])} ago): " + place_text(p)
+    if mc is None:
+        return "where needs the radio, which isn't connected right now."
     contact = await fresh_contact(mc, prefix)
     if contact is None:
         return "where: you're not in my contacts"
@@ -453,7 +464,8 @@ async def ask_position(mc: MeshCore, contact: dict):
 
 async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str, to: str | None = None) -> None:
     """The telemetry answer as a DM: to the person themself (`where`) or to
-    the owner who asked (`where NAME`: `to` is the owner's prefix)."""
+    the owner who asked (`where NAME`: `to` is the owner's prefix, MeshCore
+    or lxmf:<address>), with how far it is from them."""
     name = contact.get("adv_name", prefix)
     try:
         await asyncio.sleep(2)  # let the first reply go out first
@@ -464,32 +476,61 @@ async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str, to: str |
                     f"{name}: no telemetry reply (their radio must allow telemetry/location for {me}).")
         else:
             text = telemetry_text(lpp) if to is None else f"{name} " + telemetry_text(lpp)
-        await send_dm(mc, to or prefix, text, "reply")
+            gps, mine = gps_from_lpp(lpp), places_of_asker(to) if to else None
+            if gps and mine:
+                text += (f" | {places.km_between(mine['lat'], mine['lon'], *gps):.1f}km"
+                         f" {places.bearing(mine['lat'], mine['lon'], *gps)} of you")
+        if to and to.startswith(LXMF_PREFIX):
+            engine.enqueue(to, "owner", text, "reply")
+        else:
+            await send_dm(mc, to or prefix, text, "reply")
     finally:
         _telemetry_pending.discard(prefix)
 
 
-async def where_other(mc: MeshCore, msg: dict, arg: str) -> str:
-    """Owner: where NAME. Their last known place, then their radio is asked."""
-    if mc is None:
-        return "where needs the radio, which isn't connected right now."
-    hits = [h for h in find_people(mc, arg) if not h[0].startswith(LXMF_PREFIX)]
+def places_of_asker(prefix: str) -> dict | None:
+    """The asker's own latest place (MeshCore key prefix or lxmf:<address>)."""
+    if not prefix or db.state is None:
+        return None
+    if prefix.startswith(LXMF_PREFIX):
+        return places.last(db, prefix)
+    row = db.state.execute("SELECT pubkey FROM users WHERE pubkey LIKE ?", (prefix.lower() + "%",)).fetchone()
+    return places.last(db, row[0]) if row else None
+
+
+def place_text(p: dict, mine: dict | None = None) -> str:
+    """lat,long grid, N km DIR of me[, M km DIR of you]."""
+    out = f"{p['lat']:.5f},{p['lon']:.5f} {p['grid']}"
+    if "km" in p:
+        out += f", {p['km']:.1f}km {p['dir']} of me"
+    if mine and (mine["lat"], mine["lon"]) != (p["lat"], p["lon"]):
+        out += (f", {places.km_between(mine['lat'], mine['lon'], p['lat'], p['lon']):.1f}km"
+                f" {places.bearing(mine['lat'], mine['lon'], p['lat'], p['lon'])} of you")
+    return out
+
+
+async def where_other(mc: MeshCore | None, msg: dict, arg: str) -> str:
+    """Owner: where NAME. Their last known place, then (MeshCore people,
+    radio connected) their radio is asked."""
+    hits = find_people(mc, arg)
     if not hits:
-        return f"No MeshCore contact '{arg[:20]}'. (Sideband people have no position here.)"
+        return f"No contact '{arg[:20]}'."
     if len(hits) > 1:
         return "Which one? " + ", ".join(n for _, n in hits[:6])
     key, name = hits[0]
-    contact = (mc.contacts or {}).get(key)
+    asker = msg.get("pubkey_prefix", "")
     p = places.last(db, key)
-    head = (f"{name}: {p['grid']}" + (f", {p['km']:.1f}km {p['dir']} of me" if "km" in p else "")
-            + f" ({p['source']} {ago_short(p['last_at'])} ago)") if p else f"{name}: no position yet"
+    head = (f"{name} ({p['source']} {ago_short(p['last_at'])} ago): " + place_text(p, places_of_asker(asker))
+            if p else f"{name}: no position yet")
+    if key.startswith(LXMF_PREFIX):
+        return head + ("" if p else " (their Sideband hasn't sent one: its telemetry is off)")
+    contact = (mc.contacts or {}).get(key) if mc else None
     if contact is None:
-        return head + ". Not on the radio now, so I can't ask."
+        return head + (" | radio not connected, can't ask" if mc is None else " | not on the radio, can't ask")
     if key[:12] in _telemetry_pending:
         return head + " | already asking"
     _telemetry_pending.add(key[:12])
-    asyncio.get_running_loop().create_task(
-        telemetry_followup(mc, contact, key[:12], to=msg.get("pubkey_prefix", "")))
+    asyncio.get_running_loop().create_task(telemetry_followup(mc, contact, key[:12], to=asker))
     return head + " | asking their radio..."
 
 
@@ -2119,10 +2160,10 @@ LXMF_COMMANDS = {
     "last", "days", "stop", "post", "use", "mute", "join", "leave",
     "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
     "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags",
-    "web", "webinvite", "webcode",
+    "web", "webinvite", "webcode", "where",
 }
 # ... and of those, the ones that don't need the radio connected
-RADIO_FREE = {"ping", "temp", "help", "rooms", "who", "whois", "fields",
+RADIO_FREE = {"where", "ping", "temp", "help", "rooms", "who", "whois", "fields",
               "users", "describe", "queue", "members", "bans", "user", "rset",
               "rpw", "radd", "rdel", "chanpw", "setinfo",
               "last", "days", "stop", "post", "use", "mute", "join", "leave",

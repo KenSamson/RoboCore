@@ -103,8 +103,8 @@ async def main():
     ok(u == ("lxmf", "Ken", "guest"), "LXMF person recorded (kind lxmf, name from announce)", u)
     ok(L.lxmf_role(OWNER) == "owner", "[lxmf] owner_address is an owner")
     r = await ask(OWNER, "help")
-    ok(r.startswith("Commands: ") and "reboot" in r and "last" in r and "where" not in r
-       and "verify" not in r, "owner: help lists only what works over LXMF", r)
+    ok(r.startswith("Commands: ") and "reboot" in r and "last" in r and "where" in r
+       and "verify" not in r, "owner: help lists only what works over LXMF (where too, since 2026-12-10)", r)
     r = await ask(OWNER, "status")
     ok("radio 4.10V" in r and "up " in r, "owner: status with the radio", r)
     r = await ask(OWNER, "status", radio=None)
@@ -114,7 +114,7 @@ async def main():
     r = await ask(OWNER, "channels")
     ok("#test" in r, "owner: channels", r)
     r = await ask(OWNER, "where")
-    ok("MeshCore only" in r, "where: MeshCore only", r)
+    ok("No position from your Sideband yet" in r, "where over LXMF: their Sideband position (none yet)", r)
     r = await ask(OWNER, "frobnicate")
     ok(r == "Unknown 'frobnicate'. Try: help", "unknown command", r)
     r = await ask(OWNER, "radd ham")

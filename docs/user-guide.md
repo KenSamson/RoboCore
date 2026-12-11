@@ -257,7 +257,7 @@ name.
 | `deny NAME` | back to guest (also drops their own list, and undoes a block) |
 | `block NAME` | the bot ignores NAME |
 | `users` | who is allowed (`*` = has their own list) and who is blocked |
-| `where NAME` | NAME's last known place (grid, distance), then the bot asks their radio for a live position (their radio must allow telemetry for the bot); kept on their web page |
+| `where NAME` | NAME's last known place (lat/long, grid, how far from the bot and from you), then the bot asks their radio for a live position (their radio must allow telemetry for the bot); works from Sideband too; kept on their web page |
 | `airtime` | the radio's transmit time in the last 10 minutes against its budget (60 s), and who it went to |
 | `airtime NAME 40` / `airtime NAME default` | NAME's own budget for what's sent to them (seconds per 10 minutes; 0 = no limit), or back to the default (20 s) |
 
@@ -1083,7 +1083,9 @@ in, and
   radio has reported, newest first: grid square, exact spot with a map
   link, from–to, how many times heard there and how far each move was.
   A move of more than 100 m starts a new row, so you can see whether
-  someone stays put. **📡 Ask their radio now** asks for a telemetry
+  someone stays put. Sideband people appear too when Sideband's
+  telemetry (location) is on: every message they send carries it.
+  **📡 Ask their radio now** asks for a telemetry
   position (their radio must allow telemetry and location for the bot).
   Kept 90 days (`[places] keep_days`). Over the mesh: `where NAME`.
 - **📊 Traffic and usage**: messages per day (radio and Sideband, in

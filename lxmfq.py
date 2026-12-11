@@ -24,6 +24,43 @@ def addr(s) -> str:
 FED_TITLE = "robocore/1"  # LXMF title of bot <-> bot messages (federation.py)
 
 
+FIELD_TELEMETRY = 0x02   # LXMF field: Sideband's telemetry (msgpack of {sensor id: data})
+SID_LOCATION = 0x02      # Sideband's location sensor
+
+
+def sideband_location(value) -> tuple[float, float, float | None] | None:
+    """(lat, lon, altitude m) from a Sideband telemetry field, or None.
+    Sideband packs location as big-endian ints: lat/lon x 1e6, altitude
+    x 1e2 (sideband/sense.py); plain numbers are accepted too."""
+    import struct
+    try:
+        if isinstance(value, (bytes, bytearray)):
+            try:
+                from RNS.vendor import umsgpack
+            except ImportError:
+                import msgpack as umsgpack  # type: ignore
+            value = umsgpack.unpackb(bytes(value))
+        if not isinstance(value, dict):
+            return None
+        loc = value.get(SID_LOCATION, value.get("location"))
+        if not isinstance(loc, (list, tuple)) or len(loc) < 2:
+            return None
+
+        def num(v, scale):
+            if isinstance(v, (bytes, bytearray)) and len(v) == 4:
+                return struct.unpack("!i", bytes(v))[0] / scale
+            if isinstance(v, (int, float)):
+                return float(v)
+            return None
+        lat, lon = num(loc[0], 1e6), num(loc[1], 1e6)
+        alt = num(loc[2], 1e2) if len(loc) > 2 else None
+        if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat, lon) == (0, 0):
+            return None
+        return lat, lon, alt
+    except Exception:
+        return None
+
+
 def put_in(con, peer: str, text: str, lxmf_id: str, name: str | None = None,
            kind: str = "chat") -> int | None:
     """A message from an LXMF address; None if it was a duplicate or failed.

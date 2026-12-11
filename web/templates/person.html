@@ -38,17 +38,19 @@
   </form>
 </section>
 
-{% if p.kind == 'meshcore' %}
+{% if p.kind == 'meshcore' or stays %}
 <section class="card" id="places">
   <div class="card-head">
     <h2>📍 Places <small>(owners only)</small></h2>
+    {% if p.kind == 'meshcore' %}
     <form method="post" action="{{ url_for('person_locate', uid=p.id) }}" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf() }}">
       <button class="btn small">📡 Ask their radio now</button>
-    </form>
+    </form>{% endif %}
   </div>
-  <p class="muted small">Only what {{ p.name }}'s own radio shares: the position in its adverts, or a telemetry answer
-    (their radio must allow telemetry and location for the bot). Each row is a stay at one place; a move of more than
+  <p class="muted small">Only what {{ p.name }}'s own device shares: the position in its adverts, a telemetry answer
+    (their radio must allow telemetry and location for the bot), or the location Sideband adds to messages when its
+    telemetry is on. Each row is a stay at one place; a move of more than
     100 m starts a new one. Kept {{ keep_days }} days. The map links open OpenStreetMap.</p>
   {% if stays %}
   <table class="list">
