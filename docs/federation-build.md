@@ -309,3 +309,14 @@ queued outbox sent at once.
   allowed (they join). Mesh/LXMF `group`, web System form. Tests:
   test_federation 110 (a third bot), test_web 268. One and Two:
   RoboCore-Fed0.
+- **2026-12-11 Replication core built** (backlog B3 F1, spec 23.2):
+  `fedsync.py`, schema v19. Each bot has a random `[federation]
+  origin_id`; `record(kind, key, body)` numbers its changes; SYNC carries
+  the vec (highest seq held without a gap, per origin), after HELLO,
+  after each batch taken in and every heartbeat; CHANGES carries the
+  gap, any origin, oldest first, ~6 KB a batch, one in flight per peer,
+  `sync_bytes_per_min` per peer. Only same-group peers (group_state ok,
+  same id). Unknown kinds kept and passed on; applied when a later step
+  registers them. Log trimmed after `log_keep_days`; a peer behind that
+  is logged as needing a full sync (F1a). SYNC/CHANGES aren't retried by
+  the outbox (fedsync resends). No data kinds yet; owner `sync`.

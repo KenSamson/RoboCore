@@ -382,6 +382,10 @@ CMDS = {
               "changing or leaving is refused while the bot has peers. Also on the web System page.",
               [("group", "Group RoboCore-Fed0 (id 3f9a1c2e). Peers: Two ok."),
                ("group set Other", "This bot is in group RoboCore-Fed0 with peers Two. peer del them first, then group set Other.")], ""),
+    "sync": (G_OFED, "sync",
+             "The group-wide change log: how far this bot holds each bot's changes, and whether each peer "
+             "in the group has them all or how many it still lacks. Bots catch up by themselves.",
+             [("sync", "Changes held: One #12, Two #8 (20 in the log). Peers: Two has all.")], ""),
     "peers": (G_OFED, "peers", "The other RoboCore bots: up or DOWN, last seen, anything waiting for them.",
               [("peers", "Peers: Two up (seen 1m ago)")], ""),
     "peer": (G_OFED, "peer add TAG ADDRESS  |  peer del TAG  |  peer places TAG on|off",
@@ -461,6 +465,7 @@ SHORT = {
     'unpark': "Send a parked person's messages now",
     'contacts': "The radio's contact list",
     'group': 'Federation group: show, start, leave',
+    'sync': 'Group-wide changes: held, lacking',
     'peers': 'The other RoboCores: up or down',
     'peer': 'Add or remove another RoboCore; share places',
 }

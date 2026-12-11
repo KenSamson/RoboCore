@@ -52,7 +52,7 @@ import uuid
 import lxmfq
 
 VERSION = 1
-NO_RETRY = {"PING", "PONG", "HELLO"}   # pointless to deliver late
+NO_RETRY = {"PING", "PONG", "HELLO", "SYNC", "CHANGES"}   # pointless to deliver late (fedsync resends)
 SEEN_KEEP_S = 14 * 86400
 SENT_KEEP_S = 2 * 86400
 BATCH = 10                             # most messages handed to lxmf_bot per peer at once
@@ -84,6 +84,8 @@ class Federation:
         self.on("DM", self._dm)
         self.engine = None  # the listener's DeliveryEngine (set by the listener)
         self.hello_hooks: list = []  # fn(bot) when a peer says hello (fedrooms offers its rooms)
+        self.step_hooks: list = []   # fn() every step (fedsync)
+        self.house_hooks: list = []  # fn(now) hourly housekeeping (fedsync trims its log)
         self.on("PING", self._ping)
         self.on("PONG", lambda bot, m: None)
         self.notify = None  # fn(text): tell this bot's owners (set by the listener)
@@ -326,10 +328,15 @@ class Federation:
                     self.say_hello(p["id"])
             for p in ps:
                 self._heartbeat(p, now)
+            for fn in self.step_hooks:
+                fn()
+            for p in ps:
                 self._send_due(p, now)
             if now - self.last_house >= 3600:
                 self.last_house = now
                 self._housekeeping(now)
+                for fn in self.house_hooks:
+                    fn(now)
         except Exception as exc:
             self.log(f"federation error: {exc}")
 

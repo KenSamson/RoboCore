@@ -118,6 +118,8 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 -- [federation]  bot <-> bot over LXMF (federation.py, docs/federation-build.md)
 ('federation', 'tag',           '',   'this bot''s short name for peers (empty = last part of the hostname, e.g. One)', 'seed'),
 ('federation', 'heartbeat_min', '10', 'PING each peer this often; down after 3 missed', 'seed'),
+('federation', 'log_keep_days', '30', 'group-wide changes kept this long for peers catching up (older: a full sync)', 'seed'),
+('federation', 'sync_bytes_per_min', '20000', 'most bytes of changes sent to one peer per minute (catch-up pace)', 'seed'),
 ('federation', 'retry_min',     '5',  'resend queued messages to a peer this often while it is down', 'seed'),
 ('federation', 'ttl_days',      '7',  'drop messages to a peer that stays away this long', 'seed'),
 ('federation', 'near_h',        '24', 'a bot sends to someone over its radio only if it heard them within this many hours', 'seed'),

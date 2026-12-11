@@ -1672,6 +1672,9 @@ it comes, catch-up has to fit its airtime.
 
 ### 23.2 Replication layer (one layer for everything)
 
+*Core built 2026-12-11 (step F1, `fedsync.py`, schema v19); no data
+kinds use it yet (F2 on).*
+
 Each bot writes every group-wide change to a **change log** and numbers
 its own changes 1, 2, 3, ... (`origin` = that bot's LXMF address, `seq`).
 

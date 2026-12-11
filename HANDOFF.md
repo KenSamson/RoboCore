@@ -70,7 +70,7 @@ Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
 **Test without airtime first: `python tests/run_tests.py`** (regression
-tier, 940 cases, about 2 min; `--full` = all 943; `--changed` = only the suites for what changed (git), about 2½ min: before
+tier, 966 cases, about 2 min; `--full` = all 969; `--changed` = only the suites for what changed (git), about 2½ min: before
 schema/federation changes, releases, or when the owner asks; tiers in
 `tests/tier.py` and the testing guide; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
@@ -102,6 +102,7 @@ tested).
 
 | File | Role |
 |---|---|
+| `fedsync.py` | the group-wide change log (backlog B3 F1, spec 23.2, schema v19 `changes`, `sync_marks`): `record(kind, key, body)` (refused while the clock isn't synced), SYNC (what each bot holds per origin) and CHANGES (batches of the gap, any origin, oldest first, `[federation] sync_bytes_per_min`), only between peers in the same group; appliers per kind (`on_apply`, later steps); log trimmed after `[federation] log_keep_days` 30; owner `sync` |
 | `places.py` | where people have been (owners only, schema v17 `positions`): a stay per place from adverts with a position, telemetry answers (`where NAME`, web "Ask their radio now"), the bot's own place; grid, distance, direction; `[places] same_m` 100, `keep_days` 90 |
 | `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
 | `relay.py` | DM relay `@name text`: name resolution, checks (contact, blocked, ban, length, `[relay] per_hour`), `re` target, receipts, the held/delivered notes to the sender (engine hook `on_relay`) — §12 |
@@ -360,7 +361,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 943 cases in 16 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 969 cases in 17 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs

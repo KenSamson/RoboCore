@@ -90,6 +90,7 @@ import clock
 import contacts
 import federation
 import fedrooms
+import fedsync
 import lxmfq
 import members
 import relay
@@ -208,6 +209,7 @@ db.on_role = fed.role_changed             # roles follow people to every peer bo
 fed.engine = engine
 fed.notify = lambda text: tell_owners(text)  # group news (joined, refused)
 froom = fedrooms.FedRooms(db, fed, engine, log, MAX_REPLY)  # federated rooms (M4)
+fsync = fedsync.FedSync(fed, log)         # the group-wide change log (backlog B3 F1, spec 23.2)
 
 
 def load_settings() -> None:
@@ -777,7 +779,7 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "perms": "perms name cmd,cmd", "user": "user name",
     "setinfo": "setinfo name field value", "unpark": "unpark name",
     "contacts": "contacts [tidy|drop|add|keep name]",
-    "peer": "peer add TAG addr | del TAG", "group": "group [set NAME|leave]",
+    "peer": "peer add TAG addr | del TAG", "group": "group [set NAME|leave]", "sync": "sync",
     "st": "st g|y|r a few words", "statrep": "statrep [same|me|NAME|call]",
     "statreps": "statreps [all|missing]", "tag": "tag name TAG", "untag": "untag name TAG",
     "web": "web [reset]", "webinvite": "webinvite name", "webcode": "webcode name",
@@ -2028,6 +2030,14 @@ async def cmd_group(mc: MeshCore, msg: dict) -> str:
     return "group | group set NAME | group leave. A bot joins a group by peering with a member."
 
 
+async def cmd_sync(mc: MeshCore, msg: dict) -> str:
+    """sync (owner): the group-wide change log: what this bot holds from
+    each bot, and what each peer still lacks (backlog B3 F1)."""
+    if db.state is None:
+        return "No database."
+    return fsync.status_text()[:MAX_REPLY]
+
+
 def tell_owners(text: str) -> None:
     """A note to every owner: MeshCore owners over the radio, LXMF owners
     over Reticulum (federation group news, ...)."""
@@ -2191,6 +2201,7 @@ COMMANDS = {
     "webcode": cmd_webcode,
     "peer": cmd_peer,
     "group": cmd_group,
+    "sync": cmd_sync,
     "help": cmd_help,
 }
 
@@ -2214,10 +2225,10 @@ LXMF_COMMANDS = {
     "last", "days", "stop", "post", "use", "mute", "join", "leave",
     "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
     "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags",
-    "web", "webinvite", "webcode", "where", "group",
+    "web", "webinvite", "webcode", "where", "group", "sync",
 }
 # ... and of those, the ones that don't need the radio connected
-RADIO_FREE = {"group", "where", "ping", "temp", "help", "rooms", "who", "whois", "fields",
+RADIO_FREE = {"sync", "group", "where", "ping", "temp", "help", "rooms", "who", "whois", "fields",
               "users", "describe", "queue", "members", "bans", "user", "rset",
               "rpw", "radd", "rdel", "chanpw", "setinfo",
               "last", "days", "stop", "post", "use", "mute", "join", "leave",

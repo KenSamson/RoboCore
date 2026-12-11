@@ -150,8 +150,8 @@ scp -r radiomanalpha@RoboCore-One.local:RoboCore/secrets $HOME\RoboCore-secrets
 ## Tests
 
 ```bash
-python tests/run_tests.py          # regression tier (940 cases, ~2 min), fake radio, throwaway data
-python tests/run_tests.py --full   # everything (943 cases): schema/federation changes, releases How to run every test and health check yourself: [docs/testing-guide.md](docs/testing-guide.md).
+python tests/run_tests.py          # regression tier (966 cases, ~2 min), fake radio, throwaway data
+python tests/run_tests.py --full   # everything (969 cases): schema/federation changes, releases How to run every test and health check yourself: [docs/testing-guide.md](docs/testing-guide.md).
 python tests/run_tests.py --changed  # only the suites covering what changed (git)
 python tests/run_tests.py rooms -v # one suite, every line
 ```
