@@ -382,10 +382,14 @@ CMDS = {
               "changing or leaving is refused while the bot has peers. Also on the web System page.",
               [("group", "Group RoboCore-Fed0 (id 3f9a1c2e). Peers: Two ok."),
                ("group set Other", "This bot is in group RoboCore-Fed0 with peers Two. peer del them first, then group set Other.")], ""),
-    "sync": (G_OFED, "sync",
-             "The group-wide change log: how far this bot holds each bot's changes, and whether each peer "
-             "in the group has them all or how many it still lacks. Bots catch up by themselves.",
-             [("sync", "Changes held: One #12, Two #8 (20 in the log). Peers: Two has all.")], ""),
+    "sync": (G_OFED, "sync [audit [PEER] | full PEER]",
+             "The group-wide change log: how far this bot holds each bot's changes, whether each peer "
+             "in the group has them all, and the last audit with each. Bots catch up by themselves and "
+             "check each other every night. audit: check now that a peer (or every peer) holds the same "
+             "group data, and repair what differs. full: bring this bot up from PEER (after a restore).",
+             [("sync", "Changes held: One #12, Two #8 (20 in the log). Peers: Two has all. Audits: Two ok 12-11 04:00."),
+              ("sync audit Two", "Audit with Two started; `sync` shows the result."),
+              ("sync full Two", "Full sync from Two started; `sync` shows the result.")], ""),
     "peers": (G_OFED, "peers", "The other RoboCore bots: up or DOWN, last seen, anything waiting for them.",
               [("peers", "Peers: Two up (seen 1m ago)")], ""),
     "peer": (G_OFED, "peer add TAG ADDRESS  |  peer del TAG  |  peer places TAG on|off",

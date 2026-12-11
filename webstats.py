@@ -390,8 +390,14 @@ def queue(db) -> dict:
                              " COALESCE(group_state, '') FROM bots WHERE is_self = 0 ORDER BY tag").fetchall()
     group = (db.get("federation", "group") or "").strip()
     gid = (db.get("federation", "group_id") or "").strip()
+    audits: dict[str, list] = {}
+    for tag, area, at, state, fixed, detail in db.state.execute(
+            "SELECT b.tag, a.area, a.at, a.state, a.fixed, COALESCE(a.detail, '') FROM sync_audits a"
+            " JOIN bots b ON b.id = a.bot_id ORDER BY b.tag, a.area"):
+        audits.setdefault(tag, []).append({"area": area or "all", "at": at, "state": state, "fixed": fixed,
+                                           "detail": detail})
     return {"states": states, "parked": parked, "peers": peers, "group": group, "group_id": gid[:8],
-            "has_peers": any(p[2] == "peer" for p in peers)}
+            "has_peers": any(p[2] == "peer" for p in peers), "audits": audits}
 
 
 # ---------------------------------------------------------------- Settings

@@ -320,3 +320,14 @@ queued outbox sent at once.
   registers them. Log trimmed after `log_keep_days`; a peer behind that
   is logged as needing a full sync (F1a). SYNC/CHANGES aren't retried by
   the outbox (fedsync resends). No data kinds yet; owner `sync`.
+- **2026-12-11 Audit and full sync built** (backlog B3 F1a, spec 23.2a):
+  `fedaudit.py`, schema v20 `sync_audits`. Messages AUDIT, AUDIT_R,
+  KEYS, NEED, ROWS, ADVANCE, FULL_PLEASE (none retried by the outbox: a
+  lost one fails the audit, the next repairs). Audit traffic shares
+  fedsync's per-peer byte budget. A peer whose trimmed log can't reach a
+  bot sends FULL_PLEASE (at most hourly); the bot runs one full sync
+  (not one per peer) and the ADVANCE at the end raises its change-log
+  marks. A SYNC showing a peer holds more of this bot's own changes
+  (restored backup) raises its own mark so seqs are never reused. Areas
+  register with `add_area` from F2 on; none yet, so on the Pis an audit
+  is just the digest swap.

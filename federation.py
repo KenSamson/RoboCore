@@ -52,7 +52,8 @@ import uuid
 import lxmfq
 
 VERSION = 1
-NO_RETRY = {"PING", "PONG", "HELLO", "SYNC", "CHANGES"}   # pointless to deliver late (fedsync resends)
+NO_RETRY = {"PING", "PONG", "HELLO", "SYNC", "CHANGES", "FULL_PLEASE",   # pointless late: fedsync resends,
+            "AUDIT", "AUDIT_R", "KEYS", "NEED", "ROWS", "ADVANCE"}        # and an audit that misses one fails; the next repairs
 SEEN_KEEP_S = 14 * 86400
 SENT_KEEP_S = 2 * 86400
 BATCH = 10                             # most messages handed to lxmf_bot per peer at once

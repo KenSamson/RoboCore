@@ -49,6 +49,8 @@
     <tr><td><b>{{ tag }}</b> {{ name }}</td><td>{{ trust }}</td>
       <td>{% if gst == 'ok' %}✅ {{ grp }}{% elif gst == 'refused' %}⛔ refused: group {{ grp }}{% elif gst == 'none' %}joining{% else %}<span class="muted">group not heard yet</span>{% endif %}</td>
       <td class="small">seen {{ ago(seen) }}</td><td class="small muted">{{ ver or '' }}</td></tr>
+    {% if q.audits.get(tag) %}<tr><td></td><td colspan="4" class="small">Last audit (same group data?):
+      {% for a in q.audits[tag] %}<span class="chip">{{ a.area }}: {% if a.state == 'ok' %}✅ ok{% elif a.state == 'repaired' %}🔧 repaired {{ a.fixed }}{% else %}❌ failed{% endif %} {{ ago(a.at) }}</span>{% if a.detail and a.state != 'ok' %} <span class="muted">{{ a.detail }}</span>{% endif %} {% endfor %}</td></tr>{% endif %}
     {% else %}<tr><td class="muted">No peers.</td></tr>{% endfor %}
   </table>
 </section>

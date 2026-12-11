@@ -1708,6 +1708,13 @@ its own changes 1, 2, 3, ... (`origin` = that bot's LXMF address, `seq`).
 
 ### 23.2a Audit and full sync, per data area (owner, 2026-12-11)
 
+*Built 2026-12-11 (step F1a, `fedaudit.py`, schema v20); data areas
+register from F2 on. The weekly bucket audit was dropped: an area's
+digest already covers every record, so equal digests mean equal data,
+and the nightly audit goes down to buckets whenever they differ. A
+restored bot also learns from its peers how far its own numbering got,
+and carries on after it.*
+
 The data is split into **areas**: people (with roles, tags), profiles,
 STATREPs, rooms (settings, members, bans), room posts, read positions,
 web accounts, places, group settings. For each area every bot can

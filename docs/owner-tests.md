@@ -302,6 +302,8 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | you | `status` | includes `db NNM` |
 | [ ] | you | Sideband (telemetry on): any message, then `where` | `You (sideband ...): lat,long grid, N km DIR of me`; One's/Two's lxmf.log: `position from ...'s Sideband kept` |
 | [ ] | you | Sideband: `where RadioManAlpha` | your radio's last place with lat/long, from the bot and from you (your phone); then `RadioManAlpha Telemetry: ... | N km DIR of you` on Sideband |
+| [ ] | you | `sync audit` to One, then `sync` | `Audit with Two started...`, then `... Audits: Two ok MM-DD HH:MM.` (no data areas yet: digests only) |
+| [ ] | you | web System page after an audit | under Two: "Last audit (same group data?): all: ✅ ok ..." |
 | [ ] | you | `sync` to One and to Two (after the update) | `Changes held: none yet (0 in the log). Peers: Two has all.` (no data kinds use it until F2) |
 | [ ] | you | `check_live.sh` on One and Two | `ok clock synced N min ago (NTP)` |
 | [ ] | you | (optional) take One off the internet for 12+ min, then back | if timesyncd loses sync: your radio gets "clock not synced for 10 min", then "Clock synced again" (a short cut may not lose sync at all) |

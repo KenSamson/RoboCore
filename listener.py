@@ -91,6 +91,7 @@ import contacts
 import federation
 import fedrooms
 import fedsync
+import fedaudit
 import lxmfq
 import members
 import relay
@@ -210,6 +211,7 @@ fed.engine = engine
 fed.notify = lambda text: tell_owners(text)  # group news (joined, refused)
 froom = fedrooms.FedRooms(db, fed, engine, log, MAX_REPLY)  # federated rooms (M4)
 fsync = fedsync.FedSync(fed, log)         # the group-wide change log (backlog B3 F1, spec 23.2)
+faudit = fedaudit.FedAudit(fed, fsync, log)  # audit and full sync per data area (F1a, spec 23.2a)
 
 
 def load_settings() -> None:
@@ -779,7 +781,7 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "perms": "perms name cmd,cmd", "user": "user name",
     "setinfo": "setinfo name field value", "unpark": "unpark name",
     "contacts": "contacts [tidy|drop|add|keep name]",
-    "peer": "peer add TAG addr | del TAG", "group": "group [set NAME|leave]", "sync": "sync",
+    "peer": "peer add TAG addr | del TAG", "group": "group [set NAME|leave]", "sync": "sync [audit [PEER]|full PEER]",
     "st": "st g|y|r a few words", "statrep": "statrep [same|me|NAME|call]",
     "statreps": "statreps [all|missing]", "tag": "tag name TAG", "untag": "untag name TAG",
     "web": "web [reset]", "webinvite": "webinvite name", "webcode": "webcode name",
@@ -2031,11 +2033,36 @@ async def cmd_group(mc: MeshCore, msg: dict) -> str:
 
 
 async def cmd_sync(mc: MeshCore, msg: dict) -> str:
-    """sync (owner): the group-wide change log: what this bot holds from
-    each bot, and what each peer still lacks (backlog B3 F1)."""
+    """sync | sync audit [PEER] | sync full PEER  (owner): the group-wide
+    change log (what this bot holds, what each peer lacks, the last audit
+    with each; backlog B3 F1/F1a); check a peer now; bring this bot up
+    from a peer."""
+    a = (msg.get("text") or "").split()[1:]
     if db.state is None:
         return "No database."
-    return fsync.status_text()[:MAX_REPLY]
+    if not a:
+        st = fsync.status_text()
+        aud = faudit.status()
+        return (st + (" Audits: " + "; ".join(aud) + "." if aud else ""))[:MAX_REPLY]
+    sub = a[0].lower()
+    if sub not in ("audit", "full") or (sub == "full" and len(a) != 2) or len(a) > 2:
+        return "sync | sync audit [PEER] | sync full PEER"
+    peers = fsync._peers()
+    if len(a) == 2:
+        p = fed.peer(a[1])
+        if not p or not any(x["id"] == p["id"] for x in peers):
+            return f"{a[1]}: not a peer in this bot's federation group."
+        peers = [p]
+    if not peers:
+        return "No peers in this bot's federation group."
+    started, busy = [], []
+    for p in peers:
+        (started if faudit.start(p["id"], full=(sub == "full")) else busy).append(p["tag"])
+    what = "Full sync from" if sub == "full" else "Audit with"
+    out = (f"{what} {', '.join(started)} started; `sync` shows the result." if started else "")
+    if busy:
+        out += (" " if out else "") + f"Already running with {', '.join(busy)}."
+    return out[:MAX_REPLY]
 
 
 def tell_owners(text: str) -> None:

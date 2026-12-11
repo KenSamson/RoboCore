@@ -163,7 +163,9 @@ for t in ("One", "Two"):
 ok(q("One", "SELECT count(*) FROM changes")[0][0] == 0 and SY["One"].vec().get(o1, 0) > 0,
    "older than log_keep_days: trimmed, the marks stay")
 offline.discard("Three"); FED["Three"].hello_sent = False; pump(12)
-ok(any("Three is missing" in l and "needs a full sync" in l for l in LOG), "Three is too far behind: logged (full sync is F1a)",
+ok(any("Three is missing" in l and "asking it to do a full sync" in l for l in LOG)
+   and any(t_ == "Three" and ty == "FULL_PLEASE" for f_, t_, ty, b in sent_bytes),
+   "Three is too far behind: logged, and asked to do a full sync (FULL_PLEASE; test_audit covers the rest)",
    [l for l in LOG if "missing" in l][-1:])
 ok(not any(k.startswith("t") and k[1:].isdigit() for k, _ in GOT["Three"]), "...and nothing half-sent")
 

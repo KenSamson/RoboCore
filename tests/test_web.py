@@ -495,6 +495,10 @@ async def main():
        and chk["sections"][0]["tiles"][1] == {"state": "problem", "text": "rnsd is failed", "fix": "sudo systemctl restart rnsd"}
        and chk["total"].startswith("1 problem"), "system: check_live.sh output as tiles", chk)
     ok("Delivery queue" in clo.get("/system").get_data(as_text=True), "system page: queue and peers")
+    db.state.execute("INSERT OR REPLACE INTO sync_audits (bot_id, area, state, fixed, detail) SELECT id, '', 'repaired', 3,"
+                     " 'notes 3' FROM bots WHERE tag = 'PEER'")
+    sp = clo.get("/system").get_data(as_text=True)
+    ok("Last audit" in sp and "repaired 3" in sp and "notes 3" in sp, "system page: the last audit with each peer")
     # federation group on System (backlog B1): shown, set, logged
     sp = clo.get("/system").get_data(as_text=True)
     ok("no federation group yet" in sp and "Start group" in sp, "system: no group yet, a form to start one")

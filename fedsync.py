@@ -50,7 +50,7 @@ class FedSync:
         self.pending: dict[int, float] = {}  # bot id -> when the batch in flight went
         self.spent: dict[int, list] = {}     # bot id -> [(time, bytes)] in the last minute
         self.last_sync: dict[int, float] = {}
-        self.behind_told: set = set()
+        self.behind_told: dict = {}          # (bot id, origin) -> when we asked it to full-sync
         self.now = time.time                 # tests move time
         fed.on("SYNC", self._sync_in)
         fed.on("CHANGES", self._changes_in)
@@ -189,12 +189,13 @@ class FedSync:
 
     def _too_far_behind(self, p: dict, origin: str, have: int, low) -> None:
         k = (p["id"], origin)
-        if k in self.behind_told:
+        if self.now() - self.behind_told.get(k, 0) < 3600:
             return
-        self.behind_told.add(k)
+        self.behind_told[k] = self.now()
         who = self._tag_of(origin)
         self.log(f"   sync: {p['tag']} is missing {who}'s changes from #{have + 1}, older than this bot's log"
-                 f" (from #{low or '-'}): it needs a full sync")
+                 f" (from #{low or '-'}): asking it to do a full sync")
+        self.fed.send(p["id"], "FULL_PLEASE", origin=origin, have=have)
         self.db.event("fed", "sys", peer_name=p["tag"], text=f"sync: too far behind on {who}", transport="lxmf",
                       info={"origin": origin, "have": have, "low": low})
 
@@ -214,6 +215,14 @@ class FedSync:
             self.sql.execute("UPDATE bots SET origin_id = ? WHERE id = ?", (o, bot["id"]))
         vec = msg.get("vec") or {}
         self.peer_vec[bot["id"]] = {str(k)[:32]: int(v) for k, v in vec.items() if str(v).isdigit()}
+        mine = self.origin()
+        held = self.peer_vec[bot["id"]].get(mine, 0)
+        if held > (self.vec().get(mine, 0)):
+            # a peer holds more of this bot's own changes than it does: restored from an
+            # older backup. Carry on numbering after them (their data comes back by audit).
+            self.log(f"   sync: {bot['tag']} holds this bot's changes up to #{held}, more than here"
+                     f" (restored from a backup?): numbering carries on from #{held + 1}")
+            self.raise_marks({mine: held})
         self.pending.pop(bot["id"], None)
         p = next(x for x in self._peers() if x["id"] == bot["id"])
         self._send_gap(p)
@@ -255,6 +264,23 @@ class FedSync:
         for p in self._peers():  # pass them on to peers that lack them
             if p["id"] != bot["id"]:
                 self._send_gap(p)
+
+    def raise_marks(self, marks: dict) -> int:
+        """Raise `high` per origin (never lower it): after a full sync, or when a
+        peer holds more of this bot's own changes. Returns how many rose."""
+        n = 0
+        for o, h in marks.items():
+            try:
+                o, h = str(o)[:32], int(h)
+            except (TypeError, ValueError):
+                continue
+            cur = (self.sql.execute("SELECT high FROM sync_marks WHERE origin = ?", (o,)).fetchone() or [0])[0]
+            if h > cur:
+                self.sql.execute("INSERT INTO sync_marks (origin, high) VALUES (?, ?) ON CONFLICT(origin) DO UPDATE"
+                                 " SET high = excluded.high, updated_at = unixepoch()", (o, h))
+                n += 1
+            self._advance(o)
+        return n
 
     def _advance(self, origin: str) -> None:
         """Move `high` over the seqs held without a gap."""
