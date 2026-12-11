@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 base = os.environ.get("ROBOCORE_DATA") or tempfile.mkdtemp(prefix="robocore-test-")
 os.environ["ROBOCORE_CLOCK"] = "synced"
-import robodb, federation, fedsync, fedaudit, people, groupsettings as GS, grouprooms, groupweb, webauth, rooms, members, fedrooms
+import robodb, federation, fedsync, fedaudit, people, groupsettings as GS, grouprooms, groupweb, groupheard, places, webauth, rooms, members, fedrooms
 import lxmfq as Q
 from delivery import DeliveryEngine
 
@@ -38,6 +38,7 @@ def mk(tag):
     r = grouprooms.GroupRooms(d, f, s, g, e, log=lg); r.now = lambda: T[0]
     fr = fedrooms.FedRooms(d, f, e, log=lg)
     groupweb.GroupWeb(d, f, g, log=lg)
+    groupheard.GroupHeard(d, f, s, g, log=lg)
     DBS[tag], FED[tag], SY[tag], AU[tag], PP[tag], ST[tag], GR[tag], EN[tag], FR[tag] = d, f, s, a, p, g, r, e, fr
 
 
@@ -288,6 +289,39 @@ ok(webauth.session(DBS["Two"], tok) is None, "sessions stay on the site they wer
 diff, only, lines = ST["One"].compare("One", "Two", [[k, 0, "x", {"username": "eve", "pw_hash": "scrypt$x", "state": "active"}]
                                                     for k in ["web_account:" + EVE]])
 ok(not any("scrypt" in l for l in lines) and any("eve" in l for l in lines), "the merge report shows the username, never the hash", lines)
+
+# ===== F8: who heard whom, and places, by the group layer =====
+SENT = []
+for t in DBS:
+    _send = FED[t].send
+    FED[t].send = lambda bid, typ, _s=_send, _t=t, **b: (SENT.append((_t, typ)), _s(bid, typ, **b))[1]
+DAVE, FRED = "d4" * 32, "f6" * 32
+heard("One", DAVE, "Dave", T[0])
+places.record(DBS["One"], DAVE, 51.5, -0.12, "advert", at=int(T[0]))   # a made-up place
+FED["One"].heard(DAVE, "Dave"); tick(5)
+row = DBS["Two"].state.execute("SELECT b.tag, h.how FROM fed_heard h JOIN bots b ON b.id = h.bot_id WHERE h.user_id = ?",
+                               (uid("Two", DAVE),)).fetchall()
+ok(row == [("One", "meshcore")], "One heard Dave: Two knows (fed_heard) by the group layer", row)
+ok(not any(t == "HEARD" for _, t in SENT), "no HEARD message between bots of the group", SENT[:3])
+pl = DBS["Two"].state.execute("SELECT source FROM positions WHERE pubkey = ?", (DAVE,)).fetchall()
+ok(pl == [("via One",)], "...with his place (share_places yes), kept as via One", pl)
+ok(DBS["Two"].state.execute("SELECT name FROM users WHERE addr = ?", (DAVE,)).fetchone()[0] == "Dave", "...and his name")
+DBS["Two"].set("federation", "share_places", "no", "t"); tick(5)
+ok(DBS["One"].get("federation", "share_places") == "no", "share_places is a group setting: off on Two, off on One")
+heard("One", FRED, "Fred", T[0])
+places.record(DBS["One"], FRED, 52.0, 0.5, "advert", at=int(T[0]))
+FED["One"].heard(FRED, "Fred"); tick(5)
+ok(DBS["Two"].state.execute("SELECT 1 FROM fed_heard WHERE user_id = ?", (uid("Two", FRED),)).fetchone()
+   and not DBS["Two"].state.execute("SELECT 1 FROM positions WHERE pubkey = ?", (FRED,)).fetchone(),
+   "places off: Fred heard on Two's books, no place sent")
+DBS["Two"].set("federation", "share_places", "yes", "t"); tick(5)
+ok([r[0] for r in DBS["One"].state.execute("SELECT origin FROM group_heard ORDER BY origin")]
+   == [r[0] for r in DBS["Two"].state.execute("SELECT origin FROM group_heard ORDER BY origin")], "group_heard the same on both")
+tick(400)   # past audit_settle_s: recent changes are left out of audits
+DBS["Two"].state.execute("DELETE FROM group_heard"); DBS["Two"].state.execute("DELETE FROM fed_heard"); DBS["Two"].state.execute("DELETE FROM setting_versions WHERE key LIKE 'heard:%'")   # as an older backup
+AU["One"].start(FED["One"].peer("Two")["id"]); tick(5, 30)
+ok(DBS["Two"].state.execute("SELECT count(*) FROM fed_heard WHERE user_id IN (?, ?)", (uid("Two", DAVE), uid("Two", FRED))).fetchone()[0] == 2,
+   "lost on Two: the audit brings who-heard-whom back", [l for l in LOG[-6:] if "audit" in l])
 
 print(f"\n{sum(res)}/{len(res)} passed")
 sys.exit(0 if all(res) else 1)

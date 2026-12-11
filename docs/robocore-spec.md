@@ -1832,8 +1832,9 @@ made; the delivery summary comes only from that bot and counts its own
 deliveries; a bot that becomes someone's deliverer sends what's unread in
 the group once it's 10 minutes old (small duplicates possible right after
 a move); posts older than the room's `ttl_days` aren't taken or audited
-(that's how far back a new bot gets). Who heard whom is still HEARD
-(fed_heard) until F8. `[room:NAME]` settings are group settings now. `group merge` joining two copies of a room keeps each person's higher
+(that's how far back a new bot gets). Who heard whom travels by the group layer
+since F8 (2026-12-11, schema v27, `groupheard.py`: each bot's own heard rows and,
+with share_places, its place; they land in fed_heard; HEARD only to peers outside the group). `[room:NAME]` settings are group settings now. `group merge` joining two copies of a room keeps each person's higher
 role (owner > member > reader); known limit: rooms a bot makes while running
 apart *after* v25 are shared the moment it joins (last change wins), so a
 role clash there isn't resolved that way.*

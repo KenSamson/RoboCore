@@ -313,6 +313,7 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | you | `>lxtest hello` to One, then `>lxtest hi` to Two (RadioManAlpha_p over Sideband) | each arrives once on the other account; `who lxtest` the same on both |
 | [ ] | you | read lxtest via One, then `last lxtest 3` on Two | nothing you already got is sent again unasked |
 | [ ] | you | once Two (or Zero) has robocore-web: sign in on its pages with your One web password; change the password there, sign in on One's with the new one | same account on both; a new browser still asks for a code on each site |
+| [ ] | you | after someone is heard by One's radio (an advert or DM), send `where NAME` to Two | Two names One as where they were heard, with the place if they share one |
 | [ ] | you | `allow NAME` on One, then `user NAME` on Two | Two shows them allowed (people are group-wide) |
 | [ ] | you | `group owner add RadioManAlpha` on One, then `group` on Two | "Group owners: RadioManAlpha" on both |
 | [ ] | you | `sync audit` to One, then `sync` | `Audit with Two started...`, then `... Audits: Two ok MM-DD HH:MM.` (no data areas yet: digests only) |

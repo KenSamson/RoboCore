@@ -385,3 +385,6 @@ queued outbox sent at once.
   peers leave plain first audits until it has one (owner: "a new bot
   should come up to speed before trying to do a generic sync"). Matters
   for RoboCore-Zero joining.
+- **2026-12-11 Heard and places group-wide built** (backlog B3 F8): schema
+  v27, `groupheard.py`. HEARD no longer goes between bots of one group;
+  peers outside a group still get it. Next: F9 (load test, docs, overview PDF).

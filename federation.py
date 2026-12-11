@@ -527,11 +527,16 @@ class Federation:
         now = time.time()
         if now - self.heard_sent.get(key, 0) < HEARD_EVERY_S:
             return
-        ps = self.peers()
-        if not ps:
+        gh = getattr(self, "group_heard", None)
+        in_group = gh is not None and gh.active()
+        ps = [p for p in self.peers() if not (in_group and self.same_group(p))]  # the group's go by the layer (F8)
+        if not ps and not in_group:
             return
         self.heard_sent[key] = now
         place = self._own_place(key)
+        if in_group:
+            share = str(self.db.get("federation", "share_places", "yes")).strip().lower() in ("yes", "on", "1", "true")
+            gh.note(key, name, how, int(now), place if share else None)
         for p in ps:
             extra = {"place": place} if place and self.share_places(p) else {}
             self.send(p["id"], "HEARD", key=key, name=name, how=how, at=int(now), **extra)

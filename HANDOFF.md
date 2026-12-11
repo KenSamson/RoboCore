@@ -70,7 +70,7 @@ Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
 **Test without airtime first: `python tests/run_tests.py`** (regression
-tier, 1118 cases, about 2 min; `--full` = all 1121; `--changed` = only the suites for what changed (git), about 2½ min: before
+tier, 1126 cases, about 2 min; `--full` = all 1129; `--changed` = only the suites for what changed (git), about 2½ min: before
 schema/federation changes, releases, or when the owner asks; tiers in
 `tests/tier.py` and the testing guide; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
@@ -102,6 +102,7 @@ tested).
 
 | File | Role |
 |---|---|
+| `groupheard.py` | who heard whom group-wide (backlog B3 F8, schema v27): `group_heard` (person, bot origin, how, at, name, place); each bot writes its own rows from `federation.heard()` (30 min throttle) and the group layer carries them (kind `heard:<addr> <origin>`); arriving rows go into fed_heard (where, route(), hand-over) and the place into positions as via TAG if `[federation] share_places`. HEARD only to peers outside the group |
 | `groupweb.py` | web accounts group-wide (backlog B3 F7, schema v26): kind `web_account:<addr>` (username, password hash, state, lock, invited_by, pw_set_at); last change wins; a username taken by someone else here is left off; per site: fails, last login, sessions, trusted browsers, codes; the merge report shows username and state, never the hash |
 | `grouprooms.py` | rooms group-wide (backlog B3 F6, schema v25): kinds `room:`, `room_member:`, `room_ban:`, `room_post:` (gid `<origin_id>:<that bot's #>`), `room_read:` ({origin: furthest #}, merged by max) registered on the group layer (`groupsettings.register`, a `Kind` per key type, handlers per instance). One bot delivers a post to a person: the one that heard them last (`deliverer_here`; nobody heard them: the posting bot); `fanout` for posts made here; `_catch_up` every minute for people who moved (unread posts older than 10 min); cursors (`last_delivered_seq`) <-> read marks; M4 proxy rows of same-group peers removed; ROOM_* only with peers outside the group (fedrooms.py); summaries only from the posting bot; posts past `ttl_days` not taken and out of the audit |
 | `groupsettings.py` | group settings (backlog B3 F3, schema v22 `setting_versions`, `setting_dirty` + triggers): `GROUP` lists the group's settings ([statrep], [room:*], [places], [users], [relay], web policy, bot command lists, federation sharing/audit); `statrep_fields` and `profile_fields` rows too. Triggers mark any change (command, web, set_config.py, sqlite); `step()` shares marked group keys as `setting.set` (waits while no group or the clock is unsynced); applier last-change-wins (records a pending local change first); audit area "settings"; in the `group merge` report; web Settings shows 🌐 group. **Profiles (F4, schema v23)** ride the same layer: triggers on `user_info` mark `user_info:<addr> <field>` (value + visibility), audit area "profiles"; in a group local/shared both mean anyone in the group, private stays private. **STATREPs (F5, schema v24)** too: `statreps.gid` = `<origin_id>:<local id>`, triggers mark `statrep:<gid>` (the whole row, shared once quiet for 20 s so a report being answered goes once) and `statrep_expect:<addr>`; web-only reporters travel by name; audit area "statreps"; `statrep_sessions` and reminder times stay per bot; the call (`[statrep] call_at`) was already a group setting. Report numbers (#N) are each bot's own |
@@ -366,7 +367,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 1121 cases in 21 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 1129 cases in 21 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs

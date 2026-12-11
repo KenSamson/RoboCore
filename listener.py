@@ -106,6 +106,7 @@ import people
 import groupsettings
 import grouprooms
 import groupweb
+import groupheard
 from delivery import DeliveryEngine, fit
 from robodb import YES, RoboDB, channel_kind, mask_codes, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -223,6 +224,7 @@ gset = groupsettings.GroupSettings(db, fed, fsync, faudit, log)  # group-wide se
 folk.settings = gset
 grooms = grouprooms.GroupRooms(db, fed, fsync, gset, engine, log)  # rooms group-wide (F6)
 gweb = groupweb.GroupWeb(db, fed, gset, log)  # web accounts group-wide (F7)
+gheard = groupheard.GroupHeard(db, fed, fsync, gset, log)  # who heard whom group-wide (F8)
 
 
 def load_settings() -> None:
