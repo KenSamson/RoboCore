@@ -1784,6 +1784,13 @@ an unsynced clock.
 
 ### 23.4 People, owners, profiles, STATREPs
 
+*STATREPs built 2026-12-11 (step F5, schema v24, through `groupsettings.py`):
+each report has a group id `<origin_id>:<local id>` and travels whole, last
+change wins (a report being answered goes once it's been quiet 20 s);
+expected reporters travel; web-only reporters travel by the typed name;
+the call was already a group setting (F3). The `#N` shown is each bot's
+own number for the report.*
+
 *Profiles built 2026-12-11 (step F4, schema v23, through `groupsettings.py`):
 every `user_info` field (value and visibility) is the group's, last change wins;
 in a group `local` and `shared` both mean anyone in the group (there's no

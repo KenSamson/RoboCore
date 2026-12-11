@@ -61,7 +61,7 @@ import people  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
 from robodb import RoboDB, mask_codes  # noqa: E402
 
-NEED_VERSION = 21                      # state DB schema the web needs (13 web_actions, 15 reads, 16 join/leave, 17 positions, 18 groups, 20 sync audits, 21 people)
+NEED_VERSION = 24                      # state DB schema the web needs (13 web_actions, 15 reads, 16 join/leave, 17 positions, 18 groups, 20 sync audits, 21 people, 24 statreps)
 SESSION_COOKIE, TRUST_COOKIE = "rc_session", "rc_trust"
 PENDING_S = 10 * 60                    # password OK, waiting for the code
 # next to the data folder: ~/RoboCore/logs on the Pi; a test's own scratch folder in tests

@@ -259,7 +259,8 @@ CMDS = {
     "statreps": (G_SR, "statreps  |  statreps all  |  statreps missing",
                  "Everyone's current STATREPs (last 7 days): counts of red, yellow and green, then the reds "
                  "and yellows with their few words. <b>all</b> lists the greens too. <b>missing</b> (owners and "
-                 "the statrep tag): who hasn't reported (since the call, if one is open).",
+                 "the statrep tag): who hasn't reported (since the call, if one is open). In a federation group "
+                 "it covers reports filed on every bot of the group.",
                  [("statreps", "STATREPs (7d): R1 Y2 G5 none3 | R Bob \"tree on house\" | Y Ann \"no water\" | ..."),
                   ("statreps missing", "Not since the call: Carol (last 8d), Dan (never)")], ""),
 

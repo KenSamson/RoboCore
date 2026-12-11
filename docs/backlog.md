@@ -32,7 +32,7 @@ rest can be reordered.
 | **F2** | **People and owners** — **built 2026-12-11**: `people.py`, schema v21 (`person_versions`, `users.group_owner`); role, name, alias, share, receipts, gowner, tags per field, last change wins, via the change log (`person.set`) and the audit area "people"; web changes recorded too; group owners (`group owner add|del`, first by a Pi owner, never the last removed; not the PI_ONLY hardware commands); ROLE/ROLES now only outside the group; one-time merge `group merge` (dry-run report, `logs/merge-report.txt`) then `group merge yes`; a never-audited group peer is audited at once. | test_people 29, test_lxmf +11, test_web +1. **Owner: run `group merge` on One, read the report, then `group merge yes`** |
 | **F3** | **Group settings** — **built 2026-12-11**: `groupsettings.py`, schema v22 (`setting_versions`, `setting_dirty`, triggers on config/statrep_fields/profile_fields); the list in spec 23.1b; any change (command, web, set_config.py, sqlite) shared; last change wins; audit area "settings"; in the `group merge` report (run `group merge` again: settings that differ are listed); web Settings marks 🌐 group. | test_settings 22. On air: change a STATREP setting on One, see it on Two |
 | **F4** | **Profiles** — **built 2026-12-11**: schema v23 triggers on `user_info` (value + visibility per field) through `groupsettings.py`; last change wins; audit area "profiles"; in `group merge`; `forget me` and `clear` remove it everywhere; in a group local/shared = anyone in the group, private stays private (owner to confirm). `profile_fields` came with F3. | test_settings +8 (30). On air: `set FIELD` on One, `whois` on Two |
-| **F5** | **STATREPs:** filed STATREPs replicate whole (`origin:seq` id); `statreps`, `statrep NAME`, the web matrix and reports see everyone's; `statrep call`, expected reporters group-wide; question sessions stay local. | file on Two from Sideband, `statrep RadioManAlpha_p` on One (the 2026-12-11 case) |
+| **F5** | **STATREPs** — **built 2026-12-11**: schema v24 (`statreps.gid` = origin:number, triggers), through `groupsettings.py`: a filed report travels whole (once quiet 20 s), last change wins; `statreps`, `statrep NAME`, web matrix and reports see everyone's; expected reporters travel; web-only reports by name; deleting spam deletes everywhere; question sessions and reminders stay local; `statrep call` was already a group setting (F3); audit area "statreps"; in `group merge`. Each bot shows its own #N. | test_settings +11 (41). On air: file on Two from Sideband, `statrep RadioManAlpha_p` on One |
 | **F6** | **Rooms, group-wide:** posts with `origin:seq` ids in time order; read positions as per-origin highs, merged by max; membership, bans, passwords, flags; exactly one bot delivers to a person (route()); migrate today's fedrooms once; retire ROOM_OFFER/CMD/DELIVER. | post via One and via Two while their link is cut, reconnect: both see both in order; read on One, `last` on Two shows nothing twice; load check with a few hundred posts |
 | **F7** | **Web accounts:** account row replicates (hash, state, lock); sessions/trusted/codes stay per site. | log in on One's pages and on Two's with the same password; a password change on one works on the other |
 | **F8** | **Heard and places onto the layer;** retire HEARD; `share_places` becomes a group setting (with the per-peer switch kept if still wanted). | `where` on Two after an advert heard by One |
@@ -56,6 +56,20 @@ owner can veto a group setting on their own bot.
   the airtime budget (it counts MeshCore sends only), `where` ("no radio
   here, can't ask"), places' "self" position (from the MeshCore radio),
   and B1's group handshake (should say which radios a bot has).
+
+## Asked, after federation (no hurry)
+
+- **Move the Cloudflare connection to RoboCore-Zero** (owner,
+  2026-12-11): once B3 federation is finished, the public web pages
+  (Cloudflare Tunnel, today on One per
+  [cloudflare-setup.md](cloudflare-setup.md)) should come from Zero
+  instead. Zero is a Pi 5 (16 GB, NVMe, Trixie, user `radiomanalpha`,
+  192.168.216.82), re-imaged 2026-12-11, with nothing set up yet. Needs:
+  RoboCore on Zero (as a bot of the group, or web only: decide then), the
+  web service there, the tunnel moved (token on Zero, `cloudflared` off
+  One), the cloudflare-setup doc changed from "only One" to Zero, and
+  owner-tests rows. With F7 (web accounts group-wide) the same logins
+  work on Zero's pages.
 
 ## Deferred (owner said "later")
 

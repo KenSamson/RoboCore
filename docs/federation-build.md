@@ -357,3 +357,11 @@ queued outbox sent at once.
   visibility), audit area "profiles", included in `group merge`. People
   without an address aren't shared. Visibility: in a group local and
   shared mean the whole group; the `set` reply says so.
+- **2026-12-11 STATREPs group-wide built** (backlog B3 F5): schema v24
+  gives each report a group id `<origin_id>:<local id>` (set by the insert
+  trigger) and marks `statrep:<gid>` / `statrep_expect:<addr>`; the
+  layer shares a report once its mark has been quiet 20 s on the bot's own
+  clock, so a conversation sends one change, not one per answer. Found on
+  the way: test_people's fake clock (fixed at noon) fell behind real time
+  in the afternoon, so real-time SQL stamps looked newer; test_people and
+  test_settings now run an hour ahead of the real clock.

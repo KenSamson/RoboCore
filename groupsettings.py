@@ -53,10 +53,25 @@ def is_group_key(key: str) -> bool:
     if kind == "user_info":   # a person's profile field (F4): user_info:<addr> <field>
         addr, _, field = rest.partition(" ")
         return bool(addr) and bool(field)
+    if kind in ("statrep", "statrep_expect"):   # a filed STATREP (by gid) / who's expected (F5)
+        return bool(rest)
     if kind == "config":
         topic, _, field = rest.rpartition(".")
         return bool(topic) and is_group(topic, field)
     return False
+
+
+STATREP_SETTLE_S = 20   # a report being answered changes every few seconds: share it once quiet
+_LOCAL_COLS = ("id", "user_id", "gid")
+
+
+def area_of(key: str) -> str:
+    kind = key.partition(":")[0]
+    return {"user_info": "profiles", "statrep": "statreps", "statrep_expect": "statreps"}.get(kind, "settings")
+
+
+def noun(key: str) -> str:
+    return {"profiles": "profile", "statreps": "statrep", "settings": "setting"}[area_of(key)]
 
 
 class GroupSettings:
@@ -64,10 +79,12 @@ class GroupSettings:
         self.db, self.fed, self.fsync, self.log = db, fed, fsync, log
         self.now = time.time
         self.cols: dict[str, list[str]] = {}
+        self.settle_s = STATREP_SETTLE_S
+        self._quiet: dict[str, tuple] = {}
         fsync.on_apply("setting.set", self._apply_change)
         if faudit is not None:
-            faudit.add_area(fedaudit.Area("settings", lambda: self._rows(False), self._get, self._put))
-            faudit.add_area(fedaudit.Area("profiles", lambda: self._rows(True), self._get, self._put))
+            for area in ("settings", "profiles", "statreps"):
+                faudit.add_area(fedaudit.Area(area, lambda a=area: self._rows(a), self._get, self._put))
         fed.step_hooks.append(self.step)
 
     @property
@@ -98,6 +115,19 @@ class GroupSettings:
             row = self.sql.execute("SELECT i.value, i.visibility FROM user_info i JOIN users u ON u.id = i.user_id"
                                    " WHERE u.addr = ? AND i.field = ?", (addr, field)).fetchone()
             return {"value": row[0], "vis": row[1]} if row else None
+        if kind == "statrep":
+            cols = [c for c in self._columns("statreps") if c not in _LOCAL_COLS]
+            row = self.sql.execute(f"SELECT {', '.join('s.' + c for c in cols)}, u.addr, u.name FROM statreps s"
+                                   f" JOIN users u ON u.id = s.user_id WHERE s.gid = ?", (rest,)).fetchone()
+            if row is None:
+                return None
+            out = dict(zip(cols, row[:-2]))
+            out.update({"who": row[-2]} if row[-2] else {"web": row[-1]})  # web-only reporters by name
+            return out
+        if kind == "statrep_expect":
+            row = self.sql.execute("SELECT e.expected FROM statrep_expect e JOIN users u ON u.id = e.user_id"
+                                   " WHERE u.addr = ?", (rest,)).fetchone()
+            return {"expected": row[0]} if row else None
         return None
 
     def _write(self, key: str, content) -> bool:
@@ -135,6 +165,35 @@ class GroupSettings:
                                      " VALUES (?, ?, ?, ?, unixepoch()) ON CONFLICT(user_id, field) DO UPDATE SET"
                                      " value = excluded.value, visibility = excluded.visibility,"
                                      " updated_at = excluded.updated_at", (uid, field, str(content.get("value", "")), vis))
+            elif kind == "statrep":
+                if content is None:
+                    self.sql.execute("DELETE FROM statreps WHERE gid = ?", (rest,))
+                else:
+                    if content.get("who"):
+                        uid = self.fed.user_id(str(content["who"]))
+                    else:
+                        import statrep
+                        uid = statrep.web_person(self.db, str(content.get("web") or "?"))
+                    if uid is None:
+                        return False
+                    cols = [c for c in self._columns("statreps") if c not in _LOCAL_COLS and c in content]
+                    vals = [content[c] for c in cols]
+                    have = self.sql.execute("SELECT id FROM statreps WHERE gid = ?", (rest,)).fetchone()
+                    if have:
+                        self.sql.execute(f"UPDATE statreps SET user_id = ?, {', '.join(c + ' = ?' for c in cols)}"
+                                         f" WHERE id = ?", [uid, *vals, have[0]])
+                    else:
+                        self.sql.execute(f"INSERT INTO statreps (gid, user_id, {', '.join(cols)}) VALUES"
+                                         f" (?, ?, {', '.join('?' * len(cols))})", [rest, uid, *vals])
+            elif kind == "statrep_expect":
+                uid = self.fed.user_id(rest)
+                if uid is None:
+                    return False
+                if content is None:
+                    self.sql.execute("DELETE FROM statrep_expect WHERE user_id = ?", (uid,))
+                else:
+                    self.sql.execute("INSERT INTO statrep_expect (user_id, expected) VALUES (?, ?) ON CONFLICT(user_id)"
+                                     " DO UPDATE SET expected = excluded.expected", (uid, 1 if content.get("expected") else 0))
             else:
                 return False
         except Exception as exc:
@@ -157,17 +216,34 @@ class GroupSettings:
     def step(self) -> None:
         if self.sql is None:
             return
-        rows = self.sql.execute("SELECT key FROM setting_dirty").fetchall()
-        if not rows:
+        if not self.sql.execute("SELECT 1 FROM setting_dirty LIMIT 1").fetchone() \
+                and not self.sql.execute("SELECT 1 FROM statreps WHERE gid IS NULL LIMIT 1").fetchone():
             return
         grouped = bool(self.fed.group()[1])
-        for (key,) in rows:
+        now = int(self.now())
+        self._fill_gids()
+        for key, at in self.sql.execute("SELECT key, at FROM setting_dirty").fetchall():
+            if key.startswith("statrep:") and grouped and self.settle_s:
+                seen = self._quiet.get(key)   # (its mark's time, when we first saw that mark) on our clock
+                if seen is None or seen[0] != at:
+                    self._quiet[key] = (at, now)
+                    continue
+                if now - seen[1] < self.settle_s:
+                    continue  # still being answered: wait until it's quiet
+                self._quiet.pop(key, None)
             if not is_group_key(key):
                 self.sql.execute("DELETE FROM setting_dirty WHERE key = ?", (key,))
                 continue
             if grouped:
                 self._share(key)
             # else it waits: shared once this bot is in a group (or by the merge)
+
+    def _fill_gids(self) -> None:
+        """Reports filed before this bot had an origin id get one now (and are marked)."""
+        o = self.fsync.origin()
+        if o:
+            for (rid,) in self.sql.execute("SELECT id FROM statreps WHERE gid IS NULL").fetchall():
+                self.sql.execute("UPDATE statreps SET gid = ? WHERE id = ? AND gid IS NULL", (f"{o}:{rid}", rid))
 
     def _share(self, key: str) -> bool:
         """Record this bot's change to a group setting (False: the clock isn't synced)."""
@@ -176,7 +252,7 @@ class GroupSettings:
             return False  # tried again next step
         self._version(key, at, self.fsync.origin())
         self.sql.execute("DELETE FROM setting_dirty WHERE key = ?", (key,))
-        self.log(f"   {'profile' if key.startswith('user_info:') else 'settings'}: {key} shared with the group")
+        self.log(f"   {area_of(key)}: {key} shared with the group")
         return True
 
     def _apply_change(self, c: dict) -> None:
@@ -191,13 +267,13 @@ class GroupSettings:
                 self._version(c["key"], c["at"], c["origin"])
                 self.db.event("config", "sys", text=f"{c['key']} from {self.fsync._tag_of(c['origin'])}",
                               transport=None, info={"group": True})
-                self.log(f"   settings: {c['key']} from {self.fsync._tag_of(c['origin'])}")
+                self.log(f"   {area_of(c['key'])}: {c['key']} from {self.fsync._tag_of(c['origin'])}")
 
     # ---------- audit area ----------
 
-    def _rows(self, profiles: bool):
+    def _rows(self, area: str):
         for key, at, origin in self.sql.execute("SELECT key, at, origin FROM setting_versions").fetchall():
-            if is_group_key(key) and key.startswith("user_info:") == profiles:
+            if is_group_key(key) and area_of(key) == area:
                 yield key, [at, origin], {"v": self.value(key)}
 
     def _get(self, key: str):
@@ -232,6 +308,16 @@ class GroupSettings:
             key = f"user_info:{addr} {f.lower()}"
             if key not in have:
                 out.append([key, int(at or 0), mine, self.value(key)])
+        self._fill_gids()
+        for gid, at in self.sql.execute("SELECT gid, created_at FROM statreps WHERE gid IS NOT NULL").fetchall():
+            key = f"statrep:{gid}"
+            if key not in have:
+                out.append([key, int(at or 0), mine, self.value(key)])
+        for addr, in self.sql.execute("SELECT u.addr FROM statrep_expect e JOIN users u ON u.id = e.user_id"
+                                      " WHERE u.addr IS NOT NULL").fetchall():
+            key = f"statrep_expect:{addr}"
+            if key not in have:
+                out.append([key, 0, mine, self.value(key)])
         return out
 
     def bootstrap(self) -> int:
@@ -259,6 +345,10 @@ class GroupSettings:
                 return repr(v.get("v"))
             if isinstance(v, dict) and "vis" in v:
                 return f"{v.get('value')!r} ({v.get('vis')})"
+            if isinstance(v, dict) and "overall" in v:
+                return f"{v.get('overall')} {v.get('status_text')!r} by {v.get('who', '')[:12] or v.get('web')}"
+            if isinstance(v, dict) and "expected" in v:
+                return "expected" if v.get("expected") else "not expected"
             return "(a question/field row)" if v else "none"
         for k in sorted(set(mine) | set(them)):
             m, t = mine.get(k), them.get(k)
@@ -267,16 +357,16 @@ class GroupSettings:
                     continue
                 differ += 1
                 if not max(m[1], t[1]):
-                    lines.append(f"{'profile' if k.startswith('user_info:') else 'setting'} {k}: differs ({me} and {tag} rows never changed by a command):"
+                    lines.append(f"{noun(k)} {k}: differs ({me} and {tag} rows never changed by a command):"
                                  f" one of the two is kept on both; check it after")
                     continue
                 win = m if (m[1], m[2]) >= (t[1], t[2]) else t
-                lines.append(f"{'profile' if k.startswith('user_info:') else 'setting'} {k}: {me} {show(m[3])}, {tag} {show(t[3])} -> {show(win[3])}"
+                lines.append(f"{noun(k)} {k}: {me} {show(m[3])}, {tag} {show(t[3])} -> {show(win[3])}"
                              f" (changed later on {me if win is m else tag})")
             elif t:
                 only += 1
-                lines.append(f"{'profile' if k.startswith('user_info:') else 'setting'} {k}: only on {tag} ({show(t[3])}) -> {me} gets it")
+                lines.append(f"{noun(k)} {k}: only on {tag} ({show(t[3])}) -> {me} gets it")
             elif m:
                 only += 1
-                lines.append(f"{'profile' if k.startswith('user_info:') else 'setting'} {k}: only on {me} ({show(m[3])}) -> {tag} gets it")
+                lines.append(f"{noun(k)} {k}: only on {me} ({show(m[3])}) -> {tag} gets it")
         return differ, only, lines

@@ -1243,6 +1243,8 @@ You:  set call KA0XYZ
 Bot:  Saved call: KA0XYZ - anyone here can see it (whois). vis call private to hide it.
 
 (When the bot is in a federation group your profile is on every bot of it, and the reply says "anyone in group NAME can see it". `private` fields stay between you and the owners, on every bot.)
+
+(In a federation group STATREPs are shared too: one filed on any bot shows on every bot's `statreps`, `statrep NAME` and web pages, about half a minute later. Each bot numbers reports its own way, so `#N` can differ between bots.)
 You:  set loc Lawrence KS
 You:  vis loc private
 Bot:  loc is now private.

@@ -16,7 +16,7 @@ LOG, REPORT = [], []
 NAMES = ["One", "Two", "Three", "Four"]
 ADDR = {n: c * 32 for n, c in zip(NAMES, "abcd")}
 DBS, FED, SY, AU, PP = {}, {}, {}, {}, {}
-T = [time.mktime((2026, 12, 11, 12, 0, 0, 0, 0, -1))]
+T = [float(int(time.time()) // 60 * 60 + 3600)]  # an hour ahead of the real clock: SQL stamps (real time) are older
 BOB, ALICE, RMA, RMA_P, CAROL = "b0" * 32, "a1" * 32, "0ef56ae89e98" + "11" * 26, "lxmf:" + "5" * 32, "c2" * 32
 
 def mk(tag):

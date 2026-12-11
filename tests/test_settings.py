@@ -16,7 +16,7 @@ LOG, REPORT = [], []
 NAMES = ["One", "Two", "Three"]
 ADDR = {n: c * 32 for n, c in zip(NAMES, "abc")}
 DBS, FED, SY, AU, PP, ST = {}, {}, {}, {}, {}, {}
-T = [time.mktime((2026, 12, 11, 12, 0, 0, 0, 0, -1))]
+T = [float(int(time.time()) // 60 * 60 + 3600)]  # an hour ahead of the real clock: SQL stamps (real time) are older
 
 def mk(tag):
     d = robodb.RoboDB(Path(base) / tag, log=lambda *a: None); d.open()
@@ -92,7 +92,7 @@ DBS["Three"].set("users", "open_signup", "yes", "owner")
 FED["Three"].set_group("Fed0x", "o3")  # another group for now: nothing flows
 PP["One"].merge_dry_run(REPORT.append); pump(10)
 rep = (Path(base) / "logs" / "merge-report.txt").read_text(encoding="utf-8")
-ok("Settings and profiles:" in REPORT[-1], "the merge dry run reports settings too", REPORT[-1])
+ok("Settings, profiles, STATREPs:" in REPORT[-1], "the merge dry run reports settings too", REPORT[-1])
 ok("setting statrep_fields:overall: differs" in rep or "statrep_fields:overall" not in rep,
    "a question changed by hand on one side: listed (one is kept)", rep)
 PP["One"].merge(); pump(30)
@@ -180,6 +180,42 @@ DBS["Three"].state.execute("DELETE FROM setting_versions WHERE key LIKE 'user_in
 tick(400); AU["Three"].start(FED["Three"].peer("One")["id"]); pump(30)
 ok((field, "KA0ONE", "local") in info("Three", BOB), "the audit's profiles area brings a lost field back", info("Three", BOB))
 ok(any(k.startswith("user_info:") for k, *_ in ST["One"].proposed()), "the merge covers profiles too")
+
+# ===== F5: STATREPs (and who's expected) are the group's =====
+import statrep
+def reps(tag, who=BOB):
+    return [(o, t) for o, t in DBS[tag].state.execute(
+        "SELECT s.overall, s.status_text FROM statreps s JOIN users u ON u.id = s.user_id WHERE u.addr = ? OR u.name = ?"
+        " ORDER BY s.created_at, s.gid", (who, who))]
+tick(30)
+r = statrep.quick(DBS["Two"], buid("Two"), ["y", "power", "out"], "lxmf"); pump(); tick(30)
+ok(reps("One") == [("Y", "power out")] and reps("Three") == [("Y", "power out")], "st y on Two: One and Three have it", (r, reps("One")))
+gid = DBS["Two"].state.execute("SELECT gid FROM statreps").fetchone()[0]
+ok(gid.startswith(SY["Two"].origin() + ":") and DBS["One"].state.execute("SELECT 1 FROM statreps WHERE gid = ?", (gid,)).fetchone(),
+   "the report keeps its group id (Two's origin:number) on every bot", gid)
+ok(any("power out" in l for l in statrep.summary(DBS["One"], show_green=True)), "statreps on One lists Bob's report from Two",
+   statrep.summary(DBS["One"], show_green=True))
+statrep.start(DBS["One"], buid("One"), "mesh")
+statrep.answer(DBS["One"], buid("One"), "r"); statrep.answer(DBS["One"], buid("One"), "flooded")
+pump()
+ok(("R", "flooded") not in reps("Two"), "a report still being answered waits (not sent mid-conversation)")
+q = DBS["One"].state.execute("SELECT field FROM statrep_fields WHERE active = 1 AND mesh = 1 AND type = 'gyr' ORDER BY sort LIMIT 1 OFFSET 1").fetchone()[0]
+statrep.answer(DBS["One"], buid("One"), "y"); tick(30); tick(30)
+row = DBS["Two"].state.execute(f"SELECT overall, status_text, {q} FROM statreps WHERE status_text = 'flooded'").fetchone()
+ok(row == ("R", "flooded", "Y"), "once quiet, the whole report goes, with the later answers", (q, row))
+ok(not DBS["Two"].state.execute("SELECT 1 FROM statrep_sessions").fetchone(), "the question flow stays on the bot asked (no session on Two)")
+statrep.set_expected(DBS["Three"], buid("Three"), False); tick(30)
+ok(DBS["One"].state.execute("SELECT e.expected FROM statrep_expect e JOIN users u ON u.id = e.user_id WHERE u.addr = ?", (BOB,)).fetchone() == (0,),
+   "not expected (set on Three): the same on One")
+rid, errs, known = statrep.save_anonymous(DBS["One"], "Carol Web", {"overall": "G", "status_text": "fine here"}); tick(30); tick(30)
+ok(reps("Two", "Carol Web") == [("G", "fine here")], "a web report by someone not signed in travels (by the typed name)", (rid, errs, reps("Two", "Carol Web")))
+statrep.delete_web(DBS["One"], rid=rid, by="owner"); tick(30); tick(30)
+ok(reps("Two", "Carol Web") == [] and reps("Three", "Carol Web") == [], "deleted on One (spam): gone everywhere")
+DBS["Three"].state.execute("DELETE FROM statreps"); DBS["Three"].state.execute("DELETE FROM setting_dirty")
+DBS["Three"].state.execute("DELETE FROM setting_versions WHERE key LIKE 'statrep:%'")
+tick(400); AU["Three"].start(FED["Three"].peer("One")["id"]); pump(30)
+ok(sorted(reps("Three")) == sorted(reps("One")) and len(reps("One")) == 2, "the audit's statreps area brings lost reports back", reps("Three"))
+ok(any(k.startswith("statrep:") for k, *_ in ST["One"].proposed()), "the merge covers STATREPs")
 
 print(f"\n{sum(res)}/{len(res)} passed")
 sys.exit(0 if all(res) else 1)
