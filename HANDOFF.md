@@ -438,6 +438,28 @@ open questions.
    §15). **Next:** the owner's on-air tests (relay via Two; a federated
    room; mute/last/catch-up/admin from Two). Real `ROOM_DELIVER` and
    handover to a peer's MeshCore people need RoboCore-Two's radio.
+   **Load and lag (owner's question 2026-12-10; to do before bots link
+   over the internet, not urgent on the home link):**
+   - The limit is each bot's radio (one packet per `[delivery] tick_ms`
+     1.5 s, ACK-paced: ~20-40 DMs/min), not federation, which sends one
+     small message per event (a room post to N people near Two = one
+     `ROOM_DELIVER`), heartbeats every 10 min and `HEARD` at most every
+     30 min per person. Enforcing `[delivery] airtime_s_per_10min` (B4)
+     matters more for busy rooms.
+   - **Head-of-line blocking** (`federation._send_due`): a peer gets the
+     next `BATCH` (10) only when every message of the current batch has
+     settled, so one slow LXMF delivery (70 s was seen over the public
+     nodes) stalls everything else to that peer. Fix: keep up to
+     `BATCH` in flight as a sliding window instead.
+   - **Order after a failure** (`_results` / `_send_due`): a failed send
+     waits `[federation] retry_min` (5) while later ones go ahead, so the
+     far bot can get room posts (and a held/delivered summary before its
+     post) in swapped order. Room posts keep their numbers, nothing is
+     lost. Fix: per-peer ordering for `ROOM_DELIVER` (hold later ones
+     behind an earlier failure, or have the receiver queue by seq).
+   - **Measure it:** a load test on the fake wire (`tests/test_federation.py`
+     style) with internet-like delays and drops, reporting latency and
+     order; owner said "not now" (2026-12-10).
 3. **Web screens, bigger profiles, STATREP** ([spec §22](docs/robocore-spec.md)):
    **W1 + W2 built and deployed 2026-12-10 10:52** (both Pis on state DB
    v10; `fdee1b5`, `f9c47e1`): 27 profile fields (`profile_fields`), one
