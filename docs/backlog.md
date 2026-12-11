@@ -74,8 +74,9 @@ owner can veto a group setting on their own bot.
   messages after a failed send, a load test.
 - **Combined "held" note** (offered 2026-12-10, not chosen): one note
   when several relays to a parked person are delivered.
-- **Explainer video** (2026-12-10): `video/` (not committed) has a
-  15-second sample; more later.
+- **Explainer / training videos** (2026-12-10): `video/sample_relay.py`
+  has a 15-second sample; the look to keep is written down in
+  [video-style.md](video-style.md) (owner liked it, 2026-12-11). More later.
 - **Cloud backups to Mega**: [cloud-backup-plan.md](cloud-backup-plan.md).
 - **Spec §22** web screens/profiles not yet built: see the spec.
 
