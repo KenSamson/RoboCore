@@ -25,7 +25,7 @@ assistant, who records it in HANDOFF.md and SESSION_NOTES.md.
 | 11 | Federation, Sideband via Two | you (Sideband) | peers, shared room, relays held and delivered across bots, receipts done; follow-ups not |
 | 12 | RoboCore-Two's radio arrives | you + Two's radio (+ Bob) | waiting for the radio |
 | 13 | The home network link and recovery | you + the assistant | link verified; fall-back not |
-| 14 | Places, airtime, expiry notices, radio-gone alert | you (+ Bob) | not done (suites only, 2026-12-10) |
+| 14 | Places, airtime, expiry notices, radio-gone alert | you (+ Bob) | advert positions done; the rest not |
 
 How to use this list:
 
@@ -289,7 +289,7 @@ Built 2026-12-10; only the suites have tried them.
 
 | ✓ | Who | Do | Expect |
 |---|---|---|---|
-| [ ] | you | phone app: share position in adverts; send a flood advert; open **📡 Seen** | your row has **📍 Last place** with a grid square, km and direction |
+| [x] | you | phone app: share position in adverts; send a flood advert; open **📡 Seen** | your row has **📍 Last place** with a grid square, km and direction. Verified 2026-12-10 22:53: three adverts, one stay (3×), 0.5 km from One |
 | [ ] | you | advert again from the same spot, then from 1 km away | **Person → 📍 Places**: the first stay's count goes up, then a second row with how far you moved |
 | [ ] | you | turn position sharing off, advert again | Seen still shows the last place (not wiped) |
 | [ ] | you | `where Bob` (Bob allows telemetry for RoboCore-One) | his last place at once, then `Bob Telemetry: ...`; a telemetry row on his Places |
