@@ -17,31 +17,43 @@ that already belongs to one group must not be able to join another.
 The owner expects to use the group name for more later (shared rooms,
 STATREPs and places per group, web pages, naming like `Bob@group`).
 
+**Decided with the owner, 2026-12-11**
+
+- **Name + random id.** The group has a name people see and a random id
+  the first bot makes. The handshake compares the id, so two groups
+  that pick the same name stay apart. A bot joins by peering with a
+  member, never by typing the name alone.
+- **Joining is automatic.** A bot with no group that peers with a
+  member (both owners have done `peer add`, which is the consent) takes
+  the group's name and id, logs it and tells its owner.
+- **Changing group is refused while the bot has peers**; the answer
+  names the peers to `peer del` first. Setting a group on a bot that
+  has none yet is allowed with peers: its peers that have no group
+  join it as above (this is how One and Two start).
+- **One and Two's group name:** the owner will give it (pending). It
+  goes in the bots' settings, not in git.
+- Old peers with no group in their HELLO (before the update): One and
+  Two get the update together, so no grace period is needed; a peer
+  with no group is treated like a new bot (it joins).
+
 **What to build**
 
 1. **Data.** Each bot has one group name, e.g. `[federation] group`
    (settable, logged). Empty = not in a group yet. Rules for the name:
-   1-20 letters, digits, `-` or `_`, compared without case.
-   - Decide: should the group also have an id that can't be guessed
-     (e.g. a random value made when the group is created), so two groups
-     that happen to pick the same name aren't confused? Recommended: yes,
-     a name for people plus an id made by the first bot.
+   1-20 letters, digits, `-` or `_`, compared without case. Plus the
+   random group id (decided above).
 2. **Handshake.** HELLO (and its answer) carries the sender's group
    (name + id).
    - Both bots in the same group: peering goes ahead as now.
    - The new bot has no group yet: it joins the other's group (it takes
-     the name and id) and logs it. Decide: automatic, or does the new
-     bot's owner have to confirm first?
+     the name and id), logs it and tells its owner (decided: automatic).
    - Different groups: refused at both ends. Each owner is told why
      ("Three is in group X; this bot is in group Y"), and it's logged.
      Nothing is shared: no HEARD, rooms, places, roles.
-   - A peer that was peered before this feature (no group in its HELLO):
-     treat as the same group until both bots have the update, then
-     enforce. Decide how long that grace lasts.
-3. **Changing group.** Changing a bot's group while it has peers must
-   say what happens (peers in the old group are dropped, or the change
-   is refused until `peer del` is done). Recommended: refuse while
-   peers exist and say which ones.
+   - A peer with no group in its HELLO (not updated, or new): treated
+     like a new bot (decided: no grace period).
+3. **Changing group.** Refused while the bot has peers, naming them
+   (decided). Setting a first group with peers is allowed.
 4. **Owner pages (web).** Show the group on the federation/peers page,
    with each peer's group and whether it matches. Owners can set it
    there (same rules as the mesh command; logged with who did it).
