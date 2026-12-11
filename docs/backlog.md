@@ -72,17 +72,24 @@ owner can veto a group setting on their own bot.
   user guide and owner-tests rows. Works on any bot's pages once F7
   shares accounts.
 
-- **Move the Cloudflare connection to RoboCore-Zero** (owner,
-  2026-12-11): once B3 federation is finished, the public web pages
-  (Cloudflare Tunnel, today on One per
-  [cloudflare-setup.md](cloudflare-setup.md)) should come from Zero
-  instead. Zero is a Pi 5 (16 GB, NVMe, Trixie, user `radiomanalpha`,
-  192.168.216.82), re-imaged 2026-12-11, with nothing set up yet. Needs:
-  RoboCore on Zero (as a bot of the group, or web only: decide then), the
-  web service there, the tunnel moved (token on Zero, `cloudflared` off
-  One), the cloudflare-setup doc changed from "only One" to Zero, and
-  owner-tests rows. With F7 (web accounts group-wide) the same logins
-  work on Zero's pages.
+- **Version 1.0.0** (owner, 2026-12-11): when B3 F8 and F9 are done,
+  call that version 1.0.0: a git tag `v1.0.0` and a GitHub release with
+  notes. Then talk about the next item before starting it.
+
+- **Set up Zero; main web pages on Zero; web on all three Pis** (owner,
+  2026-12-11; talk it through after v1.0.0). Zero is a Pi 5 (16 GB,
+  NVMe, Trixie, user `radiomanalpha`, 192.168.216.82), chosen for its
+  RAM and disk; re-imaged 2026-12-11, nothing set up yet.
+  - Set Zero up as RoboCore (per new-pi-setup.md; bot of the group or web
+    only: decide then; it joins by a full sync first).
+  - The web service (`robocore-web`, `systemd/install_web.sh`) on **all
+    three** Pis (One has it; Two and Zero need it). With F7 the same
+    logins work on every bot's pages.
+  - **Only Zero** behind Cloudflare: the tunnel moves to Zero (token on
+    Zero, `cloudflared` off One); One and Two stay home-network only.
+  - cloudflare-setup.md changed from "only One" to Zero; CLAUDE.md,
+    HANDOFF, system-overview; owner-tests rows (sign in on each bot's
+    pages; the public address reaches Zero).
 
 ## Deferred (owner said "later")
 
