@@ -78,6 +78,7 @@ DBS["Two"].user_heard(BOB, "Bob"); DBS["Two"].set_role(BOB, "Bob", "blocked", "o
 DBS["Two"].user_heard(CAROL, "Carol")
 DBS["One"].state.execute("UPDATE users SET alias = 'bobby1' WHERE addr = ?", (BOB,))
 DBS["Two"].state.execute("UPDATE users SET alias = 'bob2' WHERE addr = ?", (BOB,))
+profiles.share(DBS["Two"], uid("Two", BOB), "on")
 ok(not DBS["One"].state.execute("SELECT 1 FROM person_versions").fetchone(), "no group yet: nothing versioned")
 for a, b in (("One", "Two"), ("Two", "One")):
     FED[a].add_peer(b, ADDR[b], "owner")
@@ -89,11 +90,14 @@ before = (people_of("One"), people_of("Two"))
 txt = PP["One"].merge_dry_run(REPORT.append); pump(10)
 ok("Nothing changes until" in txt and len(REPORT) == 1, "dry run: asked Two, the report comes back", REPORT)
 r = REPORT[0] if REPORT else ""
+ok("Bob (b0b0b0b0b0b0) share: set only on Two (1) -> One gets it" in (Path(base) / "logs" / "merge-report.txt").read_text(encoding="utf-8"),
+   "a field set on one side only is listed too")
 ok("One has 4 people, Two 3" in r and "One gets 1 new" in r and "Two gets 2 new" in r and "1 field(s) differ" in r,
    "report: who gets whom, what differs (roles were already shared by ROLE)", r)
 rep = (Path(base) / "logs" / "merge-report.txt").read_text(encoding="utf-8")
 ok("Bob (b0b0b0b0b0b0) alias: One 'bobby1', Two 'bob2' -> " in rep
    and "One gets new person Carol" in rep and "Two gets new person Alice" in rep, "full list in logs/merge-report.txt", rep)
+ok("Bob (b0b0b0b0b0b0) name: set only on" not in rep, "fields both have the same aren't listed")
 ok((people_of("One"), people_of("Two")) == before, "...and nothing changed")
 txt = PP["One"].merge(); pump(30)
 ok(txt.startswith("Merging:"), "group merge yes", txt)

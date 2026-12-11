@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 1039 cases with simulated radios and throwaway databases; **regression** tier by default (1036 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 1041 cases with simulated radios and throwaway databases; **regression** tier by default (1038 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -26,8 +26,8 @@ The cases come in two tiers (owner's ask, 2026-12-11):
 
 | Tier | Command | What runs | When |
 |---|---|---|---|
-| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 1036 cases, ~2 min on the PC | before every small deploy |
-| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 1039 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
+| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 1038 cases, ~2 min on the PC | before every small deploy |
+| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 1041 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
 
 Full-only right now: test_engine sections 3-4 (a stale reply dropped on
 resume, a late ACK unparking someone, send errors walking the retry
@@ -112,7 +112,7 @@ ok   test_engine      32/32  (16s)  1 section(s) full only
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-1035/1036 cases passed in 19 suites (regression, 128s); FAILED: test_rooms
+1037/1038 cases passed in 19 suites (regression, 128s); FAILED: test_rooms
 Not run (full only): 1 section(s). python tests/run_tests.py --full runs everything.
 ```
 
@@ -121,8 +121,8 @@ Not run (full only): 1 section(s). python tests/run_tests.py --full runs everyth
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
 - The total line says which tier ran and how long it took. All good =
-  `1036/1036 cases passed in 19 suites (regression, ...)`, or with `--full`
-  `1039/1039 cases passed in 19 suites (full, ...)` (the counts grow as
+  `1038/1038 cases passed in 19 suites (regression, ...)`, or with `--full`
+  `1041/1041 cases passed in 19 suites (full, ...)` (the counts grow as
   tests are added; they're in [HANDOFF.md](../HANDOFF.md)). After a
   regression run, the next line says what was left for `--full`.
 
@@ -149,7 +149,7 @@ something fails.
 | Suite | Cases | Covers |
 |---|---|---|
 | `test_engine` | 35 (32 regression) | delivery engine: round robin, retries, flood, parking, ACKs (late, early, after a restart), expiry, the 24 h "radio only for people heard here" rule; delivery events and their counters; expiry notices (one per sender naming who it was for, never about a notice, off with `[delivery] expiry_notice no`, deleted counts per person); the airtime budget (the estimate, a person over their budget waits, their own limit, 0 = none, the radio over its budget lets only replies go, back after 10 min) |
-| `test_people` | 29 | people group-wide (backlog B3 F2), bots on a fake wire: the merge dry run (who gets whom, what differs; full list in `logs/merge-report.txt`; nothing changes), then `group merge yes`: both know the same people, the later change wins, a Pi owner stays an owner on its own bot only, RadioManAlpha and RadioManAlpha_p stay two people; afterwards roles, tags (set and removed), share, receipts and advert names travel; no old ROLE messages inside a group; both changed: the later wins; a new bot gets everyone (change log + its first audit); a hand-changed field made the same by the audit; group owners: the first by a Pi owner, then only by group owners, never the last removed; clock not synced: not shared |
+| `test_people` | 31 | people group-wide (backlog B3 F2), bots on a fake wire: the merge dry run (who gets whom, what differs, fields set on one side only; full list in `logs/merge-report.txt`; nothing changes), then `group merge yes`: both know the same people, the later change wins, a Pi owner stays an owner on its own bot only, RadioManAlpha and RadioManAlpha_p stay two people; afterwards roles, tags (set and removed), share, receipts and advert names travel; no old ROLE messages inside a group; both changed: the later wins; a new bot gets everyone (change log + its first audit); a hand-changed field made the same by the audit; group owners: the first by a Pi owner, then only by group owners, never the last removed; clock not synced: not shared |
 | `test_places` | 50 | the clock alert (unsynced 10 min: owners told once on Sideband and over the radio, again when synced; `clock NOT synced` in status; `[bot] clock_alert_min` 0 = never); where people have been: `where` on a bot without a radio finds radio users (not a Sideband name starting the same); device labels (radio/phone); bearings in degrees and `N km away at D degrees` from the asker; `peer places` usage; Sideband's location from its message telemetry (decoded, junk and 0,0 ignored), `where` over Sideband (your position, or how to turn telemetry on), owners' `where NAME` from Sideband with lat/long and the distance from the bot and from you, the radio's answer sent back on Sideband; grid squares, distance and direction; the bot's own place; a stay extended within 100 m, a new one after a move, history with how far each move was, old stays tidied; an advert without a position keeps the last one; `where NAME` (owners: last place, then their radio's telemetry kept as a place; no answer explained; users get their own); the web's "ask their radio now" (owners only); Seen's Last place column and the Person page's Places (map links, altitude; owners only); `airtime` (owners); the radio-gone alert to LXMF owners (after 10 min, once, "back" when it returns, not on a bot that never had a radio); database size for the report |
 | `test_playback` | 30 | `last` / `days` playback, late-time prefixes |
 | `test_audit` | 27 | audit and full sync (backlog B3 F1a), four bots on a fake wire with a test data area: same data = one digest each, nothing more; a record changed by hand (same version) and one deleted: both repaired, both bots pick the same winner; changes still on their way and records past the area's keep aren't compared; a bot restored from a 2-month-old backup is asked to full-sync, gets everything back, numbers its own changes after what the peers hold, and the change log carries on (ADVANCE); a brand-new bot brought up by one full sync; an ADVANCE nobody asked for ignored; a big repair and a failed audit tell the owners; the nightly audit: each pair once; the `sync` status |

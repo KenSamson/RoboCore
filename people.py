@@ -268,8 +268,17 @@ class People:
             nm = m[5] or t[5] or k[0][:12]
             lines.append(f"{nm} ({k[0][:12]}) {k[1]}: {me} {m[4]!r}, {tag} {t[4]!r} -> {win[4]!r}"
                          f" (changed later on {me if win is m else tag})")
-        only = sum(1 for k in set(them) - set(mine) if k[0] in people_me)
-        only += sum(1 for k in set(mine) - set(them) if k[0] in people_them)
+        only = 0
+        for k in sorted(set(them) - set(mine)):
+            if k[0] in people_me:
+                only += 1
+                t = them[k]
+                lines.append(f"{t[5] or k[0][:12]} ({k[0][:12]}) {k[1]}: set only on {tag} ({t[4]!r}) -> {me} gets it")
+        for k in sorted(set(mine) - set(them)):
+            if k[0] in people_them:
+                only += 1
+                m = mine[k]
+                lines.append(f"{m[5] or k[0][:12]} ({k[0][:12]}) {k[1]}: set only on {me} ({m[4]!r}) -> {tag} gets it")
         text = (f"{me} has {len(people_me)} people, {tag} {len(people_them)}: {me} gets {len(new_here)} new,"
                 f" {tag} gets {len(new_there)} new; {differ} field(s) differ, {only} set on one side only."
                 f" Send group merge yes to do it.")
