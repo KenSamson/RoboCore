@@ -1,5 +1,7 @@
 # RoboCore — handoff (state as of 2026-12-09, ~15:35 CST)
 
+**Version 1.0.0** released 2026-12-11 (tag `v1.0.0`; B3 federation as one system done). Next: Zero set-up, web on all three Pis, Cloudflare on Zero too (backlog).
+
 Start here when picking the project up in a new session. It says what
 exists, where it runs, how to work on it safely, what's verified, and
 what's next. Details live in the linked docs; this page is the map.

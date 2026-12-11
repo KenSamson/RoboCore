@@ -73,9 +73,7 @@ owner can veto a group setting on their own bot.
   user guide and owner-tests rows. Works on any bot's pages once F7
   shares accounts.
 
-- **Version 1.0.0** (owner, 2026-12-11): when B3 F8 and F9 are done,
-  call that version 1.0.0: a git tag `v1.0.0` and a GitHub release with
-  notes. Then talk about the next item before starting it.
+- **Version 1.0.0** — **done 2026-12-11**: tag `v1.0.0` (commit 5e8143b) and a GitHub release with notes. Next: talk through the Zero set-up (below) before starting it.
 
 - **Off-site backups to the owner's Mega account** (owner, 2026-12-11,
   asked again; the design is [cloud-backup-plan.md](cloud-backup-plan.md)):
