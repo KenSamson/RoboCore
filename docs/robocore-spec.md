@@ -1611,3 +1611,159 @@ be recalled, and it uses airtime. So it's more guarded than rooms.
 
 After a schema change: restart the listener first (it migrates), then
 robocore-lxmf and robocore-web.
+
+---
+
+## 23. One system per federation group (design, not built)
+
+Owner, 2026-12-11: *"this system fundamentally is intended to be one
+federated system within that group. People will drive around and talk
+to different parts of that system, and nobody is going to want to keep
+track of a user being homed to a specific Pi."* Fewer than 100 people
+per group, not much traffic. Build plan: [backlog.md](backlog.md) B3.
+
+### 23.1 The model
+
+The group (§10, `[federation] group`, built 2026-12-11) is **one shared
+database that every bot keeps a full copy of**. Any bot can answer
+anything about anyone in the group: who they are, their profile, their
+STATREPs, every room. No person and no room has a home bot.
+
+| Group-wide (every bot has it all) | Per bot (tied to its own hardware) |
+|---|---|
+| people: identity, name, alias, role, `share`, `receipts`, tags | the MeshCore radio, its contacts, `contacts keep` |
+| profiles (`user_info`) and the profile field list | the delivery queue, parked state, airtime |
+| STATREPs, the STATREP questions, expected reporters, calls | MeshCore channels and their keys (hyper-local: "use channels") |
+| rooms: settings, members, bans, passwords (hashed), posts, read positions | radio/hardware settings, `[bot]` limits, near_h |
+| web accounts (login works on every bot: built-in redundancy) | web sessions, trusted devices, one-time codes (per site) |
+| who was heard where and when, places (positions) | LXMF bot identity, propagation node |
+| group owners | Pi owners (`[bot] allowed_senders`) |
+
+Owner decisions (2026-12-11):
+1. **Group owners and Pi owners.** A group owner is an owner on every
+   bot in the group (a replicated role). A Pi owner is today's
+   `[bot] allowed_senders`: owner of that one bot, its radio and
+   hardware settings; it doesn't travel. Group owners can do everything
+   that isn't about one bot's hardware; Pi owners can do everything on
+   their own bot.
+2. **Web logins work on every bot.** The account (username, password
+   hash, state) replicates; sessions and trusted devices stay with the
+   site that made them.
+3. **Group-wide settings** are set once for the group: STATREP questions,
+   profile fields, room defaults, places/STATREP sharing rules. Radio
+   and airtime settings stay per bot.
+4. **Rooms are group-wide.** No local rooms; for hyper-local use a
+   MeshCore channel.
+5. **Old message types move onto the new layer** as each part is built
+   (ROLE/ROLES, HEARD and places, ROOM_OFFER/CMD/DELIVER).
+
+### 23.2 Replication layer (one layer for everything)
+
+Each bot writes every group-wide change to a **change log** and numbers
+its own changes 1, 2, 3, ... (`origin` = that bot's LXMF address, `seq`).
+
+- A change = (origin, seq, at, kind, key, body): e.g. `profile.set`
+  (person key, field, value, visibility), `statrep.add` (the whole
+  STATREP), `room.post`, `role.set`, `read.pos`, `heard`, `place`.
+- People and rooms are always named by keys that are the same on every
+  bot: a person by MeshCore public key or `lxmf:<address>`; a room by
+  name (group-unique); a STATREP or post by `origin:seq`. Local row ids
+  never go on the wire.
+- **Sending:** new changes go to every peer in batches (one LXMF
+  message holds as many as fit, ~10-20).
+- **Catching up:** each bot keeps, per origin, the highest seq it has
+  applied. HELLO carries that list ("One: 1234, Two: 877, Three: 50").
+  A peer that has more sends the gap, for *any* origin, not just its
+  own: every bot has everything, so a bot that was off for a month
+  catches up from whoever is up, and a missing One-Three link doesn't
+  matter while both reach Two. No 7-day limit.
+- **Applying** is idempotent: a change seen twice is ignored.
+- **Batching and budget:** a catch-up is sent in steps, oldest first,
+  with a byte budget per minute per peer (matters if a link is an
+  RNode over LoRa; see backlog "Keep in mind").
+- **Group membership:** only peers in the same group (same group id)
+  exchange changes (§10, built).
+
+### 23.3 Conflicts
+
+| Data | Rule |
+|---|---|
+| STATREPs, room posts, places, heard | only added, never edited: no conflicts. A correction is a new STATREP |
+| profile fields, name/alias, role, tags, `share`, room settings, web account | last change wins, per field: (time, origin) compared; the origin breaks a tie |
+| read positions | the furthest wins (per room, per origin: see 23.5) |
+| deletes (forget, ban lifted, account removed, post deleted) | a "deleted" change (tombstone), kept so a bot catching up doesn't bring it back |
+
+**Clock rule:** "last change wins" needs good clocks. A Pi has no clock
+battery; until its time is synced (NTP, or the radio's) it makes no
+group-wide changes and says so (commands that would change shared data
+answer "clock not set yet, try in a minute"). `check_live.sh` warns on
+an unsynced clock.
+
+### 23.4 People, owners, profiles, STATREPs
+
+- **People:** one person = one key, the same on every bot. Names should
+  be unique in the group; a clash is shown with a key prefix (as today).
+  RadioManAlpha and RadioManAlpha_p stay two people (owner, 2026-12-11).
+- **Roles:** guest/user/blocked replicate (as ROLE does today);
+  **group owner** is a new replicated role; Pi owners stay local.
+  Owners of one bot can't make themselves group owners; only a group
+  owner can name another group owner (the first group owners are set
+  by hand when the group starts).
+- **Profiles:** `user_info` per field, last change wins; visibility
+  rules are the same on every bot. The field list (`profile_fields`)
+  is a group setting.
+- **STATREPs:** a filed STATREP replicates whole, with its `origin:seq`
+  id; `statreps` / `statrep NAME` on any bot sees everyone's. The
+  question flow (`statrep_sessions`) stays on the bot being talked to;
+  only the result travels. `statrep call` and expected reporters are
+  group-wide. Who may see details (owners + the `statrep` tag) holds on
+  every bot because tags replicate.
+
+### 23.5 Rooms
+
+- Every room is group-wide; any bot accepts posts for any room and
+  delivers to the people it serves.
+- **Posts** get a group id `origin:seq` and a time; every bot shows a
+  room's posts in time order (ties by id). Nobody numbers a room
+  centrally, so a room works while bots are cut off from each other;
+  posts from both sides merge when they reconnect.
+- **Read positions** (`last`, `days`, playback, shared_seen) become, per
+  person and room, "the highest seq seen from each origin". They merge
+  by taking the furthest per origin, so reading on One and then on Two
+  never replays or skips.
+- **Who delivers a post to a person:** exactly one bot: the one that
+  `route()` picks (last heard there, §10.1), using the replicated
+  heard data. A bot that isn't the router doesn't deliver; when a
+  person moves, the new bot delivers what's unread by the merged read
+  position. To check while building: no double delivery when two bots
+  hear someone at almost the same time (the read position catches up
+  within a heartbeat; a small duplicate is better than a loss).
+- Room passwords (hashed), bans, invite-only, read-only, mute: group-
+  wide. Existing fedrooms (home-bot model) migrate once and the
+  ROOM_* message types retire.
+
+### 23.6 Web accounts
+
+The account row replicates (username, password hash, state, lock,
+invited by). Passwords stay hashed (never sent or logged in clear); a
+password change or lock on any bot reaches all of them. Sessions,
+trusted browsers and one-time codes stay per site: logging in on Two's
+pages works with the same password, and asks for a code if that browser
+is new there. Each bot holding the hashes is the cost of the redundancy:
+any bot's backups now hold the group's hashes (they already go only to
+Two, write-only).
+
+### 23.7 Size and traffic (fewer than 100 people)
+
+Rough daily traffic per bot: profiles rare; STATREPs under 1 KB each
+(100 people x a few on an active day = a few hundred KB); room posts the
+bulk (a few hundred a day x ~200 B); heard/places throttled per person
+(30 min). Well within LXMF over the internet. A full catch-up of a new
+bot: everything ever (posts kept per room `ttl_s`, positions 90 days)
+— a few MB, sent in budgeted steps. Bots: full mesh; fine to ~10 bots.
+
+### 23.8 Not changing
+
+The rule of §2 (extend through the bot, never the protocol); MeshCore
+DMs and channels; the delivery engine; one radio per bot; LXMF as the
+bot-to-bot wire.

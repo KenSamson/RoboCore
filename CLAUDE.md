@@ -13,6 +13,7 @@ the tests and health checks themselves (PC and Pis).
 still needs trying in the real world** (on air, Sideband, browser): add a
 row when something new is only covered by the suites; tick rows the
 owner confirms.
+Spec §23 is the design for **one system per federation group** (people, profiles, STATREPs, rooms, web logins shared by every bot; build plan backlog B3).
 Spec §22 is the design for the web screens, profiles and STATREP (not
 built; the owner signs off the field lists first).
 [docs/cloudflare-setup.md](docs/cloudflare-setup.md) is how the owner opens One's web pages to the internet (Cloudflare Tunnel; only One; the domain stays out of git).

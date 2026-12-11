@@ -10,6 +10,39 @@ points to them.
 
 ---
 
+## B3. One system per federation group — asked 2026-12-11
+
+**Why:** people drive around and talk to whichever bot is near; nobody
+should track which Pi a person "belongs" to. Within a group, people,
+profiles, STATREPs, rooms and web logins are shared by every bot.
+**Design: [robocore-spec.md §23](robocore-spec.md)** (owner's decisions:
+group owners + Pi owners; web logins work on every bot; group-wide
+settings; all rooms group-wide, channels for hyper-local; old message
+types move onto the new layer). Under 100 people per group.
+
+Each step is its own commit, runs `--full`, is deployed to One and Two
+and tried on the air before the next. Steps 1-2 are the foundation; the
+rest can be reordered.
+
+| Step | What | Done when |
+|---|---|---|
+| **F0** | **Clock guard.** A bot knows whether its clock is synced (NTP status, or the radio's time); `check_live.sh` warns when it isn't; a helper `clock_ok()` that later steps use to refuse shared changes. | test with a fake unsynced clock; check_live on both Pis |
+| **F1** | **Replication core** (schema v19): `changes` (origin, seq, at, kind, key, body), per-origin high-water marks, apply-once; CHANGES (batches) and the vector in HELLO; catch-up from any peer for any origin, oldest first, byte budget per peer; only same-group peers. A test kind only, no real data yet. | tests: 3 bots; one off for 10 days catches up; a One-Three link down while both reach Two; duplicates ignored; budget respected; a peer in another group gets nothing |
+| **F2** | **People and owners:** users by key, name/alias, `share`, `receipts`, roles (replaces ROLE/ROLES), tags; the **group owner** role (first ones set by hand on start; only a group owner names another); Pi owners stay `[bot] allowed_senders`. **One-time merge** of One and Two (match by key or LXMF address; never by id; RadioManAlpha and RadioManAlpha_p stay two people). | a role/tag set on One shows on Two; a group owner can use owner commands on both bots; merge dry-run report first, owner OKs it |
+| **F3** | **Group settings:** a list of which `config` topics are group-wide (statrep, profile fields, room defaults, places/STATREP sharing) vs per bot; group-wide ones replicate (last change wins) and the web Settings page shows which is which. | set a STATREP question on One, asked on Two |
+| **F4** | **Profiles:** `user_info` per field (last change wins), `profile_fields`. | `set FIELD` on One, `whois` on Two |
+| **F5** | **STATREPs:** filed STATREPs replicate whole (`origin:seq` id); `statreps`, `statrep NAME`, the web matrix and reports see everyone's; `statrep call`, expected reporters group-wide; question sessions stay local. | file on Two from Sideband, `statrep RadioManAlpha_p` on One (the 2026-12-11 case) |
+| **F6** | **Rooms, group-wide:** posts with `origin:seq` ids in time order; read positions as per-origin highs, merged by max; membership, bans, passwords, flags; exactly one bot delivers to a person (route()); migrate today's fedrooms once; retire ROOM_OFFER/CMD/DELIVER. | post via One and via Two while their link is cut, reconnect: both see both in order; read on One, `last` on Two shows nothing twice; load check with a few hundred posts |
+| **F7** | **Web accounts:** account row replicates (hash, state, lock); sessions/trusted/codes stay per site. | log in on One's pages and on Two's with the same password; a password change on one works on the other |
+| **F8** | **Heard and places onto the layer;** retire HEARD; `share_places` becomes a group setting (with the per-peer switch kept if still wanted). | `where` on Two after an advert heard by One |
+| **F9** | **Load and docs:** simulate 100 people and a busy week (bytes per day, catch-up of a new bot, time on a Pi Zero); system-overview and the overview PDF, user guide, HANDOFF, federation-build log, owner-tests rows. | numbers written down; owner-tests rows ticked on the air |
+
+Open while building (decide when we get there): how long tombstones are
+kept; post retention per room for catch-up of a new bot; whether a Pi
+owner can veto a group setting on their own bot.
+
+---
+
 ## Keep in mind
 
 - **Other kinds of radio** (owner, 2026-12-11): a future bot may have an
