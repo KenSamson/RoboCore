@@ -52,6 +52,7 @@ class People:
         self.db, self.fed, self.fsync, self.faudit, self.log = db, fed, fsync, faudit, log
         self.snaps: dict[int, list] = {}      # peer bot id -> its people list (merge dry run)
         self.report_to = None                 # fn(text): who asked for the dry run
+        self.settings = None                  # groupsettings.GroupSettings: in the merge too (F3)
         self.now = time.time
         if not listen:
             return  # only records changes (the web process)
@@ -223,12 +224,13 @@ class People:
 
     def _ask_in(self, bot: dict, msg: dict) -> None:
         if any(p["id"] == bot["id"] for p in self.fsync._peers()):
-            self.fed.send(bot["id"], "PEOPLE_SNAP", people=self.proposed())
+            self.fed.send(bot["id"], "PEOPLE_SNAP", people=self.proposed(),
+                          settings=self.settings.proposed() if self.settings else [])
 
     def _snap_in(self, bot: dict, msg: dict) -> None:
         if not any(p["id"] == bot["id"] for p in self.fsync._peers()):
             return
-        text, lines = self.compare(bot["tag"], msg.get("people") or [])
+        text, lines = self.compare(bot["tag"], msg.get("people") or [], msg.get("settings") or [])
         self.log(f"   people: merge dry run with {bot['tag']}: {text}")
         path = Path(self.db.data).parent / "logs" / "merge-report.txt"
         try:
@@ -240,7 +242,7 @@ class People:
         if self.report_to:
             self.report_to(text)
 
-    def compare(self, tag: str, theirs: list) -> tuple[str, list[str]]:
+    def compare(self, tag: str, theirs: list, their_settings: list | None = None) -> tuple[str, list[str]]:
         """The dry-run report: what each side would get. (summary, detail lines)"""
         me = self.fed.tag()
         mine = {(r[0], r[1]): r for r in self.proposed()}
@@ -280,15 +282,19 @@ class People:
                 m = mine[k]
                 lines.append(f"{m[5] or k[0][:12]} ({k[0][:12]}) {k[1]}: set only on {me} ({m[4]!r}) -> {tag} gets it")
         text = (f"{me} has {len(people_me)} people, {tag} {len(people_them)}: {me} gets {len(new_here)} new,"
-                f" {tag} gets {len(new_there)} new; {differ} field(s) differ, {only} set on one side only."
-                f" Send group merge yes to do it.")
+                f" {tag} gets {len(new_there)} new; {differ} field(s) differ, {only} set on one side only.")
+        if self.settings is not None:
+            sd, so, sl = self.settings.compare(me, tag, their_settings or [])
+            lines += sl
+            text += f" Settings: {sd} differ, {so} on one side only."
+        text += " Send group merge yes to do it."
         return text, lines
 
     def merge(self) -> str:
         peers = self.fsync._peers()
         if not peers:
             return "No peers in this bot's federation group."
-        n = self.bootstrap()
+        n = self.bootstrap() + (self.settings.bootstrap() if self.settings else 0)
         for p in peers:
             self.fed.send(p["id"], "PEOPLE_MERGE")
         self.log(f"   people: merge: {n} field(s) versioned here; asked {', '.join(p['tag'] for p in peers)}")
@@ -298,7 +304,7 @@ class People:
     def _merge_in(self, bot: dict, msg: dict) -> None:
         if not any(p["id"] == bot["id"] for p in self.fsync._peers()):
             return
-        n = self.bootstrap()
+        n = self.bootstrap() + (self.settings.bootstrap() if self.settings else 0)
         self.log(f"   people: merge asked by {bot['tag']}: {n} field(s) versioned here; auditing with it")
         self.faudit.start(bot["id"])
 

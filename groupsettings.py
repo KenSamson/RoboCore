@@ -1,0 +1,250 @@
+"""Group settings (backlog B3 step F3; spec 23.1, owner decision 3).
+
+Some settings belong to the federation group, not to one bot: set once,
+the same on every bot. GROUP below lists them; everything else (radio,
+airtime, delivery, channels, the bot's owners, its web address) stays
+per bot. Also group-wide: the STATREP questions (statrep_fields) and
+the profile field list (profile_fields), row by row.
+
+How a change travels:
+- Triggers (schema v22) mark every change to config, statrep_fields and
+  profile_fields in setting_dirty, however it was made (a command, the
+  web, set_config.py, sqlite by hand).
+- step() (the listener, every second): a marked group-wide key goes into
+  the change log as setting.set {v: ...} (fedsync) with this bot's
+  version; per-bot keys are just unmarked. While the clock isn't synced
+  (or the bot is in no group) a mark waits.
+- A peer applies it if newer ("last change wins", (at, origin)); the
+  audit (fedaudit) has an area "settings".
+- The one-time merge (`group merge`, people.py) also lists settings
+  that differ and versions the ones an owner changed (seed values that
+  were never changed don't count).
+"""
+from __future__ import annotations
+
+import time
+
+import fedaudit
+
+# (topic, field): "*" = every field of that topic
+GROUP = {
+    ("statrep", "*"),                     # guests, current_days, remind_h, call_at, timeout_min
+    ("room:*", "*"),                      # defaults for every room (rooms are group-wide)
+    ("places", "*"),
+    ("users", "*"),                       # profile limits, default visibility, open_signup
+    ("relay", "*"),
+    ("web", "signup"), ("web", "trust_days"), ("web", "admin_always_code"), ("web", "idle_h"),
+    ("bot", "public_commands"), ("bot", "user_commands"), ("bot", "welcome_on_allow"),
+    ("federation", "share_places"), ("federation", "log_keep_days"), ("federation", "audit_hour"),
+    ("federation", "audit_tell"), ("federation", "audit_settle_s"), ("federation", "audit_timeout_min"),
+}
+TABLES = ("statrep_fields", "profile_fields")
+
+
+def is_group(topic: str, field: str) -> bool:
+    t, f = topic.lower(), field.lower()
+    return (t, f) in GROUP or (t, "*") in GROUP
+
+
+def is_group_key(key: str) -> bool:
+    kind, _, rest = key.partition(":")
+    if kind in TABLES:
+        return bool(rest)
+    if kind == "config":
+        topic, _, field = rest.rpartition(".")
+        return bool(topic) and is_group(topic, field)
+    return False
+
+
+class GroupSettings:
+    def __init__(self, db, fed, fsync, faudit, log=print):
+        self.db, self.fed, self.fsync, self.log = db, fed, fsync, log
+        self.now = time.time
+        self.cols: dict[str, list[str]] = {}
+        fsync.on_apply("setting.set", self._apply_change)
+        if faudit is not None:
+            faudit.add_area(fedaudit.Area("settings", self._rows, self._get, self._put))
+        fed.step_hooks.append(self.step)
+
+    @property
+    def sql(self):
+        return self.db.state
+
+    # ---------- values ----------
+
+    def _columns(self, table: str) -> list[str]:
+        if table not in self.cols:
+            self.cols[table] = [r[1] for r in self.sql.execute(f"PRAGMA table_info({table})")]
+        return self.cols[table]
+
+    def value(self, key: str):
+        """What the group compares: {"v": text} for a setting, the row for a
+        question/field, None if it isn't there."""
+        kind, _, rest = key.partition(":")
+        if kind == "config":
+            topic, _, field = rest.rpartition(".")
+            row = self.sql.execute("SELECT value FROM config WHERE topic = ? AND field = ?", (topic, field)).fetchone()
+            return {"v": row[0]} if row else None
+        if kind in TABLES:
+            cols = self._columns(kind)
+            row = self.sql.execute(f"SELECT {', '.join(cols)} FROM {kind} WHERE field = ?", (rest,)).fetchone()
+            return dict(zip(cols, row)) if row else None
+        return None
+
+    def _write(self, key: str, content) -> bool:
+        kind, _, rest = key.partition(":")
+        try:
+            if kind == "config":
+                topic, _, field = rest.rpartition(".")
+                if content is None:
+                    self.sql.execute("DELETE FROM config WHERE topic = ? AND field = ?", (topic, field))
+                else:
+                    self.sql.execute("INSERT INTO config (topic, field, value, updated_at, updated_by) VALUES"
+                                     " (?, ?, ?, unixepoch(), 'peer:sync') ON CONFLICT(topic, field) DO UPDATE SET"
+                                     " value = excluded.value, updated_at = excluded.updated_at,"
+                                     " updated_by = excluded.updated_by", (topic, field, str(content.get("v", ""))))
+            elif kind in TABLES:
+                if content is None:
+                    self.sql.execute(f"DELETE FROM {kind} WHERE field = ?", (rest,))
+                else:
+                    cols = [c for c in self._columns(kind) if c in content]
+                    if "field" not in cols:
+                        return False
+                    self.sql.execute(f"INSERT OR REPLACE INTO {kind} ({', '.join(cols)}) VALUES"
+                                     f" ({', '.join('?' * len(cols))})", [content[c] for c in cols])
+            else:
+                return False
+        except Exception as exc:
+            self.log(f"   settings: {key} not applied: {exc}")
+            return False
+        finally:
+            self.sql.execute("DELETE FROM setting_dirty WHERE key = ?", (key,))  # ours, not a local change
+        return True
+
+    def _version(self, key: str, at: int, origin: str) -> None:
+        self.sql.execute("INSERT INTO setting_versions (key, at, origin) VALUES (?, ?, ?) ON CONFLICT(key)"
+                         " DO UPDATE SET at = excluded.at, origin = excluded.origin", (key, int(at), origin))
+
+    def _ver(self, key: str):
+        row = self.sql.execute("SELECT at, origin FROM setting_versions WHERE key = ?", (key,)).fetchone()
+        return (row[0], row[1]) if row else None
+
+    # ---------- changes made here ----------
+
+    def step(self) -> None:
+        if self.sql is None:
+            return
+        rows = self.sql.execute("SELECT key FROM setting_dirty").fetchall()
+        if not rows:
+            return
+        grouped = bool(self.fed.group()[1])
+        for (key,) in rows:
+            if not is_group_key(key):
+                self.sql.execute("DELETE FROM setting_dirty WHERE key = ?", (key,))
+                continue
+            if grouped:
+                self._share(key)
+            # else it waits: shared once this bot is in a group (or by the merge)
+
+    def _share(self, key: str) -> bool:
+        """Record this bot's change to a group setting (False: the clock isn't synced)."""
+        at = int(self.now())
+        if self.fsync.record("setting.set", key, {"v": self.value(key)}) is None:
+            return False  # tried again next step
+        self._version(key, at, self.fsync.origin())
+        self.sql.execute("DELETE FROM setting_dirty WHERE key = ?", (key,))
+        self.log(f"   settings: {key} shared with the group")
+        return True
+
+    def _apply_change(self, c: dict) -> None:
+        if not is_group_key(c["key"]):
+            return
+        if self.sql.execute("SELECT 1 FROM setting_dirty WHERE key = ?", (c["key"],)).fetchone() \
+                and self.fed.group()[1]:
+            self._share(c["key"])  # changed here too and not sent yet: record ours first, then compare
+        cur = self._ver(c["key"])
+        if cur is None or (c["at"], c["origin"]) > cur:
+            if self._write(c["key"], (c["body"] or {}).get("v")):
+                self._version(c["key"], c["at"], c["origin"])
+                self.db.event("config", "sys", text=f"{c['key']} from {self.fsync._tag_of(c['origin'])}",
+                              transport=None, info={"group": True})
+                self.log(f"   settings: {c['key']} from {self.fsync._tag_of(c['origin'])}")
+
+    # ---------- audit area ----------
+
+    def _rows(self):
+        for key, at, origin in self.sql.execute("SELECT key, at, origin FROM setting_versions").fetchall():
+            if is_group_key(key):
+                yield key, [at, origin], {"v": self.value(key)}
+
+    def _get(self, key: str):
+        ver = self._ver(key)
+        return ([ver[0], ver[1]], {"v": self.value(key)}) if ver else None
+
+    def _put(self, key: str, ver: list, content: dict) -> None:
+        if is_group_key(key) and self._write(key, (content or {}).get("v")):
+            self._version(key, int(ver[0]), str(ver[1]))
+
+    # ---------- the one-time merge ----------
+
+    def proposed(self) -> list[list]:
+        """[key, at, origin, value]: versioned keys, plus each group-wide setting
+        an owner changed here (updated_at) and every question/field row (time 0:
+        it wins only where the other side has nothing)."""
+        mine = self.fsync.origin()
+        out = [[k, at, o, self.value(k)] for k, at, o in
+               self.sql.execute("SELECT key, at, origin FROM setting_versions").fetchall() if is_group_key(k)]
+        have = {r[0] for r in out}
+        for topic, field, at, by in self.sql.execute("SELECT topic, field, updated_at, updated_by FROM config").fetchall():
+            key = f"config:{topic.lower()}.{field.lower()}"
+            if is_group(topic, field) and by != "seed" and key not in have:
+                out.append([key, int(at or 0), mine, self.value(key)])
+        for t in TABLES:
+            for (f,) in self.sql.execute(f"SELECT field FROM {t}").fetchall():
+                key = f"{t}:{f.lower()}"
+                if key not in have:
+                    out.append([key, 0, mine, self.value(key)])
+        return out
+
+    def bootstrap(self) -> int:
+        n, mine = 0, self.fsync.origin()
+        for key, at, o, _ in self.proposed():
+            if o == mine and self._ver(key) is None:
+                self._version(key, at, o)
+                n += 1
+        self.sql.execute("DELETE FROM setting_dirty")  # what they'd say is in the versions now
+        return n
+
+    def compare(self, me: str, tag: str, theirs: list) -> tuple[int, int, list[str]]:
+        """(differ, one side only, lines) for the merge report."""
+        mine = {r[0]: r for r in self.proposed()}
+        them = {}
+        for r in theirs:
+            try:
+                them[str(r[0])] = [str(r[0]), int(r[1]), str(r[2]), r[3]]
+            except (TypeError, ValueError, IndexError):
+                continue
+        differ, only, lines = 0, 0, []
+
+        def show(v):
+            return repr(v.get("v")) if isinstance(v, dict) and set(v) == {"v"} else ("(a question/field row)" if v else "none")
+        for k in sorted(set(mine) | set(them)):
+            m, t = mine.get(k), them.get(k)
+            if m and t:
+                if m[3] == t[3]:
+                    continue
+                differ += 1
+                if not max(m[1], t[1]):
+                    lines.append(f"setting {k}: differs ({me} and {tag} rows never changed by a command):"
+                                 f" one of the two is kept on both; check it after")
+                    continue
+                win = m if (m[1], m[2]) >= (t[1], t[2]) else t
+                lines.append(f"setting {k}: {me} {show(m[3])}, {tag} {show(t[3])} -> {show(win[3])}"
+                             f" (changed later on {me if win is m else tag})")
+            elif t:
+                only += 1
+                lines.append(f"setting {k}: only on {tag} ({show(t[3])}) -> {me} gets it")
+            elif m:
+                only += 1
+                lines.append(f"setting {k}: only on {me} ({show(m[3])}) -> {tag} gets it")
+        return differ, only, lines

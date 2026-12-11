@@ -388,8 +388,9 @@ CMDS = {
               "on every bot of it, except for one bot's hardware (reboot, radio, channels, contacts, peers, its queue): "
               "that stays with each bot's own owners, who also put a bot in a group or take it out. The first group owner "
               "is named by a bot's own owner; after that only group owners name or remove them (never the last one). "
-              "<font face='Courier'>group merge</font> (once, when bots that ran apart join up): a dry run of what each "
-              "would get; <font face='Courier'>group merge yes</font> does it."),
+              "<font face='Courier'>group merge</font> (when bots that ran apart join up): a dry run of what each "
+              "would get, people and group settings; <font face='Courier'>group merge yes</font> does it. Group settings "
+              "(STATREP questions and settings, profile fields, room defaults, ...) are the same on every bot."),
     "sync": (G_OFED, "sync [audit [PEER] | full PEER]",
              "The group-wide change log: how far this bot holds each bot's changes, whether each peer "
              "in the group has them all, and the last audit with each. Bots catch up by themselves and "

@@ -1,0 +1,153 @@
+"""Group settings (groupsettings.py; backlog B3 F3): the STATREP settings
+and questions, profile fields, room defaults, ... are the federation
+group's; radio, delivery and the like stay per bot. Bots on a fake LXMF
+wire, each with its own DB. No Reticulum.
+
+Run: python tests/test_settings.py   (or python tests/run_tests.py for all)
+"""
+import os, sys, tempfile, json, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+base = os.environ.get("ROBOCORE_DATA") or tempfile.mkdtemp(prefix="robocore-test-")
+os.environ["ROBOCORE_CLOCK"] = "synced"
+import robodb, federation, fedsync, fedaudit, people, groupsettings as GS, clock, lxmfq as Q
+
+LOG, REPORT = [], []
+NAMES = ["One", "Two", "Three"]
+ADDR = {n: c * 32 for n, c in zip(NAMES, "abc")}
+DBS, FED, SY, AU, PP, ST = {}, {}, {}, {}, {}, {}
+T = [time.mktime((2026, 12, 11, 12, 0, 0, 0, 0, -1))]
+
+def mk(tag):
+    d = robodb.RoboDB(Path(base) / tag, log=lambda *a: None); d.open()
+    d.set("federation", "tag", tag, "t")
+    lg = lambda t, tag=tag: LOG.append(f"{tag}: {t}")
+    f = federation.Federation(d, log=lg)
+    s = fedsync.FedSync(f, log=lg); s.now = lambda: T[0]
+    a = fedaudit.FedAudit(f, s, log=lg); a.now = lambda: T[0]
+    p = people.People(d, f, s, a, log=lg); p.now = lambda: T[0]
+    g = GS.GroupSettings(d, f, s, a, log=lg); g.now = lambda: T[0]
+    p.settings = g
+    DBS[tag], FED[tag], SY[tag], AU[tag], PP[tag], ST[tag] = d, f, s, a, p, g
+
+n = 0
+def wire():
+    global n
+    for me in list(DBS):
+        for row in Q.take_out(DBS[me].state):
+            to = next((t for t, a in ADDR.items() if a == row["peer"]), None)
+            if to is None:
+                Q.mark(DBS[me].state, row["id"], "failed"); continue
+            n += 1
+            Q.put_in(DBS[to].state, ADDR[me], row["text"], f"w{n}", kind="fed")
+            Q.mark(DBS[me].state, row["id"], "delivered")
+def pump(rounds=12):
+    for _ in range(rounds):
+        for t in DBS:
+            FED[t].step()
+        wire()
+def tick(s=60, rounds=6):
+    T[0] += s; pump(rounds)
+def cfg(tag, topic, field):
+    r = DBS[tag].state.execute("SELECT value, updated_by FROM config WHERE topic = ? AND field = ?", (topic, field)).fetchone()
+    return r
+def ask(tag, field):
+    r = DBS[tag].state.execute("SELECT ask FROM statrep_fields WHERE field = ?", (field,)).fetchone()
+    return r[0] if r else None
+def dirty(tag):
+    return [k for (k,) in DBS[tag].state.execute("SELECT key FROM setting_dirty")]
+res = []
+def ok(c, m, g=""): print(("PASS " if c else "FAIL ") + m + (f"\n     {g!r}" if g != "" else "")); res.append(bool(c))
+
+ok(GS.is_group("statrep", "guests") and GS.is_group("room:*", "keep") and GS.is_group("web", "trust_days")
+   and not GS.is_group("web", "port") and not GS.is_group("delivery", "tick_ms") and not GS.is_group("bot", "allowed_senders"),
+   "which settings are the group's (STATREP, room defaults, web policy) and which a bot's own (port, delivery, owners)")
+
+for t in ("One", "Two"):
+    mk(t)
+# --- before the group: the bots ran apart ---
+DBS["One"].set("statrep", "current_days", "5", "owner")
+DBS["Two"].set("relay", "per_hour", "50", "owner")
+T[0] += 10
+DBS["Two"].set("statrep", "current_days", "3", "owner")
+DBS["Two"].state.execute("UPDATE statrep_fields SET ask = 'How are things?' WHERE field = 'overall'")
+pump()
+ok("config:statrep.current_days" in dirty("One"), "no group yet: a change waits, marked")
+ok(DBS["One"].set("statrep", "current_days", "6", "owner") and DBS["One"].set("statrep", "current_days", "5", "owner")
+   and DBS["One"].set("room:lobby", "summary", "x", "o") and DBS["One"].unset("room:lobby", "summary", "o"),
+   "the same setting changed again while marked: still saves (upsert in the trigger)")
+DBS["One"].set("delivery", "tick_ms", "2000", "owner"); pump()
+ok("config:delivery.tick_ms" not in dirty("One"), "a bot's own setting: just unmarked")
+for a, b in (("One", "Two"), ("Two", "One")):
+    FED[a].add_peer(b, ADDR[b], "owner")
+pump(); FED["One"].set_group("Fed0", "owner")
+for _ in range(10):
+    tick(61, 4)
+ok(cfg("One", "statrep", "current_days")[0] == cfg("Two", "statrep", "current_days")[0],
+   "once in a group, the marked changes are shared: both agree", (cfg("One", "statrep", "current_days"), cfg("Two", "statrep", "current_days")))
+
+# --- the merge also covers settings ---
+mk("Three")
+DBS["Three"].set("users", "open_signup", "yes", "owner")
+FED["Three"].set_group("Fed0x", "o3")  # another group for now: nothing flows
+PP["One"].merge_dry_run(REPORT.append); pump(10)
+rep = (Path(base) / "logs" / "merge-report.txt").read_text(encoding="utf-8")
+ok("Settings:" in REPORT[-1], "the merge dry run reports settings too", REPORT[-1])
+ok("setting statrep_fields:overall: differs" in rep or "statrep_fields:overall" not in rep,
+   "a question changed by hand on one side: listed (one is kept)", rep)
+PP["One"].merge(); pump(30)
+for _ in range(8):
+    tick(400, 4)
+ok(ask("One", "overall") == ask("Two", "overall"), "after the merge both ask the same question", (ask("One", "overall"), ask("Two", "overall")))
+ok(cfg("One", "relay", "per_hour")[0] == "50", "a setting changed only on Two before: One gets it", cfg("One", "relay", "per_hour"))
+
+# --- after: changes travel, whichever way they're made ---
+tick(10)
+DBS["One"].set("statrep", "guests", "no", "owner"); pump()
+ok(cfg("Two", "statrep", "guests") == ("no", "peer:sync"), "set on One (a command / set_config.py): Two has it")
+ok(dirty("Two") == [] and dirty("One") == [], "not sent back (no marks left)")
+DBS["Two"].state.execute("UPDATE statrep_fields SET ask = 'Overall: all good?' WHERE field = 'overall'"); pump()
+ok(ask("One", "overall") == "Overall: all good?", "a STATREP question changed on Two (even by hand in sqlite): asked on One")
+DBS["Two"].state.execute("INSERT INTO statrep_fields (field, label, ask, type, sort) VALUES ('gen_fuel', 'Generator fuel', 'Generator fuel OK?', 'yesno', 95)"); pump()
+ok(ask("One", "gen_fuel") == "Generator fuel OK?", "a new question on Two: One has it")
+T[0] += 5; DBS["One"].state.execute("DELETE FROM statrep_fields WHERE field = 'gen_fuel'"); pump()
+ok(ask("Two", "gen_fuel") is None, "deleted on One: gone on Two")
+DBS["One"].set("room:*", "keep", "300", "owner"); pump()
+ok(cfg("Two", "room:*", "keep")[0] == "300", "room defaults travel")
+DBS["One"].state.execute("UPDATE profile_fields SET label = 'Call sign' WHERE field = (SELECT field FROM profile_fields LIMIT 1)"); pump()
+f1 = DBS["One"].state.execute("SELECT field, label FROM profile_fields WHERE label = 'Call sign'").fetchone()
+ok(f1 and DBS["Two"].state.execute("SELECT label FROM profile_fields WHERE field = ?", (f1[0],)).fetchone()[0] == "Call sign",
+   "a profile field changed on One: Two has it")
+DBS["One"].set("delivery", "tick_ms", "1700", "owner"); pump()
+ok(cfg("Two", "delivery", "tick_ms")[0] != "1700", "a bot's own setting stays on that bot")
+
+# --- both change it: the later wins on both ---
+tick(10)
+DBS["One"].set("statrep", "remind_h", "12", "owner"); FED["One"].step(); wire(); T[0] += 5
+DBS["Two"].set("statrep", "remind_h", "6", "owner"); pump()   # One's change reaches Two before Two sent its own
+ok(cfg("One", "statrep", "remind_h")[0] == cfg("Two", "statrep", "remind_h")[0] == "6", "both changed: the later (6 on Two) wins on both")
+
+# --- clock not synced: the change waits, then goes ---
+os.environ["ROBOCORE_CLOCK"] = "unsynced"; clock._cache = None
+DBS["One"].set("statrep", "timeout_min", "20", "owner"); pump()
+ok(cfg("Two", "statrep", "timeout_min")[0] != "20" and "config:statrep.timeout_min" in dirty("One"), "clock not synced: kept here, waits")
+os.environ["ROBOCORE_CLOCK"] = "synced"; clock._cache = None; pump()
+ok(cfg("Two", "statrep", "timeout_min")[0] == "20", "...and goes once it is")
+
+# --- the audit repairs a missed change ---
+DBS["Two"].state.execute("UPDATE config SET value = 'maybe', updated_by = 'peer:lost' WHERE topic = 'statrep' AND field = 'guests'")
+tick(400); AU["One"].start(FED["One"].peer("Two")["id"]); pump(30)
+ok(cfg("One", "statrep", "guests")[0] == cfg("Two", "statrep", "guests")[0], "an audit makes a setting the same on both (settings area)",
+   (cfg("One", "statrep", "guests"), cfg("Two", "statrep", "guests")))
+DBS["One"].set("statrep", "guests", "no", "owner"); pump()
+
+# --- a new bot gets the group's settings ---
+DBS["Three"].state.execute("DELETE FROM config WHERE topic = 'federation' AND field IN ('group', 'group_id')")
+FED["Three"].add_peer("One", ADDR["One"], "o3"); FED["One"].add_peer("Three", ADDR["Three"], "owner")
+for _ in range(12):
+    tick(61, 4)
+ok(FED["Three"].group()[0] == "Fed0" and cfg("Three", "statrep", "guests")[0] == "no" and ask("Three", "overall") == "Overall: all good?",
+   "new bot Three joins: gets the group's settings and questions", (cfg("Three", "statrep", "guests"), ask("Three", "overall")))
+
+print(f"\n{sum(res)}/{len(res)} passed")
+sys.exit(0 if all(res) else 1)

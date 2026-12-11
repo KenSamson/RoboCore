@@ -5,6 +5,8 @@
   <h1>⚙️ Settings</h1>
   <p class="muted">The bot's <code>config</code> table. A change is logged (see <a href="{{ url_for('audit', kind='config') }}">Audit</a>)
      and the bot picks it up within a minute. New settings and owners are added with <code>set_config.py</code> on the Pi.</p>
+  <p class="small">🌐 <b>group</b> = the federation group's setting: a change here goes to every bot of the group
+     (the STATREP questions and profile fields are the group's too). The others are this bot's own.</p>
   <form method="get" class="filters"><input name="q" value="{{ q }}" placeholder="find a setting"><button class="btn">Find</button></form>
   <p class="small">{% for t, rows in groups %}<a href="#t-{{ t }}">{{ t }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
 </section>
@@ -17,7 +19,7 @@
     <input type="hidden" name="field" value="{{ r.field }}">
     <div class="set-name"><code>{{ r.field }}</code>
       {% if r.note %}<small>{{ r.note }}</small>{% endif %}
-      <small class="muted">changed {{ ago(r.at) }}{% if r.by %} by {{ r.by }}{% endif %}</small></div>
+      <small class="muted">{% if r.group %}🌐 group · {% endif %}changed {{ ago(r.at) }}{% if r.by %} by {{ r.by }}{% endif %}</small></div>
     {% if r.locked %}
       <div class="set-val"><span class="locked">{{ r.value }}</span><small>🔒 {{ r.locked }}</small></div>
     {% else %}

@@ -343,3 +343,11 @@ queued outbox sent at once.
   (`users.group_owner`), Pi-only commands in `PI_ONLY`. A group peer
   never audited is audited at once (lower origin starts): how a new bot
   or a merge gets what the change log doesn't carry.
+- **2026-12-11 Group settings built** (backlog B3 F3): `groupsettings.py`,
+  schema v22. SQLite triggers mark changes in `setting_dirty`, so a
+  change made any way (web, set_config.py, sqlite by hand) is shared; the
+  triggers use an upsert: `INSERT OR REPLACE` inside a trigger is
+  overridden by the outer statement's ON CONFLICT and failed every second
+  change (caught by the suites). A pending local change is recorded before
+  a peer's change to the same key is compared (else the peer's write
+  erased it). Settings are part of `group merge` (dry run + yes).

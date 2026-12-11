@@ -7,6 +7,7 @@ the templates draw them as inline SVG (no JavaScript, no CDN).
 """
 from __future__ import annotations
 
+import groupsettings
 import json
 import os
 import re
@@ -410,7 +411,8 @@ def settings(db) -> list[tuple[str, list[dict]]]:
             " ORDER BY topic COLLATE NOCASE, field COLLATE NOCASE"):
         groups.setdefault(topic, []).append({
             "topic": topic, "field": field, "value": value, "note": note or "", "at": at, "by": by or "",
-            "locked": READ_ONLY.get((topic.lower(), field.lower()))})
+            "locked": READ_ONLY.get((topic.lower(), field.lower())),
+            "group": groupsettings.is_group(topic, field)})
     plain = [(t, rows) for t, rows in groups.items() if ":" not in t]
     special = [(t, rows) for t, rows in groups.items() if ":" in t]
     return plain + special

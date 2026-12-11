@@ -165,5 +165,7 @@ ssh radiomanalpha@RoboCore-One.local
   output (keep only status lines) so the key never lands in a transcript.
 - **Settings**: change with `./set_config.py` or `robodb.RoboDB().set()`
   (logged), not raw SQL; the bot re-reads them every minute.
+  Group settings (spec 23.1b, `groupsettings.GROUP`) go to every bot of
+  the federation group, however they're changed (sqlite triggers).
 - Tools that open the DB must honour `ROBOCORE_DATA` when testing — a test
   run once created a stray `data/` in the PC repo (gitignored).

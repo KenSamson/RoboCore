@@ -1670,6 +1670,20 @@ trusted (23.3), and catches up when it's back (23.2). A LoRa-only link
 between bots (an RNode) is a possible later fallback, not the plan; if
 it comes, catch-up has to fit its airtime.
 
+### 23.1b Group settings (built 2026-12-11, step F3, `groupsettings.py`, schema v22)
+
+The group's: `[statrep]` (all), `[room:*]`, `[places]`, `[users]`,
+`[relay]`, `[web]` signup/trust_days/admin_always_code/idle_h, `[bot]`
+public_commands/user_commands/welcome_on_allow, `[federation]`
+share_places, log_keep_days and the audit settings, plus the STATREP
+questions (`statrep_fields`) and profile fields (`profile_fields`), row
+by row. Everything else is the bot's own (radio, delivery, airtime,
+channels, contacts, logging, playback, its owners and report_to, its web
+address and port, its tag and peering, `[room:NAME]` until F6, per-person
+command lists). Triggers mark a change however it's made; the listener
+shares it. Seed values never changed aren't versioned until someone
+changes them (every bot has the same seed).
+
 ### 23.2 Replication layer (one layer for everything)
 
 *Core built 2026-12-11 (step F1, `fedsync.py`, schema v19); no data

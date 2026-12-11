@@ -103,6 +103,7 @@ import webauth
 import webtalk
 import places
 import people
+import groupsettings
 from delivery import DeliveryEngine, fit
 from robodb import YES, RoboDB, channel_kind, mask_codes, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -216,6 +217,8 @@ faudit = fedaudit.FedAudit(fed, fsync, log)  # audit and full sync per data area
 folk = people.People(db, fed, fsync, faudit, log)  # people group-wide (F2, spec 23.4)
 db.on_role = folk.role_changed            # group peers: the change log; others: ROLE
 db.on_person = lambda addr, f, v, by: folk.changed(addr, f, v, by)
+gset = groupsettings.GroupSettings(db, fed, fsync, faudit, log)  # group-wide settings (F3)
+folk.settings = gset
 
 
 def load_settings() -> None:
