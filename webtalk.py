@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import time
 
-KINDS = ("room", "channel")
+KINDS = ("room", "channel", "read")
 MAX_TEXT = 1000                      # rooms split long posts into parts; channels refuse > 130 bytes
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
@@ -26,7 +26,7 @@ def request(db, uid: int, kind: str, target: str, text: str) -> tuple[int | None
     if kind not in KINDS:
         return None, "Unknown kind."
     target = (target or "").strip()[:40]
-    text = clean(text)
+    text = "last" if kind == "read" else clean(text)
     if not target:
         return None, f"Which {kind}?"
     if not text:
@@ -64,9 +64,42 @@ def take(db, limit: int = 5) -> list[dict]:
     return rows
 
 
-def finish(db, rid: int, state: str, result: str) -> None:
+def finish(db, rid: int, state: str, result: str, full: bool = False) -> None:
+    """full: keep the whole result (channel lines for a read), else 500 chars."""
     db.state.execute("UPDATE web_actions SET state = ?, result = ?, done_at = unixepoch() WHERE id = ?",
-                     (state, (result or "")[:500], rid))
+                     (state, result or "" if full else (result or "")[:500], rid))
+
+
+def read_channel(db, uid: int, channel: str, timeout: float = 4.0) -> tuple[list[dict] | None, str]:
+    """The web: a channel's newest lines as `last` gives them, from the
+    listener. (lines, '') or (None, why). The answer is deleted once read."""
+    import json
+    rid, why = request(db, uid, "read", channel, "")
+    if rid is None:
+        return None, why
+    a = wait(db, rid, timeout)
+    db.state.execute("DELETE FROM web_actions WHERE id = ?", (rid,))
+    if a is None or a["state"] in ("queued", "running"):
+        return None, "The bot didn't answer in time; try again in a moment."
+    if a["state"] != "done":
+        return None, a["result"] or "Not allowed."
+    return [{"ts": ts, "who": w, "text": t} for ts, w, t in json.loads(a["result"] or "[]")], ""
+
+
+def channels_for(db, uid: int, role: str) -> list[dict]:
+    """Channels on the bot's radio this person may see listed: public and
+    hashtag ones, private ones they're a member of (owners: all)."""
+    from robodb import YES
+    out = []
+    for name, kind in db.state.execute(
+            "SELECT name, kind FROM channels WHERE active = 1 AND slot IS NOT NULL ORDER BY slot"):
+        if kind == "private" and role != "owner" and not db.state.execute(
+                "SELECT 1 FROM channel_members m JOIN channels c ON c.id = m.channel_id"
+                " WHERE m.user_id = ? AND c.name = ?", (uid, name)).fetchone():
+            continue
+        out.append({"name": name, "kind": kind,
+                    "web_post": str(db.chan(name, "web_post", "no")).strip().lower() in YES})
+    return out
 
 
 def recover(db) -> int:

@@ -59,7 +59,7 @@ from federation import Federation  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
 from robodb import RoboDB, mask_codes  # noqa: E402
 
-NEED_VERSION = 13                      # state DB schema with the web tables (13: web_actions)
+NEED_VERSION = 15                      # state DB schema with the web tables (13: web_actions, 15: reads)
 SESSION_COOKIE, TRUST_COOKIE = "rc_session", "rc_trust"
 PENDING_S = 10 * 60                    # password OK, waiting for the code
 # next to the data folder: ~/RoboCore/logs on the Pi; a test's own scratch folder in tests
@@ -652,7 +652,42 @@ def create_app() -> Flask:
     @app.get("/talk")
     def talk():
         s = need_talker()
-        return render_template("talk.html", s=s, rooms=webtalk.my_rooms(g.db, s["user_id"], s["role"]))
+        return render_template("talk.html", s=s, rooms=webtalk.my_rooms(g.db, s["user_id"], s["role"]),
+                               chans=webtalk.channels_for(g.db, s["user_id"], s["role"]))
+
+    @app.route("/talk/channel/<path:name>", methods=["GET", "POST"])
+    def talk_channel(name: str):
+        """A channel: its newest lines as `last` gives them, and (if an owner
+        allowed it) a box to post. Posts go on the air (spec 22.13.3)."""
+        s = need_talker()
+        c = next((x for x in webtalk.channels_for(g.db, s["user_id"], s["role"])
+                  if x["name"].lower() == name.lower()), None)
+        if c is None:
+            abort(404)
+        text = ""
+        if request.method == "POST":
+            if not c["web_post"]:
+                abort(403)
+            text = request.form.get("text", "")
+            rid, why = webtalk.request(g.db, s["user_id"], "channel", c["name"], text)
+            a = webtalk.wait(g.db, rid) if rid else None
+            if a is None:
+                flash(why, "bad")
+            elif a["state"] == "done":
+                weblog(f"{s['name']} posted to channel {c['name']} from the web")
+                flash("✓ " + (a["result"] or "Sent."), "good")
+                return redirect(url_for("talk_channel", name=c["name"]))
+            elif a["state"] in ("queued", "running"):
+                flash("Queued: the bot is busy and will send it shortly.", "good")
+                return redirect(url_for("talk_channel", name=c["name"]))
+            else:
+                flash(a["result"] or "Not sent.", "bad")
+        lines, why = webtalk.read_channel(g.db, s["user_id"], c["name"])
+        weblog(f"{s['name']} read channel {c['name']} on the web ({len(lines or [])} lines)")
+        room = 130 - len(f"{s['name']} (web): ".encode("utf-8"))
+        return render_template("talk_channel.html", s=s, c=c, lines=lines or [], why=why, text=text, room=room,
+                               per_hour=g.db.get_int("web", "chan_posts_per_hour", 10),
+                               gap=g.db.get_int("web", "chan_post_gap_s", 60))
 
     @app.route("/talk/room/<name>", methods=["GET", "POST"])
     def talk_room(name: str):
@@ -777,7 +812,7 @@ def lan_ok(ip: str | None) -> bool:
 AUDIENCE = {
     "public": {"static", "home", "board", "statrep_form"},
     "members": {"login", "login_code", "setup", "reset", "me", "profile", "statrep_same", "statrep_history",
-                "me_password", "signout_all", "logout", "talk", "talk_room"},
+                "me_password", "signout_all", "logout", "talk", "talk_room", "talk_channel"},
     "detail": {"matrix", "reports_in", "expect", "enter_for", "review", "link_web"},
     "owner": {"call_change", "delete_web", "people", "person", "person_role", "person_tag", "person_web",
               "fields", "owner", "seen", "traffic", "channels", "set_recorded", "set_web_post", "chat_history", "system",

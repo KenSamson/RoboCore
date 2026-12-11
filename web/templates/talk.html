@@ -3,9 +3,22 @@
 {% block body %}
 <section class="card">
   <h1>💬 Talk</h1>
-  <p class="muted">Post to a room from here, the same as <code>&gt;room text</code> over the mesh. Members get it
+  <p class="muted">Read and post to rooms and channels from here. A room post is the same as <code>&gt;room text</code> over the mesh. Members get it
     as <code>[room] {{ s.name }} (web): text</code>.{% if s.role == 'owner' %} As an owner you see every open room.{% endif %}
     Joining and leaving rooms is still done over the mesh (<code>rooms</code>, <code>join NAME</code>).</p>
+</section>
+<section class="card">
+  <h2>📻 Channels</h2>
+  <p class="muted small">Read what <code>last</code> gives over the mesh. Posting is on only where an owner allowed it:
+    a channel post goes out on the air to everyone in range.</p>
+  <table class="list">
+    <tr><th>Channel</th><th>Post from the web</th></tr>
+    {% for c in chans %}
+    <tr><td><a href="{{ url_for('talk_channel', name=c.name) }}"><b>{{ c.name }}</b></a>
+        {% if c.kind == 'private' %}<span class="badge">🔒 private</span>{% endif %}</td>
+      <td class="small">{{ '🌐 yes' if c.web_post else 'no' }}</td></tr>
+    {% else %}<tr><td class="muted">No channels.</td></tr>{% endfor %}
+  </table>
 </section>
 <section class="card">
   <h2>🚪 Rooms</h2>

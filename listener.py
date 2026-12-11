@@ -74,6 +74,7 @@ Usage:
 """
 
 import asyncio
+import json
 import math
 import os
 import re
@@ -2135,6 +2136,15 @@ async def run_web_action(mc: MeshCore | None, a: dict) -> tuple[str, str]:
     role = webauth.role(db, p["id"])
     if role not in ("owner", "user"):
         return "refused", "Posting from the web is for users (ask an owner: allow)."
+    if a["kind"] == "read":  # a channel's lines for the web page, as `last` gives them
+        idx, chan = _chan_slot(a["target"])
+        if idx is None:
+            return "refused", f"The bot isn't in a channel called {a['target'][:20]}."
+        why = playback.may_play(db, chan, role, p["id"])
+        if why:
+            return "refused", why
+        rows, _ = playback.fetch(db, chan, None, db.get_int("web", "channel_lines", 50))
+        return "done", json.dumps([[ts, who or "?", mask_codes(text or "")] for ts, who, text in rows])
     key = p["pubkey"] if p["kind"] == "meshcore" else (LXMF_PREFIX + (p["lxmf_hash"] or "") if p["lxmf_hash"] else "")
     if not key:
         return "refused", "The bot doesn't know your radio or Sideband yet (send it a message first)."
@@ -2197,8 +2207,10 @@ async def web_actions_step(mc: MeshCore | None) -> None:
         except Exception as exc:
             log(f"web action {a['id']} error: {exc}")
             state, reply = "failed", "Something went wrong (see listener.log)."
-        webtalk.finish(db, a["id"], state, reply)
-        log(f"   web {a['kind']} {a['target'][:20]} by user {a['user_id']}: {state} {reply[:80]!r}")
+        read = a["kind"] == "read" and state == "done"
+        webtalk.finish(db, a["id"], state, reply, full=read)
+        log(f"   web {a['kind']} {a['target'][:20]} by user {a['user_id']}: {state} "
+            + (f"{len(json.loads(reply))} line(s)" if read else repr(reply[:80])))
 
 
 async def lxmf_loop() -> None:

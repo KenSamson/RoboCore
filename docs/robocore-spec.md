@@ -1490,7 +1490,7 @@ new-pi-setup.md when it happens.
 
 X1 is safe to deploy before X2: with `[web] tunnel` = no nothing changes.
 
-### 22.13 Talk from the web: posting to rooms and channels (T1, T2 built 2026-12-10; channel pages T3 not yet)
+### 22.13 Talk from the web: posting to rooms and channels (T1-T3 built 2026-12-10; T4 partly)
 
 The owner's ask (2026-12-10): let people put messages in rooms and
 channels from the web. Signed-in users and owners only; from outside
@@ -1600,7 +1600,7 @@ be recalled, and it uses airtime. So it's more guarded than rooms.
 |---|---|
 | T1 | **built 2026-12-10**: `web_actions` (schema v13), `webtalk.py` (request / wait / take / finish / recover / tidy; shared by both processes), the listener's `run_web_action` (rooms via `room_post`, the same function `>room text` uses; channels with the limits) checked every second in the LXMF loop; `tests/test_webtalk.py` (36) |
 | T2 | **built 2026-12-10**: `/talk` (my rooms; owners: every open room, marked if not a member; shared rooms from peers), `/talk/room/NAME` (posts as `last` for members only, even for owners; readers and read-only rooms get no box; posting waits up to 3 s for the listener and shows its reply; `[web] room_posts_per_hour` 60), nav **💬 Talk** for users and owners (audience `members`); owners: **🌐 allow web posts** per channel on Channels and rooms (`/channels/web_post`, audited); `NEED_VERSION` 13 |
-| T3 | channel pages: post box with the limits shown, recorded history |
+| T3 | **built 2026-12-10**: Talk lists channels (private ones only to members; owners all); `/talk/channel/NAME` reads the newest `[web] channel_lines` (50) as `last` does (`playback.may_play`, the log for logged channels, the listener's RAM ring for unlogged ones) by a `read` request in `web_actions` (schema v15) that the listener answers and the web deletes at once; codes masked; post box only where `web_post` is on, its byte limit shown, warns it goes on the air |
 | T4 (later) | join / leave from the web; full history of shared rooms from their home bot. **Built early (owner, 2026-12-10), the short version:** the visiting bot keeps the newest 50 posts of a shared room that it passed on (`room_posts` of the proxy room; `[federation] shared_room_keep`), and `shared_seen` (schema v14) notes per person the newest one they were sent; the room page shows each person the copy up to there, nobody else anything. No new federation message. For more: `last net@Two` over the mesh |
 
 After a schema change: restart the listener first (it migrates), then

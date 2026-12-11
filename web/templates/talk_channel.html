@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ c.name }}{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head">
+    <h1>📻 {{ c.name }}</h1>
+    <a class="btn ghost small" href="{{ url_for('talk') }}">💬 Talk</a>
+  </div>
+  {% if why %}<p class="muted">{{ why }}</p>
+  {% else %}<p class="muted">The newest {{ lines|length }} line(s), oldest first: what <code>last {{ c.name }}</code> gives over the mesh.</p>{% endif %}
+</section>
+{% if lines %}
+<section class="card">
+  {% for l in lines %}
+  <div class="msg in">
+    <div class="muted small"><b>{{ l.who }}</b> · {{ when(l.ts) }}</div>
+    <div>{{ l.text }}</div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+<section class="card">
+  {% if c.web_post %}
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label for="text">Post to {{ c.name }}: <b>goes out on the air</b> to everyone in range</label>
+    <textarea id="text" name="text" rows="2" maxlength="{{ room }}" required>{{ text }}</textarea>
+    <p class="muted small">Sent by the bot's radio as <code>{{ s.name }} (web): ...</code>, one message, at most
+      {{ room }} bytes. At most {{ per_hour }} an hour, {{ gap }} s apart. It can't be taken back.</p>
+    <button class="btn">📡 Send</button>
+  </form>
+  {% else %}
+  <p class="muted">Posting to {{ c.name }} from the web is off. An owner can turn it on (Channels and rooms).</p>
+  {% endif %}
+</section>
+{% endblock %}

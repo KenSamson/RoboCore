@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (796 cases in
+**Test without airtime first: `python tests/run_tests.py`** (810 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -285,8 +285,11 @@ room pages (read as `last`, post box), owners' per-channel
 **🌐 allow web posts** switch. Shared rooms on the web (owner, 2026-12-10): the visiting bot keeps
 the newest 50 posts it passed on (schema v14 `shared_seen`,
 `[federation] shared_room_keep`), shown to the people it passed them to;
-for more, `last net@Two` over the mesh. Next: T3 (channel pages: post box
-with the limits, reading as `last`).
+for more, `last net@Two` over the mesh. **T3 built 2026-12-10**: channel
+pages (read as `last`, through the listener: schema v15 lets
+`web_actions` be a `read`, whose answer the web deletes once shown; post
+box where an owner allowed web posts). Left: T4 (join / leave from the
+web; full shared-room history from the home bot).
 **Designed 2026-12-10: spec §22.13** (the web queues a request in
 `web_actions`, the listener runs it through the mesh code paths; channels
 off per channel by default, airtime limits; owner's answers recorded in §22.13.5;
@@ -343,7 +346,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 796 cases in 13 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 810 cases in 13 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs

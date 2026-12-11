@@ -1025,10 +1025,15 @@ Sideband, the same as over the mesh: it goes only to the other members. Shared r
 posted to; their page shows the last 50 posts this bot passed on to you
 (for more: `last net@Two` over the mesh). Joining and
 leaving rooms is still done over the mesh (`join NAME`). At most 60 room
-posts an hour from the web. Posting to channels from the web comes next;
-owners can already allow it per channel on **Channels and rooms**
-(**🌐 allow web posts**; off by default, because a channel post goes out
-on the air to everyone in range).
+posts an hour from the web.
+
+**Channels** are on Talk too: open one to read its newest lines (what
+`last` gives you over the mesh; private channels only if you're a
+member). Where an owner allowed it (**🌐 allow web posts** on
+**Channels and rooms**; off by default), there's a box to send: the
+bot's radio sends it to everyone in range as `You (web): text`, one
+message of about 110 bytes at most, up to 10 an hour, a minute apart.
+It can't be taken back.
 
 **🟢 Board** (anyone, no sign-in): everyone's current colour and few
 words, red first, with counts. The details stay with the owners and
