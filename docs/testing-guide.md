@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 887 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 887 cases with simulated radios and throwaway databases; **regression** tier by default (884 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -19,6 +19,26 @@ passed, so you can also use them in scripts.
 ---
 
 ## 1. Test suites
+
+### Tiers: regression and full
+
+The cases come in two tiers (owner's ask, 2026-12-11):
+
+| Tier | Command | What runs | When |
+|---|---|---|---|
+| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 884 cases, ~2 min on the PC | before every small deploy |
+| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 887 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
+
+Full-only right now: test_engine sections 3-4 (a stale reply dropped on
+resume, a late ACK unparking someone, send errors walking the retry
+ladder: ~20 s of waiting for ACK timeouts). As suites grow, slow edge
+cases go to full; anything that broke on the air stays in regression.
+
+How a test is marked (`tests/tier.py`): a whole suite with the line
+`TIER = "full"` near the top runs only with `--full`; a section inside a
+suite is wrapped in `if tier.FULL:` and prints `SKIP (full only) ...`
+otherwise. A suite run on its own (`python tests\test_engine.py`) runs
+in full.
 
 ### On the PC
 
@@ -62,10 +82,12 @@ bot.
 
 | Command | Does |
 |---|---|
-| `python tests\run_tests.py` | all suites |
+| `python tests\run_tests.py` | all suites, regression tier |
+| `python tests\run_tests.py --full` | all suites, everything |
+| `python tests\run_tests.py engine --full` | one suite, everything |
 | `python tests\run_tests.py rooms` | only suites whose name contains `rooms` (also: `federation`, `relay`, `engine`, `lxmf`, `playback`, `members`, `profiles`, `contacts`, `statrep`, `stats`) |
 | `python tests\run_tests.py federation rooms` | several |
-| `python tests\run_tests.py -v` | also show every PASS line, not just failures |
+| `python tests\run_tests.py -v` | also show every PASS line (and the SKIP lines of full-only sections), not just failures |
 
 (On a Pi, use `.venv/bin/python tests/run_tests.py ...` instead.)
 
@@ -73,19 +95,23 @@ bot.
 
 ```
 ok   test_contacts    41/41  (5s)
-ok   test_engine      35/35  (35s)
+ok   test_engine      32/32  (16s)  1 section(s) full only
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-884/887 cases passed in 14 suites; FAILED: test_rooms
+883/884 cases passed in 14 suites (regression, 128s); FAILED: test_rooms
+Not run (full only): 1 section(s). python tests/run_tests.py --full runs everything.
 ```
 
 - `ok` = every case in that suite passed. `FAIL` lists each failing case
   by name, with what it got on the next line.
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
-- The last line is the total. All good = `885/887 cases passed in 14 suites`
-  (the count grows as tests are added; it's in [HANDOFF.md](../HANDOFF.md)).
+- The total line says which tier ran and how long it took. All good =
+  `884/884 cases passed in 14 suites (regression, ...)`, or with `--full`
+  `887/887 cases passed in 14 suites (full, ...)` (the counts grow as
+  tests are added; they're in [HANDOFF.md](../HANDOFF.md)). After a
+  regression run, the next line says what was left for `--full`.
 
 ### Saving the outcome to a file
 
@@ -109,7 +135,7 @@ something fails.
 
 | Suite | Cases | Covers |
 |---|---|---|
-| `test_engine` | 35 | delivery engine: round robin, retries, flood, parking, ACKs (late, early, after a restart), expiry, the 24 h "radio only for people heard here" rule; delivery events and their counters; expiry notices (one per sender naming who it was for, never about a notice, off with `[delivery] expiry_notice no`, deleted counts per person); the airtime budget (the estimate, a person over their budget waits, their own limit, 0 = none, the radio over its budget lets only replies go, back after 10 min) |
+| `test_engine` | 35 (32 regression) | delivery engine: round robin, retries, flood, parking, ACKs (late, early, after a restart), expiry, the 24 h "radio only for people heard here" rule; delivery events and their counters; expiry notices (one per sender naming who it was for, never about a notice, off with `[delivery] expiry_notice no`, deleted counts per person); the airtime budget (the estimate, a person over their budget waits, their own limit, 0 = none, the radio over its budget lets only replies go, back after 10 min) |
 | `test_places` | 45 | where people have been: `where` on a bot without a radio finds radio users (not a Sideband name starting the same); device labels (radio/phone); bearings in degrees and `N km away at D degrees` from the asker; `peer places` usage; Sideband's location from its message telemetry (decoded, junk and 0,0 ignored), `where` over Sideband (your position, or how to turn telemetry on), owners' `where NAME` from Sideband with lat/long and the distance from the bot and from you, the radio's answer sent back on Sideband; grid squares, distance and direction; the bot's own place; a stay extended within 100 m, a new one after a move, history with how far each move was, old stays tidied; an advert without a position keeps the last one; `where NAME` (owners: last place, then their radio's telemetry kept as a place; no answer explained; users get their own); the web's "ask their radio now" (owners only); Seen's Last place column and the Person page's Places (map links, altitude; owners only); `airtime` (owners); the radio-gone alert to LXMF owners (after 10 min, once, "back" when it returns, not on a bot that never had a radio); database size for the report |
 | `test_playback` | 30 | `last` / `days` playback, late-time prefixes |
 | `test_contacts` | 41 | the radio's contact list: dropping and re-adding people when it's full |
@@ -208,7 +234,7 @@ folder on the PC):
 & { "=== PC"; python tests\run_tests.py; foreach ($h in "One","Two") { "=== RoboCore-$h tests"; ssh radiomanalpha@RoboCore-$h.local "cd ~/RoboCore && git pull -q && .venv/bin/python tests/run_tests.py"; "=== RoboCore-$h live"; ssh radiomanalpha@RoboCore-$h.local "bash ~/RoboCore/check_live.sh" } } *>&1 | Tee-Object all-checks.txt
 ```
 
-About 6 minutes. Look for `FAIL`, `PROBLEM` and the total lines.
+About 6 minutes (regression tier; add `--full` to the three `run_tests.py` commands for everything). Look for `FAIL`, `PROBLEM` and the total lines.
 
 ---
 

@@ -59,35 +59,18 @@ STATREPs and places per group, web pages, naming like `Bob@group`).
 
 ---
 
-## B2. Test tiers: regression vs full — asked 2026-12-11
+## Keep in mind
 
-**Why:** the suites (887 cases, 14 suites, ~20 minutes on the PC) are
-too slow to run for every small change. Small deploys should run a
-quick regression set; the full run happens less often, or when asked.
-
-**What to build**
-
-1. **Tag the cases.** Each case (or each suite section) is marked
-   `regression` (fast, covers the main paths and past bugs) or `full`
-   (everything else: slow waits, load, edge cases).
-   - Decide: tag per case (`ok(..., tier="full")`) or per section/suite.
-     Recommended: per section, with a few per-case exceptions; the
-     slow sections (waits of seconds, federation load) are `full`.
-   - Target: regression under ~3 minutes.
-   - Every bug the owner found on air gets a regression case (e.g. the
-     2026-12-11 `where RadioManAlpha` on Two answering with
-     RadioManAlpha_p).
-2. **Runner.** `python tests/run_tests.py` = regression (the default);
-   `--full` = everything; keep running one suite by name. The last line
-   says which tier ran: `412/412 regression cases passed in 14 suites`.
-3. **Automation.** The normal workflow (CLAUDE.md, "code change") runs
-   regression before a small deploy; full before a schema change, a
-   federation change, a release, or when the owner asks. Write that
-   rule into CLAUDE.md and HANDOFF.
-4. **Docs:** testing-guide.md (tiers, commands, counts per tier, times,
-   table columns per tier), README, HANDOFF.
-
----
+- **Other kinds of radio** (owner, 2026-12-11): a future bot may have an
+  LXMF (Reticulum) radio, e.g. an RNode, or both a MeshCore radio and an
+  LXMF one. Unlike MeshCore (one companion device that the listener
+  drives over USB), a Reticulum radio is just an interface in `rnsd`'s
+  config: Reticulum does the routing, and the LXMF bot doesn't change.
+  Things that today mean "the MeshCore radio" and would need a look:
+  `had_radio()` / the radio-down alert, `check_live.sh`'s radio check,
+  the airtime budget (it counts MeshCore sends only), `where` ("no radio
+  here, can't ask"), places' "self" position (from the MeshCore radio),
+  and B1's group handshake (should say which radios a bot has).
 
 ## Deferred (owner said "later")
 
@@ -114,4 +97,11 @@ quick regression set; the full run happens less often, or when asked.
 
 ## Done
 
-(move items here with the commit)
+- **B2. Test tiers** (asked 2026-12-11, built 2026-12-11): `tests/tier.py`;
+  `run_tests.py` runs the regression tier by default, `--full` for
+  everything; the total line names the tier and the time, and says what
+  was left out. First full-only cases: test_engine 3-4 (~20 s of ACK
+  timeouts). Also found that test_places spent 120 s waiting for
+  Sideband deliveries that can't go in a test (fixed: 133 s -> 13 s).
+  Regression 884 cases ~2 min, full 887 ~2½ min (was ~4½ min). Rule in
+  CLAUDE.md step 1; testing-guide "Tiers". Commit: see SESSION_NOTES.

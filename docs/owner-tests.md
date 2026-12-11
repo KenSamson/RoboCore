@@ -1,6 +1,6 @@
 # Real-world tests: the master list
 
-Everything here passes the automated tests (`python tests/run_tests.py`:
+Everything here passes the automated tests (`python tests/run_tests.py`, `--full` for every case:
 fake radios, throwaway databases) but **still has to be tried for real**:
 on the air, from Sideband, in a browser, or across a restart. This is the
 one list of those. When something new is built and only tested by the

@@ -69,8 +69,10 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (887 cases in
-7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
+**Test without airtime first: `python tests/run_tests.py`** (regression
+tier, 884 cases, about 2 min; `--full` = all 887, about 2½ min: before
+schema/federation changes, releases, or when the owner asks; tiers in
+`tests/tier.py` and the testing guide; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
 the Pi (no need to stop the listener). Run it before every deploy; add

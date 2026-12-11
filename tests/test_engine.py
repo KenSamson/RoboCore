@@ -11,6 +11,7 @@ import asyncio, os, sys, time, types
 from meshcore import EventType
 from robodb import RoboDB
 from delivery import DeliveryEngine
+import tier
 
 LOG = []
 def log(m): LOG.append(m); print("   log:", m)
@@ -84,32 +85,36 @@ async def main():
     E.heard(KEYS["Bob"][:12])
     await until(lambda: states().get("parked",0)==0 and not db.state.execute("SELECT 1 FROM deliveries WHERE recipient_id=(SELECT id FROM users WHERE pubkey=?) AND state IN ('queued','inflight')",(KEYS["Bob"],)).fetchone())
     res.append(ok([t for n,t,*_ in R.sent] == ["will be parked","second, waits","bob queued while parked"], f"resumed in order {[t for n,t,*_ in R.sent]}"))
-    # 3. stale reply dropped on resume; late ACK unparks
-    R.ackers=set(); R.sent.clear()
-    E.stale_reply_s = 0
-    q("Dave", "old reply")
-    await until(lambda: states().get("parked",0)==1, 20)
-    q("Dave", "a dm for later", "dm")
-    await asyncio.sleep(1.2)  # created_at must be older than the cutoff (0 s, whole seconds)
-    R.ackers={"Dave"}; R.sent.clear()
-    E.heard(KEYS["Dave"])
-    await until(lambda: states().get("queued",0)==0 and states().get("inflight",0)==0)
-    res.append(ok([t for n,t,*_ in R.sent]==["a dm for later"], f"stale reply dropped, dm sent {[t for n,t,*_ in R.sent]}"))
-    E.stale_reply_s = 900
-    R.ackers=set(); R.sent.clear()
-    q("Carol", "late ack test", "dm")
-    await until(lambda: states().get("parked",0)==1, 20)
-    first_code = db.state.execute("SELECT ack_codes FROM deliveries WHERE state='parked'").fetchone()[0].split()[0]
-    E.on_ack(first_code, 999)
-    await asyncio.sleep(0.3)
-    res.append(ok(states().get("parked",0)==0 and db.state.execute("SELECT parked FROM users WHERE pubkey=?", (KEYS["Carol"],)).fetchone()[0]==0, "late ACK to attempt 1 -> delivered + unparked"))
-    # 4. send error counts as an attempt
-    R.fail={"Owner"}; R.sent.clear()
-    q("Owner", "radio error", "report")
-    await until(lambda: states().get("parked",0)==1, 20)
-    res.append(ok(len(R.sent)==3, f"errors walk the ladder too ({len(R.sent)} tries)"))
-    R.fail=set(); R.ackers={"Owner"}; E.heard(KEYS["Owner"])
-    await until(lambda: states().get("parked",0)==0 and states().get("queued",0)==0 and states().get("inflight",0)==0)
+    # 3-4 are full-only (tests/tier.py): about 20 s of ACK timeouts; each ends with nothing queued
+    if tier.FULL:
+        # 3. stale reply dropped on resume; late ACK unparks
+        R.ackers=set(); R.sent.clear()
+        E.stale_reply_s = 0
+        q("Dave", "old reply")
+        await until(lambda: states().get("parked",0)==1, 20)
+        q("Dave", "a dm for later", "dm")
+        await asyncio.sleep(1.2)  # created_at must be older than the cutoff (0 s, whole seconds)
+        R.ackers={"Dave"}; R.sent.clear()
+        E.heard(KEYS["Dave"])
+        await until(lambda: states().get("queued",0)==0 and states().get("inflight",0)==0)
+        res.append(ok([t for n,t,*_ in R.sent]==["a dm for later"], f"stale reply dropped, dm sent {[t for n,t,*_ in R.sent]}"))
+        E.stale_reply_s = 900
+        R.ackers=set(); R.sent.clear()
+        q("Carol", "late ack test", "dm")
+        await until(lambda: states().get("parked",0)==1, 20)
+        first_code = db.state.execute("SELECT ack_codes FROM deliveries WHERE state='parked'").fetchone()[0].split()[0]
+        E.on_ack(first_code, 999)
+        await asyncio.sleep(0.3)
+        res.append(ok(states().get("parked",0)==0 and db.state.execute("SELECT parked FROM users WHERE pubkey=?", (KEYS["Carol"],)).fetchone()[0]==0, "late ACK to attempt 1 -> delivered + unparked"))
+        # 4. send error counts as an attempt
+        R.fail={"Owner"}; R.sent.clear()
+        q("Owner", "radio error", "report")
+        await until(lambda: states().get("parked",0)==1, 20)
+        res.append(ok(len(R.sent)==3, f"errors walk the ladder too ({len(R.sent)} tries)"))
+        R.fail=set(); R.ackers={"Owner"}; E.heard(KEYS["Owner"])
+        await until(lambda: states().get("parked",0)==0 and states().get("queued",0)==0 and states().get("inflight",0)==0)
+    else:
+        tier.skip("engine 3-4: stale reply on resume, late ACK unparks, send errors walk the ladder")
     # 5. restart while in flight: ACK with the old code still counts
     R.ackers=set(); E.waits=[30,30,30]
     q("Bob", "in flight at restart", "dm")

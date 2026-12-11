@@ -47,7 +47,9 @@ def got(name, since=0): return [t for who, t in R.sent[since:] if who == name]
 async def settle(t=20):
     t0 = time.time()
     while time.time() - t0 < t:
-        if not db.state.execute("SELECT count(*) FROM deliveries WHERE state IN ('queued','inflight')").fetchone()[0]:
+        # radio deliveries only: ones to Sideband people wait for the LXMF bot, which doesn't run here
+        if not db.state.execute("SELECT count(*) FROM deliveries d JOIN users u ON u.id = d.recipient_id"
+                                " WHERE d.state IN ('queued','inflight') AND u.kind != 'lxmf'").fetchone()[0]:
             return
         await asyncio.sleep(0.05)
 async def dm(who, text, wait=0.0):

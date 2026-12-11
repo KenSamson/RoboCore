@@ -95,6 +95,10 @@ ssh radiomanalpha@RoboCore-One.local
 1. Edit in the Windows repo; `python -m py_compile <file>`. For listener
    changes, test against a fake radio on the PC first (see HANDOFF.md §3;
    set `ROBOCORE_DATA` to a scratch folder so no real DB is touched).
+   Run `python tests/run_tests.py` (regression tier) before a small
+   deploy; `--full` before a schema or federation change, a bigger
+   release, or when the owner asks. New slow edge cases go in full
+   (`tests/tier.py`); a bug found on the air gets a regression case.
 2. Commit and push to `main` (the Pi pulls from GitHub). End commit messages
    with the Co-Authored-By line used in the history.
 3. On the Pi: `cd ~/RoboCore && git pull -q && sudo -n systemctl restart robocore-listener`
