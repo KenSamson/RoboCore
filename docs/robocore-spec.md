@@ -1489,3 +1489,124 @@ new-pi-setup.md when it happens.
 | X6 | later: verify the Access JWT | Access team name and AUD tag |
 
 X1 is safe to deploy before X2: with `[web] tunnel` = no nothing changes.
+
+### 22.13 Talk from the web: posting to rooms and channels (design, not built)
+
+The owner's ask (2026-12-10): let people put messages in rooms and
+channels from the web. Signed-in users and owners only; from outside
+too while `[web] outside` = `members`.
+
+#### 22.13.1 The one rule: the web asks, the listener does
+
+The web never posts by itself. It writes a request to a new table and
+the **listener runs it as if the person had sent the command over the
+mesh**: `>ROOM text` for a room, a channel post for a channel. So every
+existing rule applies unchanged, with no second copy to drift:
+membership, bans, read-only rooms, readers, numbered parts, delivery to
+every member (and holding for people who are away), shared rooms on the
+other bot (`>net@Two` goes to its home bot through federation), logging
+and the recording rules. The radio stays the listener's alone.
+
+New table (state DB, schema v13; the listener migrates):
+
+| `web_actions` | |
+|---|---|
+| `id` | |
+| `user_id` | who (their `users` row: radio or Sideband person) |
+| `kind` | `room` / `channel` |
+| `target` | room name as listed (`net`, `net@Two`) or channel name |
+| `text` | what they wrote (codes masked if ever logged) |
+| `state` | `queued` → `done` / `refused` / `failed` |
+| `result` | the reply the mesh would have given ("You're not in net", "kept; nobody else is in net yet", ...) |
+| `created_at`, `done_at` | |
+
+- The listener checks the table every second (like `lxmf_queue`), runs
+  each row in order, and writes `state` and `result`.
+- The web, after a post, waits up to ~3 s for the row to finish and
+  shows the result ("✓ posted to net #42", or the refusal); if the
+  listener is slow it says "queued" and the page shows it later.
+- Rows older than a day are deleted (they're in the log as events).
+
+#### 22.13.2 Rooms
+
+- **Room list** (`/talk`): the rooms I'm in on this bot, and shared rooms
+  from the other bot that I've joined (`net@Two`), each with its newest
+  post time. Joining and leaving stay on the mesh for now (v2: join a
+  room without a password from the web).
+- **A room's page** (`/talk/room/NAME`): its recent posts, **the same
+  ones `last NAME` would give me over the mesh** (members only;
+  `[room:X] playback no` hides them; bans hide them), newest at the
+  bottom, plus a box to post. A member reading their own room's posts is
+  what `last` already allows, so it isn't the owners'-view privacy issue
+  of 22.12-era "recorded only" (that rule is about owners reading rooms
+  they aren't in). Shared rooms from the other bot: posting works; their
+  history isn't on this bot, so the page says "read it with
+  `last net@Two` on the mesh" (v2: ask the home bot).
+- **How it looks to others**: exactly like a mesh post,
+  `[net] Ann: text`. The log records `via web`. (Owner may prefer a
+  marker such as `Ann (web)`; see questions.)
+- Length: as over the mesh, long posts become numbered parts (at most
+  `[room:X] max_parts`); the form shows a byte counter (no JavaScript
+  needed for the limit itself: the server refuses with the reason).
+
+#### 22.13.3 Channels
+
+A channel post is a radio broadcast: everyone in range hears it, it can't
+be recalled, and it uses airtime. So it's more guarded than rooms.
+
+- **Off unless an owner turns it on per channel**:
+  `[channel:NAME] web_post yes` (default no; `[channel:*]` for all).
+  Owners turn it on from the Channels and rooms page (like recording).
+- **Who**: users and owners who are members of that channel (private
+  channels: the members list; hashtag / public: anyone the bot knows as
+  a user). Sideband people can't post in channels over LXMF today; from
+  the web they could, since the bot posts for them. Owner's call.
+- **What goes on air**: `Ann: text` from the bot's radio (the radio puts
+  its own name first, so others see `RoboCore-One: Ann: text`). At most
+  130 bytes in all, one post, no parts; longer is refused with the
+  count.
+- **Airtime limits**: per person `[web] chan_posts_per_hour` (default
+  10) and at least `[web] chan_post_gap_s` (60) between their posts; per
+  channel the bot waits at least `[channel:X] web_gap_s` (20) between
+  any two web posts. Over the limit: refused with when to try again.
+- **Reading a channel on the web** (`/talk/channel/NAME`): only what the
+  bot *recorded* (logged channels), as on the owners' history page;
+  unrecorded channels show none of their text, not even the in-memory
+  playback that `last` gives over the mesh (a web page is easier to
+  leave open or screenshot, so the stricter rule; owner may relax it).
+- Logged as an `out` channel event with `via web` and the person, like
+  the bot's own channel posts (text only if the channel is logged).
+
+#### 22.13.4 Pages and safety
+
+- Nav: **💬 Talk** for signed-in users; owners also see which channels
+  allow web posts. Audience `members` (22.12.4), so it opens from
+  outside when members can sign in.
+- Every post is a POST with CSRF; text is stripped of control
+  characters; one-time codes in it are masked in every log.
+- The listener refuses a web action for anyone who is blocked, has no
+  account, or whose web session has ended in between.
+
+#### 22.13.5 Questions for the owner
+
+1. Room posts from the web: look exactly like mesh posts
+   (`[net] Ann: text`), or carry a marker (`[net] Ann (web): text`)?
+2. Channel posts from the web: allowed for Sideband people too (they
+   can't post to channels any other way)?
+3. Reading channels on the web: recorded text only (proposed), or the
+   same as `last` over the mesh (includes the in-memory text of
+   unrecorded channels)?
+4. Should people be able to join and leave rooms from the web in the
+   first version, or later?
+
+#### 22.13.6 Build order
+
+| Step | Delivers |
+|---|---|
+| T1 | `web_actions` (schema v13), the listener runs room and channel requests through the mesh code paths, limits, results; tests with a fake radio |
+| T2 | pages: Talk (my rooms), a room's page (history as `last`, post box), result display; owners: per-channel `web_post` switch on Channels and rooms |
+| T3 | channel pages: post box with the limits shown, recorded history |
+| T4 (later) | join / leave from the web; history of shared rooms from their home bot |
+
+After a schema change: restart the listener first (it migrates), then
+robocore-lxmf and robocore-web.
