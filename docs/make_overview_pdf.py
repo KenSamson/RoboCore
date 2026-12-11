@@ -3,7 +3,7 @@
 as a printable handout, with a picture of two bots on two Pis, MeshCore and
 LXMF crossing between them, and the commands for the three ways to talk:
 a message to one person, a shared room, a channel; and the web pages
-(STATREPs, profiles, the owners' pages) on the home network.
+(STATREPs, profiles, Talk, the owners' pages), at home or through a Cloudflare Tunnel.
 
     python docs/make_overview_pdf.py
 
@@ -150,7 +150,7 @@ def web_picture() -> Drawing:
     # the home network
     d.add(Rect(4, 8, 330, h - 14, rx=14, ry=14, fillColor=colors.HexColor("#eef8f1"),
                strokeColor=colors.HexColor("#a8d5b8"), strokeWidth=0.8))
-    text(d, 14, h - 22, "Home network (Wi-Fi / LAN) only", 8.5, WEB, anchor="start", font="Helvetica-Bold")
+    text(d, 14, h - 22, "Home network, or the internet through a Cloudflare Tunnel", 8.5, WEB, anchor="start", font="Helvetica-Bold")
     box(d, 16, 104, 120, 52, "Browser", sub="phone, tablet, laptop", stroke=WEB, size=10, bold=True)
     text(d, 76, 92, "RoboCore-One.local:8080", 7, GREY)
     # the Pi
@@ -160,7 +160,7 @@ def web_picture() -> Drawing:
     bx, bw = px + 10, pw - 20
     box(d, bx, 114, bw, 30, "robocore-web", sub="Flask + Gunicorn, port 8080", stroke=WEB, bold=True)
     box(d, bx, 74, bw, 30, "robocore.db", sub="accounts, profiles, STATREPs", fill=colors.HexColor("#fbfbf4"))
-    box(d, bx, 34, bw, 30, "robocore-listener", sub="owns the radio; sends the codes", bold=True)
+    box(d, bx, 34, bw, 30, "robocore-listener", sub="owns the radio; sends codes, posts", bold=True)
     arrow(d, 136, 130, bx - 2, 130, WEB, width=2, both=True)
     label_on(d, 157, 138, "HTTP", WEB, 7)
     arrow(d, px + pw / 2, 114, px + pw / 2, 104, GREY, width=1, both=True)
@@ -171,7 +171,7 @@ def web_picture() -> Drawing:
     arrow(d, px + pw, 49, 446, 104, MESH, width=1.6)
     label_on(d, 410, 66, "DM (LoRa or LXMF)", MESH, 7)
     text(d, w - 4, 176, "The web never touches the radio,", 7.5, GREY, anchor="end")
-    text(d, w - 4, 166, "and isn't reachable from the internet.", 7.5, GREY, anchor="end")
+    text(d, w - 4, 166, "only the listener sends.", 7.5, GREY, anchor="end")
     text(d, w - 4, 36, "Codes never reach a log;", 7.5, GREY, anchor="end")
     text(d, w - 4, 26, "passwords are stored only as hashes.", 7.5, GREY, anchor="end")
     return d
@@ -427,6 +427,13 @@ def build() -> None:
     s.append(Paragraph(
         "The rule behind it: <b>identity is shared, reachability is local.</b> A bot uses its radio only "
         "for people its radio heard; no bot floods the mesh for someone who isn't near it.", BODY))
+    s.append(Paragraph(
+        "<b>Moving between bots.</b> The bot that heard you last sends to you. If One holds a post for you "
+        "and gives up for now (no ACK for about 90 s, you're <i>parked</i>), and later Two's radio hears you, "
+        "Two tells One and One hands everything waiting for you to Two (room posts, @ messages, receipts; "
+        "oldest first, with their original times). Nothing waits on One for you to come back. Command "
+        "answers and playbacks aren't handed over; channels never are (a channel post is one broadcast "
+        "every radio in range hears by itself).", BODY))
 
     s.append(Paragraph("Status", H2))
     s.append(table([
@@ -439,13 +446,20 @@ def build() -> None:
          "RoboCore-Two's radio to try on air"],
         ["Web pages: sign-in by mesh code, profiles, STATREPs (also without signing in), owners' pages",
          "built, verified (RoboCore-One, 2026-12-10)"],
+        ["Web pages from the internet (Cloudflare Tunnel; owners' pages behind Cloudflare Access)",
+         "built, verified from a phone off Wi-Fi"],
+        ["Talk on the web: read and post to rooms and channels, join and leave rooms",
+         "built; room and channel posts verified on air"],
+        ["One and Two linked directly over the home network", "built, verified (1 hop each way)"],
+        ["Handing waiting messages to the bot that heard you", "built and tested; needs RoboCore-Two's radio"],
         ["Channel links between bots", "not built (spec §9)"],
     ], [4.4 * inch, 2.9 * inch], head=False))
     s.append(PageBreak())
     s.append(Paragraph("The web pages", H1))
     s.append(Paragraph(
         "RoboCore-One also has web pages, for STATREPs (status reports), profiles and running the bot. "
-        "Open <b>http://RoboCore-One.local:8080</b> on the home network; they aren't on the internet. "
+        "Open <b>http://RoboCore-One.local:8080</b> on the home network, or the bot's web address from "
+        "anywhere (through a Cloudflare Tunnel; the owners' pages also need a Cloudflare sign-in). "
         "They work on a phone, need no app, and look the same in light and dark.", BODY))
     s.append(web_picture())
     s.append(Spacer(1, 4))
@@ -463,6 +477,9 @@ def build() -> None:
          "local, shared), rooms, channels, password, signed-in browsers"],
         ["", "Send a STATREP, My STATREPs", "big G/Y/R buttons and a few words; the optional questions folded "
          "below; same as last time; every report I've sent"],
+        ["users and owners", "Talk", "rooms and channels: read them as " + c("last") + " gives them, post "
+         "(" + c("[room] Name (web): text") + "; channels only where an owner allowed it, on the air), join "
+         "and leave rooms; shared rooms on the other bot show the last 50 posts passed on to you"],
         ["owners and the " + c("statrep") + " tag", "STATREPs: Matrix", "one row per person, a coloured ball "
          "per category; filters; CSV and a printable copy"],
         ["", "Reports in", "who has and hasn't reported; enter one taken by voice; owners open and end a "

@@ -1,9 +1,30 @@
-# On-air tests for the owner
+# Real-world tests: the master list
 
-Everything below works in the automated tests (`python tests/run_tests.py`,
-230 cases against a fake radio) but **has never been tried over the real
-mesh**. Each test needs RadioManAlpha ("you"), and most need a **second
-person**: a second MeshCore radio and phone, called **Bob** here.
+Everything here passes the automated tests (`python tests/run_tests.py`:
+fake radios, throwaway databases) but **still has to be tried for real**:
+on the air, from Sideband, in a browser, or across a restart. This is the
+one list of those. When something new is built and only tested by the
+suites, it gets a row here; when a row is done, tick it and tell the
+assistant, who records it in HANDOFF.md and SESSION_NOTES.md.
+
+## At a glance
+
+| § | Area | Needs | State (2026-12-10) |
+|---|---|---|---|
+| 0–1 | Start, `allow` a second person | you + **Bob** (a 2nd MeshCore radio) | not done |
+| 2 | Relays, away and back, receipts | you + Bob | parking and playback seen on air with you alone; with Bob not done |
+| 2 | Long relays and room posts in parts (Sideband ⇄ MeshCore) | you (radio + Sideband) | not done |
+| 3 | Rooms with a second person | you + Bob | rooms seen on air with your radio + Sideband (lxtest); with Bob not done |
+| 4 | Channel membership, Geeks, `verify` | you + Bob, Geeks on both | not done |
+| 5, 5b | Playback, profiles, `unpark`, contacts | you (Bob for one row) | partly (`last`, `describe`, `info` done) |
+| 6 | Restarts, power cut, backups | you + the assistant | backups running nightly; power cut not done |
+| 7 | STATREPs over the mesh and the call | you (+ Bob) | not done (web STATREPs verified) |
+| 8 | Web pages at home | you | sign-in, profile, STATREP, owner pages done; a few owner actions not |
+| 9 | Web pages from the internet | you, phone off Wi-Fi | sign-in and owner pages done; a member account and limits not |
+| 10 | Talk on the web | you (+ Bob) | room post and #test post done; join/leave, shared-room copy not |
+| 11 | Federation, Sideband via Two | you (Sideband) | peers, shared room done; follow-ups not |
+| 12 | RoboCore-Two's radio arrives | you + Two's radio (+ Bob) | waiting for the radio |
+| 13 | The home network link and recovery | you + the assistant | link verified; fall-back not |
 
 How to use this list:
 
@@ -168,10 +189,58 @@ Needs Geeks on both phones (user guide §1–2: scan the QR from the PC).
 ---
 
 When you've done a section, tell the assistant which boxes failed (or "all
-fine"). It checks the logs, fixes what's needed, and marks the section
-verified in HANDOFF §7.
+fine"). It checks the logs, fixes what's needed, ticks the rows here and
+marks the section verified in HANDOFF §7.
 
-## Federation follow-ups (built 2026-12-10, test later)
+## 7. STATREPs over the mesh (W1/W2; web STATREPs are verified)
+
+| ✓ | Who | Send / do | Expect |
+|---|---|---|---|
+| [ ] | you | `st g all fine` | saved; `me` ends with it; the Board shows you green |
+| [ ] | you | `statrep` (the conversation), answer two questions, then `done` | saved with those answers; the web's My STATREPs shows them |
+| [ ] | you | `ok` | "same as last time" saved |
+| [ ] | Bob | `st y power out` | saved; the Board: yellow, "power out" |
+| [ ] | you | `statreps`, `statrep Bob`, `statreps missing` | the list / Bob's full report (you're owner) / who hasn't reported |
+| [ ] | you | open a STATREP call (web: Reports in, or the mesh command) for 1 h | everyone with a radio or Sideband gets the call DM; reminders as set; Reports in fills up |
+| [ ] | you | end the call | "ended"; no more reminders |
+
+## 8. Web pages at home (most verified 2026-12-10)
+
+| ✓ | Do | Expect |
+|---|---|---|
+| [ ] | Owner → Channels and rooms: ⏺️ record a channel that isn't logged (tick "they've been told"), post in it, 📜 open it | the new post is there, older ones aren't; stop recording hides nothing already kept |
+| [ ] | Owner → Settings: change a harmless one (e.g. `[web] room_posts_per_hour` 60 → 50) | "Saved", Audit shows it with your name; set it back |
+| [ ] | Owner → Person (Bob): change a role or a tag | Bob is told over the mesh; Two gets the role; Audit shows it |
+| [ ] | Owner → Fields: reword a field's label | the profile form and `fields` over the mesh use the new words |
+| [ ] | Review: delete a test web-only STATREP (confirm box) | gone; real people's reports have no delete |
+| [ ] | `web reset` over the mesh, then reset the password on the page | old password stops working, every browser is signed out |
+
+## 9. Web pages from the internet (Cloudflare; verified with your owner account)
+
+Phone **off Wi-Fi**, so it really comes from outside.
+
+| ✓ | Do | Expect |
+|---|---|---|
+| [ ] | Bob (or a test account): `webinvite Bob`, set up, sign in on the public hostname | works; Me, STATREP, Talk open; Owner pages say "From home only" |
+| [ ] | 6 wrong passwords in a row from outside | refused after 5 for 15 min; at home the account still works |
+| [ ] | Owners' hostname from a browser not signed in to Cloudflare | Cloudflare asks for its one-time PIN / passkey first |
+| [ ] | Ask the assistant to reboot RoboCore-One | `cloudflared` comes back by itself; both hostnames answer again |
+
+## 10. Talk on the web (built 2026-12-10)
+
+| ✓ | Who | Do | Expect |
+|---|---|---|---|
+| [x] | you | post to a room from 💬 Talk | other members get `[room] RadioManAlpha (web): ...`; your own radio gets none (by design) |
+| [x] | you | 🌐 allow web posts on #test, post from Talk → #test | heard on the air (`RoboCore-One: RadioManAlpha (web): ...`) |
+| [ ] | Bob | web account; Talk → a room he's in; post | you get `[room] Bob (web): ...` on the radio |
+| [ ] | you | Talk → ➕ Other rooms → a room with a password: Join (wrong, then right) | "Wrong password", then "You're in"; posts start coming |
+| [ ] | you | 🚪 Leave (tick I'm sure); someone posts; Join again | nothing while out; then "1 missed post(s) coming" and it arrives |
+| [ ] | you | Talk → lxtest@Two: Join / Leave | "Asked Two ..."; Two's answer comes over the mesh |
+| [ ] | Bob | (MeshCore, reached through One) in lxtest@Two; someone posts there | Bob gets it from One, **and** Talk → lxtest@Two shows it to Bob (One keeps the last 50) |
+| [ ] | you | Talk → a channel that isn't logged | its recent lines, as `last` gives them; a private one only if you're a member |
+| [ ] | you | two channel posts from the web within a minute | the second is refused: "Wait N s between channel posts" |
+
+## 11. Federation, Sideband via Two (built 2026-12-10, test later)
 
 Needs a shared room at One (`rset fedtest federate yes`) and someone who
 talks to it through RoboCore-Two (Sideband to Two works now; MeshCore
@@ -186,3 +255,27 @@ through Two needs its radio).
 | [ ] | From Two as fedtest's owner: `rset fedtest readonly on`, then `off` | done, the answer comes through Two |
 | [ ] | Post in fedtest on One with a member near Two who is off (needs Two's radio) | a second summary: `fedtest #n via Two: 0/1 delivered (NAME held)` |
 | [ ] | Someone parked on One, then heard by Two (advert near Two; needs Two's radio) | their waiting relay comes from Two, with its original time; your receipt comes back |
+
+## 12. When RoboCore-Two's radio arrives
+
+First: plug it in (the listener connects by itself), then with the
+assistant `setup_radio.py --name RoboCore-Two ...` (listener stopped)
+and its channels. Then:
+
+| ✓ | Who | Do | Expect |
+|---|---|---|---|
+| [ ] | you | `ping` to RoboCore-Two over MeshCore | `pong`; `check_setup.sh` on Two: nothing missing |
+| [ ] | you | near Two only (out of One's range, or One's radio unplugged): `@Bob hi` from One's side | goes out from Two's radio; `peers` shows HEARD working |
+| [ ] | Bob | in a room on One, near Two only; someone posts | delivered by Two's radio (One's log: `1 member(s) via Two`) |
+| [ ] | Bob | **the handover**: heard by One, then walks out of One's range, someone posts (One parks him after ~90 s), then Bob adverts near Two | One's log: `waiting message(s) for Bob handed to Two`; Bob gets the post from Two with its original time |
+| [ ] | you | the same with an `@` relay and receipts on | the relay comes from Two; your receipt comes back |
+| [ ] | anyone | a channel both bots hear | each bot hears it by itself; nothing is forwarded between them |
+
+## 13. The home network link and recovery
+
+| ✓ | Do | Expect |
+|---|---|---|
+| [x] | One listens on wlan0:4242, Two connects | `rnpath` 1 hop each way (2026-12-10) |
+| [ ] | Restart rnsd on One (the assistant) | Two reconnects by itself within a minute; `peers` up both ways |
+| [ ] | Unplug the router's internet for 10 minutes; a federated room post meanwhile | still goes One ⇄ Two over the home link |
+| [ ] | Reboot RoboCore-Two | its link to One comes back by itself; the 03:35 backup copy still lands on Two the next night |

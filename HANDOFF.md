@@ -328,7 +328,11 @@ the order to do them.
 ### A. Prove what's built, on air (owner + a second person; no code)
 
 The step-by-step checklist, with exact messages and expected replies, is
-[docs/owner-tests.md](docs/owner-tests.md). The summary:
+[docs/owner-tests.md](docs/owner-tests.md): **the master list of
+everything still to try in the real world** (mesh, Sideband, web pages
+at home and from outside, Talk, federation, RoboCore-Two's radio, the
+home link), with an at-a-glance table on top. The summary of the mesh
+part:
 
 Everything since the delivery engine has only been tested against a fake
 radio. One session with a second MeshCore user covers most of it:

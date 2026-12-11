@@ -8,6 +8,10 @@ is for the people using the bot ([docs/rooms-quick-guide.md](docs/rooms-quick-gu
 is the design for what's not built yet.
 [docs/testing-guide.md](docs/testing-guide.md) is how the owner runs all
 the tests and health checks themselves (PC and Pis).
+[docs/owner-tests.md](docs/owner-tests.md) is the **master list of what
+still needs trying in the real world** (on air, Sideband, browser): add a
+row when something new is only covered by the suites; tick rows the
+owner confirms.
 Spec §22 is the design for the web screens, profiles and STATREP (not
 built; the owner signs off the field lists first).
 [docs/cloudflare-setup.md](docs/cloudflare-setup.md) is how the owner opens One's web pages to the internet (Cloudflare Tunnel; only One; the domain stays out of git).

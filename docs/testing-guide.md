@@ -8,8 +8,10 @@ Three kinds of checks, all of which you can run without Claude:
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
-Then there are the **on-air tests** that need people and radios
-([owner-tests.md](owner-tests.md)); those you do by hand.
+Then there are the **real-world tests** that need people, radios,
+Sideband or a browser: the master list is
+[owner-tests.md](owner-tests.md) (an at-a-glance table, then exact
+steps); those you do by hand.
 
 Every check ends with a one-line total and exits 0 only if everything
 passed, so you can also use them in scripts.

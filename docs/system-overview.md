@@ -188,6 +188,38 @@ heard; no bot floods for someone who isn't near it. LXMF people are
 reached over the internet, so the bot that has the message sends it
 itself.
 
+### 4b. When someone moves between bots
+
+Which bot's radio sends to a MeshCore person is decided per message, by
+**who heard them last** (the bot's own radio, a peer's `HEARD` report, or
+the bot their last relay came through). LXMF people are always sent to
+directly by the bot that has the message.
+
+Ann is in a room at Two, and One heard her last:
+
+1. A post comes; Two hands it to One (`ROOM_DELIVER`); One's radio sends it.
+2. Ann has gone out of One's range: no ACK. One retries, floods once,
+   then **parks** her (about 90 s) and holds the post.
+3. Later Two's radio hears her (advert or DM). Two tells One (`HEARD`).
+4. One sees she's parked there **and** Two heard her more recently, so it
+   **hands everything waiting for her to Two** (room posts, `@` relays,
+   receipts; oldest first, each keeping its original time) and cancels
+   its own copies. Two's radio delivers them.
+
+Nothing waits on One for her to come back, and it works both ways. Limits:
+
+- One only hands over once it has **parked** her; while it's still
+  trying (the first ~90 s) it keeps its chance.
+- Command answers and `last` playbacks aren't handed over (ask again).
+- `HEARD` about the same person goes out at most every 30 min, so a
+  handover can wait until the next report.
+- **Channels are never handed over or forwarded**: a channel post is one
+  broadcast that every radio in range hears by itself.
+
+Room membership, passwords and bans live only on the room's home bot:
+joining a shared room from another bot (over the mesh or from its web
+pages) asks the home bot, so nothing about membership is copied around.
+
 ## 5. The scenario: Ann (MeshCore near One) and Bob (Sideband via Two)
 
 ### Bob → Ann
@@ -274,7 +306,10 @@ bot's mesh. Today:
 - The bot **logs** them (if `logged`) and anyone allowed can **play them
   back** by DM, from either network: `last #test 20`, `days #test 2`
   (one message over LXMF, numbered DMs over MeshCore).
-- LXMF people can't post into a channel or follow it live.
+- LXMF people can't post into a channel over LXMF or follow it live;
+  signed in on the web pages they can read a channel (as `last`) and,
+  where an owner allowed it, post to it (the bot's radio sends
+  `Name (web): text`).
 - **Channel federation is not built.** The design (spec §9, phase 5) is
   a **link** per channel, opt-in and off by default: text heard on
   `fam` at one bot is re-posted on `fam` at the other as `[alice@One]
@@ -286,10 +321,12 @@ bot's mesh. Today:
 ## 6b. The web pages (RoboCore-One, home network)
 
 `robocore-web` (Flask + Gunicorn, port 8080) runs beside the listener
-on RoboCore-One and is reachable only on the home network
-(`http://RoboCore-One.local:8080`). It shares `robocore.db` with the
-listener and never touches the radio: sign-in codes and other DMs are
-queued and the listener sends them (LoRa or LXMF).
+on RoboCore-One: on the home network at `http://RoboCore-One.local:8080`,
+and from the internet through a **Cloudflare Tunnel** (two hostnames: a
+public one for the board and members' sign-in, and an owners' one behind
+Cloudflare Access; docs/cloudflare-setup.md). It shares `robocore.db`
+with the listener and never touches the radio: sign-in codes, posts and
+other DMs are queued and the listener sends them (LoRa or LXMF).
 
 ```
 browser (home LAN) --HTTP--> robocore-web --> robocore.db <-- robocore-listener --DM--> radio / Sideband
@@ -299,7 +336,12 @@ browser (home LAN) --HTTP--> robocore-web --> robocore.db <-- robocore-listener 
   STATREP (a name the bot knows is asked to sign in; others are saved
   as *web, not verified*).
 - **Signed in** (owner sends `webinvite NAME`; password + a code by DM):
-  Me, Profile, Send a STATREP, My STATREPs.
+  Me, Profile, Send a STATREP, My STATREPs, and **💬 Talk** (users and
+  owners): read rooms and channels as `last` gives them, post to rooms
+  (`[room] Name (web): text`) and to channels where an owner allowed it,
+  join and leave rooms. Each request is run by the listener exactly as
+  the mesh command would be. Shared rooms on another bot show the last
+  50 posts this bot passed on to you.
 - **Owners and the `statrep` tag:** Matrix, Reports in, Review (link web
   names to people).
 - **Owners:** People, Seen, Traffic and usage, Channels and rooms
@@ -321,6 +363,10 @@ with who did them. Details: user guide §7b, spec §22.
 | Federation: roles, HEARD, relay via a peer, receipts back | built, tests pass; **on-air test 2026-12-10** |
 | Federated rooms | built, tests pass; **on-air test 2026-12-10**. Delivery *through* a peer to its MeshCore people needs RoboCore-Two's radio |
 | Web pages: sign-in by mesh code, profiles, STATREPs (also signed out), owners' pages | built, verified on One (2026-12-10) |
+| Web pages from outside (Cloudflare Tunnel; Access for owners) | built, verified from a phone off Wi-Fi (2026-12-10) |
+| Talk from the web: rooms, channels, join/leave | built; room post and #test channel post verified on air (2026-12-10); join/leave not yet tried |
+| One ⇄ Two direct over the home network (TCP, wlan0:4242) | built, verified 1 hop each way (2026-12-10) |
+| Handover when someone moves to the other bot | built, tests pass; needs RoboCore-Two's radio to see on air |
 | Channel links (federated channels) | **not built** (spec §9) |
 
 Known gaps (also in [federation-build.md](federation-build.md)):
