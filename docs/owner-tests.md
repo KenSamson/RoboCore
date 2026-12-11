@@ -22,7 +22,7 @@ assistant, who records it in HANDOFF.md and SESSION_NOTES.md.
 | 8 | Web pages at home | you | sign-in, profile, STATREP, owner pages done; a few owner actions not |
 | 9 | Web pages from the internet | you, phone off Wi-Fi | sign-in and owner pages done; a member account and limits not |
 | 10 | Talk on the web | you (+ Bob) | room post and #test post done; join/leave, shared-room copy not |
-| 11 | Federation, Sideband via Two | you (Sideband) | peers, shared room done; follow-ups not |
+| 11 | Federation, Sideband via Two | you (Sideband) | peers, shared room, relays held and delivered across bots, receipts done; follow-ups not |
 | 12 | RoboCore-Two's radio arrives | you + Two's radio (+ Bob) | waiting for the radio |
 | 13 | The home network link and recovery | you + the assistant | link verified; fall-back not |
 | 14 | Places, airtime, expiry notices, radio-gone alert | you (+ Bob) | not done (suites only, 2026-12-10) |
@@ -256,6 +256,8 @@ through Two needs its radio).
 | [ ] | From Two as fedtest's owner: `rset fedtest readonly on`, then `off` | done, the answer comes through Two |
 | [ ] | Post in fedtest on One with a member near Two who is off (needs Two's radio) | a second summary: `fedtest #n via Two: 0/1 delivered (NAME held)` |
 | [ ] | Someone parked on One, then heard by Two (advert near Two; needs Two's radio) | their waiting relay comes from Two, with its original time; your receipt comes back |
+| [x] | Sideband (via Two) `@RadioManAlpha ...` with your MeshCore radio off, three more, then radio on + advert | parked after 94 s, one "away" note back through Two; all four delivered in order on the advert; `Delivered ... (was held)` for the first only (the later three had no note: they were queued after the park). Verified 2026-12-10 22:40-22:45 |
+| [x] | Sideband (via Two) `receipts on`, then `@RadioManAlpha ...` with the radio on | `Delivered to RadioManAlpha 10:46p: ...` back on Sideband in ~5 s (the setting travels with the relay to One). Verified 2026-12-10 22:46 |
 
 ## 12. When RoboCore-Two's radio arrives
 
