@@ -74,7 +74,9 @@ KINDS = {
     "report": ("system", 3),
     "reboot-notice": ("system", 3),
     "webcode": ("reply", 0),   # a one-time web code (webauth.py): first in line
+    "expiry": ("system", 2),   # "your message to X expired" (never itself warned about)
 }
+NOTICE_KINDS = ("relay", "dm", "room")   # an expired one of these tells its author
 MAX_ATTEMPT = 2   # attempt numbers 0 (first), 1 (same route), 2 (flood)
 ACTIVE = ("queued", "inflight", "parked")
 NO_LATE_PREFIX = {"playback"}   # these carry their own times
@@ -105,6 +107,27 @@ def fit(text: str, limit: int) -> str:
     return out.rstrip() + "..."
 
 
+# ---------- airtime (spec 6: the budget; owner's ask 2026-12-10: per person too) ----------
+
+WINDOW_S = 600   # budgets are seconds of transmit time per 10 minutes
+
+
+def lora_airtime(nbytes: int, sf: int = 7, bw_khz: float = 62.5, cr: int = 5, preamble: int = 8) -> float:
+    """Seconds on air for one LoRa packet (Semtech's formula; explicit
+    header, CRC on). cr is the 4/x denominator (5 = 4/5)."""
+    tsym = (2 ** sf) / (bw_khz * 1000)
+    de = 1 if tsym > 0.016 else 0
+    n = math.ceil((8 * nbytes - 4 * sf + 28 + 16) / (4 * (sf - 2 * de))) * (max(5, min(8, cr)) - 4 + 4)
+    return (preamble + 4.25) * tsym + (8 + max(n, 0)) * tsym
+
+
+def dm_bytes(text: str) -> int:
+    """A MeshCore DM's packet size: header, hashes and MAC, plus the
+    encrypted timestamp, flags and text padded to 16 bytes."""
+    body = 5 + len((text or "").encode("utf-8"))
+    return 8 + 16 * math.ceil(body / 16)
+
+
 class DeliveryEngine:
     def __init__(self, db, log, msglog):
         self.db = db
@@ -122,6 +145,8 @@ class DeliveryEngine:
         self.ensure_contact = None     # async (pubkey) -> bool: put them on the radio if missing
         self.last_lxmf_house = 0.0
         self.last_lxmf_wake = 0.0
+        self.spent: list[tuple[float, float, int | None]] = []   # (time, seconds, recipient id)
+        self.over = False              # the radio is over its budget (logged when it changes)
         self.load_settings()
 
     # ---------- settings ----------
@@ -141,6 +166,53 @@ class DeliveryEngine:
         self.max_bytes = g("messages", "max_reply", 150)
         # spec 10.1: the radio is only used for people it heard lately
         self.near_s = max(0, g("federation", "near_h", 24)) * 3600
+        self.budget_s = max(0, g("delivery", "airtime_s_per_10min", 60))
+        self.person_s = max(0, g("delivery", "airtime_person_s_per_10min", 20))
+        self.radio = (7, 62.5, 5)
+        try:
+            row = self.sql.execute("SELECT sf, bw_khz, cr FROM radios WHERE id = ?", (self.db.radio_id,)).fetchone() \
+                if self.sql is not None and self.db.radio_id else None
+            if row and all(row):
+                self.radio = (int(row[0]), float(row[1]), int(row[2]))
+        except Exception:
+            pass
+
+    # ---------- airtime ----------
+
+    def spend(self, text: str = "", uid: int | None = None, seconds: float | None = None) -> float:
+        """Count one packet this radio sent (a DM to uid, or a channel post)."""
+        sec = seconds if seconds is not None else lora_airtime(dm_bytes(text), *self.radio)
+        self.spent.append((time.time(), sec, uid))
+        return sec
+
+    def _window(self) -> list:
+        cut = time.time() - WINDOW_S
+        self.spent = [x for x in self.spent if x[0] >= cut]
+        return self.spent
+
+    def airtime_used(self, uid: int | None = None) -> float:
+        """Seconds sent in the last 10 minutes: the radio's, or to one person."""
+        return sum(s for _, s, u in self._window() if uid is None or u == uid)
+
+    def person_limit(self, uid: int) -> int:
+        """A person's budget: [user:<key>] airtime_s if the owner set one, else
+        [delivery] airtime_person_s_per_10min. 0 = no limit."""
+        row = self.sql.execute("SELECT pubkey FROM users WHERE id = ?", (uid,)).fetchone()
+        if row and row[0]:
+            own = self.db.get(f"user:{row[0][:12].lower()}", "airtime_s")
+            if own not in (None, ""):
+                try:
+                    return max(0, int(own))
+                except ValueError:
+                    pass
+        return self.person_s
+
+    def airtime_by_person(self) -> dict[int, float]:
+        out: dict = {}
+        for _, s, u in self._window():
+            if u is not None:
+                out[u] = out.get(u, 0) + s
+        return out
 
     def settings_text(self) -> str:
         return (f"tick={self.tick:g}s inflight={self.max_inflight} "
@@ -375,6 +447,27 @@ class DeliveryEngine:
             " GROUP BY d.recipient_id ORDER BY d.recipient_id").fetchall()
         if not ready:
             return None
+        # airtime budget: replies, receipts and web codes (priority 0) always
+        # go; everything else waits while the radio, or that person, is over
+        used = self.airtime_used()
+        over = bool(self.budget_s) and used >= self.budget_s
+        if over != self.over:
+            self.over = over
+            self.log(f"airtime: {used:.0f}s of {self.budget_s}s in 10 min: "
+                     + ("over budget, only replies go until it drops" if over else "back under budget"))
+            self.db.event("queue", "sys", text=f"airtime {'over' if over else 'under'} budget ({used:.0f}s)")
+        if over:
+            ready = [(r, p) for r, p in ready if p == 0]
+        else:
+            per = self.airtime_by_person()
+            keep = []
+            for r, p in ready:
+                lim = self.person_limit(r) if p and r in per else 0
+                if not p or not lim or per[r] < lim:
+                    keep.append((r, p))
+            ready = keep
+        if not ready:
+            return None
         best = min(p for _, p in ready)
         ring = [rid for rid, p in ready if p == best]
         rid = next((r for r in ring if r > self.last_rid), ring[0])
@@ -493,6 +586,7 @@ class DeliveryEngine:
         except Exception as exc:
             err = str(exc)
         self.last_send = time.monotonic()
+        self.spend(text, d["recipient_id"])
         if r is not None and r.type == EventType.ERROR:
             err = str(r.payload)
         wait = self.waits[min(n, MAX_ATTEMPT)]
@@ -664,10 +758,53 @@ class DeliveryEngine:
 
     # ---------- housekeeping and status ----------
 
+    def _expiring(self, now: int) -> list[tuple]:
+        """Deliveries about to expire: (transport, recipient name, author id,
+        log kind, from another bot)."""
+        return self.sql.execute(
+            "SELECT d.transport, COALESCE(u.name, b.name, b.tag, '?'), m.author_id,"
+            " COALESCE(m.log_kind, m.kind), m.origin_bot_id IS NOT NULL"
+            " FROM deliveries d JOIN messages m ON m.id = d.message_id"
+            " LEFT JOIN users u ON u.id = d.recipient_id LEFT JOIN bots b ON b.id = d.recipient_bot_id"
+            " WHERE d.state IN ('queued', 'inflight', 'parked')"
+            " AND m.expires_at IS NOT NULL AND m.expires_at < ?", (now,)).fetchall()
+
+    def expiry_notices(self, rows: list[tuple]) -> int:
+        """Count expired messages per recipient (log stats, for the Traffic
+        page) and tell each author whose relay/DM/room post expired. An
+        expired notice is never itself warned about. Returns notices queued."""
+        per: dict = {}
+        authors: dict = {}
+        for transport, name, author, kind, from_bot in rows:
+            per[(transport, name)] = per.get((transport, name), 0) + 1
+            if author and kind in NOTICE_KINDS and not from_bot:
+                authors.setdefault(author, {}).setdefault(name, 0)
+                authors[author][name] += 1
+        for (transport, name), k in per.items():
+            self.db.count("expired", "out", transport, name, k)
+        if str(self.db.get("delivery", "expiry_notice", "yes")).strip().lower() not in ("yes", "on", "1", "true"):
+            return 0
+        sent = 0
+        for author, who in authors.items():
+            row = self.sql.execute("SELECT pubkey, lxmf_hash, name FROM users WHERE id = ?", (author,)).fetchone()
+            if not row or not (row[0] or row[1]):
+                continue
+            key = row[0] or LXMF + row[1]
+            total = sum(who.values())
+            names = ", ".join(f"{n}" + (f" ({c})" if c > 1 else "") for n, c in sorted(who.items()))
+            days = max(1, round(self.ttl_s / 86400))
+            text = fit(f"{total} message{'s' if total > 1 else ''} not delivered in {days} days, deleted: to {names}",
+                       150)
+            if self.enqueue(key, row[2], text, "expiry"):
+                sent += 1
+        return sent
+
     def housekeeping(self) -> None:
         now = int(time.time())
+        rows: list = []
         try:
             with self.tx():
+                rows = self._expiring(now)
                 gone = self.sql.execute(
                     "UPDATE deliveries SET state = 'expired', last_error = 'ttl'"
                     " WHERE state IN ('queued', 'inflight', 'parked') AND message_id IN"
@@ -688,7 +825,8 @@ class DeliveryEngine:
                     " (SELECT 1 FROM deliveries d WHERE d.message_id = messages.id)",
                     (now - self.keep_done_s,))
             if gone:
-                self.log(f"delivery: {gone} message(s) expired undelivered")
+                notes = self.expiry_notices(rows)
+                self.log(f"delivery: {gone} message(s) expired undelivered" + (f", {notes} sender(s) told" if notes else ""))
                 self.db.event("queue", "sys", text=f"{gone} expired undelivered (ttl)")
                 self.db.event("delivery", "sys", transport="", info={"state": "expired", "n": gone})
         except Exception as exc:

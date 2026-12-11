@@ -389,7 +389,8 @@ class RoboDB:
                 " VALUES (?,?,?,?,?,?,?,?,?,(SELECT id FROM users WHERE pubkey = ?),?)"
                 " ON CONFLICT(radio_id, pubkey) DO UPDATE SET name = excluded.name,"
                 "  type = excluded.type, last_advert = excluded.last_advert,"
-                "  lat = excluded.lat, lon = excluded.lon, path_len = excluded.path_len,"
+                "  lat = COALESCE(excluded.lat, contacts_seen.lat), lon = COALESCE(excluded.lon, contacts_seen.lon),"
+                " path_len = excluded.path_len,"
                 "  on_radio = excluded.on_radio, user_id = excluded.user_id, updated_at = excluded.updated_at",
                 (self.radio_id, key, c.get("adv_name"), c.get("type"),
                  c.get("last_advert"), lat, lon, c.get("out_path_len"), on_radio, key,

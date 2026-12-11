@@ -137,7 +137,7 @@ optional per user (`receipts on/off`), because each one costs airtime.
 **Built 2026-12-09 for MeshCore DMs** ([delivery.py](../delivery.py)): queue,
 round-robin with priority, one in flight per person, the ladder, parking
 and resume, expiry, restart-safe ACK matching, owner `queue` / `unpark`.
-Not yet: the airtime budget, receipts, LXMF. Parked command replies older
+Not yet: receipts, LXMF. (The airtime budget was built 2026-12-10.) Parked command replies older
 than `[delivery] stale_reply_s` (15 min) are dropped rather than sent late.
 
 One **delivery** = one message to one recipient over one transport.
@@ -167,9 +167,15 @@ One **delivery** = one message to one recipient over one transport.
   never delivers twice to a person.
 - **Priority** when the radio is busy: command replies and receipts >
   DMs > room fan-out > system notices.
-- **Airtime budget**: a token bucket per radio (e.g. max N seconds of TX
-  per 10 minutes, owner-set), estimated from packet size and radio
-  settings. When over budget, lower priorities wait.
+- **Airtime budget** (**built 2026-12-10**, `delivery.py`): a rolling
+  10-minute window per radio (`[delivery] airtime_s_per_10min`, 60 s),
+  estimated from packet size and the radio's SF/BW/CR with Semtech's
+  formula; DMs and the bot's channel posts count, each try. Per person
+  too (owner's ask): what's sent to each person
+  (`airtime_person_s_per_10min`, 20 s; one person's own with
+  `airtime NAME <s>` = `[user:<key>] airtime_s`, 0 = none). Over a
+  budget only priority 0 goes (replies, receipts, web codes); the rest
+  wait. Estimates — measure on air.
 
 ### Airtime, roughly (SF7, 62.5 kHz, CR 4/5 — RoboCore-One's settings)
 

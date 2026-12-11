@@ -23,7 +23,7 @@ TYPES = {1: "chat", 2: "repeater", 3: "room server", 4: "sensor"}
 # messages for the traffic chart: (kind, direction) by transport
 IN_KINDS = ("cmd", "chan", "room", "lxmf")
 OUT_KINDS = ("reply", "dm", "relay", "room", "chan", "playback", "webcode", "receipt", "welcome",
-             "reboot-notice", "lxmf")
+             "reboot-notice", "lxmf", "expiry")
 AUDIT_KINDS = ("config", "role", "tag", "fields", "web", "member", "statrep", "profile", "ban", "room")
 
 # settings an owner changes elsewhere (or never on a web page)
@@ -80,8 +80,14 @@ def seen(db, transport: str = "", role: str = "", hours: int = 0, never_dmed: bo
             if p is not None:
                 p["how"].add("🔗")
                 p["bots"].append((bot, how, at))
+    try:
+        import places
+        where = places.last_all(db) if _has(db, "positions") else {}
+    except Exception:
+        where = {}
     out = []
-    for p in people.values():
+    for key, p in people.items():
+        p["place"] = where.get(key)
         p["role"] = webauth.role(db, p["uid"]) if p["uid"] else "unknown"
         p["call"] = _info(db, p["uid"], "call") if p["uid"] else ""
         p["tags"] = sorted(t for (t,) in db.state.execute("SELECT tag FROM user_tags WHERE user_id = ?",
@@ -176,7 +182,9 @@ def traffic(db, days: int = 30) -> dict:
             "relays": rel, "relay_people": sorted(per_person.items(), key=lambda x: -x[1])[:10],
             "commands": top("cmd", "in"), "channels": top("chan", "in"), "rooms": top("room", "in"),
             "delivery": deliv, "acks": acks, "noacks": noacks, "retries": retries,
-            "ack_rate": round(100 * acks / (acks + noacks)) if acks + noacks else None, "hours": hours}
+            "ack_rate": round(100 * acks / (acks + noacks)) if acks + noacks else None, "hours": hours,
+            "expired": {"MeshCore": series(("expired",), "out", "meshcore"), "Sideband": series(("expired",), "out", "lxmf")},
+            "expired_people": top("expired", "out")}
 
 
 def bars(values: list, width: int = 600, height: int = 110) -> dict:

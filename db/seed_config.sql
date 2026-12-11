@@ -53,7 +53,12 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('delivery', 'keep_done_h',      '48',   'finished deliveries stay in the queue tables this long (the log DB keeps everything)', 'seed'),
 ('delivery', 'late_after_s',     '300',  'a message first sent this long after it was queued gets its queue time in front ("12/9 2:25p "); 0 = never', 'seed'),
 ('delivery', 'ttl_days',         '7',    'undelivered messages expire after this', 'seed'),
-('delivery', 'airtime_s_per_10min', '60', 'TX budget per radio; lower priorities wait when over', 'seed'),
+('delivery', 'airtime_s_per_10min', '60', 'TX budget per radio (s per 10 min, 0 = none); over it only replies go', 'seed'),
+('delivery', 'airtime_person_s_per_10min', '20', 'TX budget for what is sent to each person (s per 10 min, 0 = none); owner: airtime NAME <s>', 'seed'),
+('delivery', 'expiry_notice', 'yes', 'tell the sender when a held relay or room post expires undelivered', 'seed'),
+('bot', 'radio_down_alert_min', '10', 'tell LXMF owners when the radio has been gone this long (0 = never)', 'seed'),
+('places', 'same_m', '100', 'a move of more than this many metres starts a new place', 'seed'),
+('places', 'keep_days', '90', 'positions (owners only) are deleted after this many days', 'seed'),
 
 -- [playback]  'last' and 'days' commands
 ('playback', 'default_n',         '10', 'n when the command gives none', 'seed'),

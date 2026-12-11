@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import time
 
-KINDS = ("room", "channel", "read", "join", "leave")
+KINDS = ("room", "channel", "read", "join", "leave", "locate")
 MAX_TEXT = 1000                      # rooms split long posts into parts; channels refuse > 130 bytes
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
@@ -25,8 +25,8 @@ def request(db, uid: int, kind: str, target: str, text: str) -> tuple[int | None
     """Queue a post for the listener: (id, '') or (None, why)."""
     if kind not in KINDS:
         return None, "Unknown kind."
-    target = (target or "").strip()[:40]
-    if kind in ("read", "leave"):
+    target = (target or "").strip()[:64]
+    if kind in ("read", "leave", "locate"):
         text = kind
     elif kind == "join":
         text = (text or "").strip()[:64]  # a room password or nothing; blanked once run

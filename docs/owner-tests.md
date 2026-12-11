@@ -25,6 +25,7 @@ assistant, who records it in HANDOFF.md and SESSION_NOTES.md.
 | 11 | Federation, Sideband via Two | you (Sideband) | peers, shared room done; follow-ups not |
 | 12 | RoboCore-Two's radio arrives | you + Two's radio (+ Bob) | waiting for the radio |
 | 13 | The home network link and recovery | you + the assistant | link verified; fall-back not |
+| 14 | Places, airtime, expiry notices, radio-gone alert | you (+ Bob) | not done (suites only, 2026-12-10) |
 
 How to use this list:
 
@@ -279,3 +280,21 @@ and its channels. Then:
 | [ ] | Restart rnsd on One (the assistant) | Two reconnects by itself within a minute; `peers` up both ways |
 | [ ] | Unplug the router's internet for 10 minutes; a federated room post meanwhile | still goes One ⇄ Two over the home link |
 | [ ] | Reboot RoboCore-Two | its link to One comes back by itself; the 03:35 backup copy still lands on Two the next night |
+
+## 14. Places, airtime, expiry notices, radio-gone alert
+
+Built 2026-12-10; only the suites have tried them.
+
+| ✓ | Who | Do | Expect |
+|---|---|---|---|
+| [ ] | you | phone app: share position in adverts; send a flood advert; open **📡 Seen** | your row has **📍 Last place** with a grid square, km and direction |
+| [ ] | you | advert again from the same spot, then from 1 km away | **Person → 📍 Places**: the first stay's count goes up, then a second row with how far you moved |
+| [ ] | you | turn position sharing off, advert again | Seen still shows the last place (not wiped) |
+| [ ] | you | `where Bob` (Bob allows telemetry for RoboCore-One) | his last place at once, then `Bob Telemetry: ...`; a telemetry row on his Places |
+| [ ] | you | `where Bob` (Bob doesn't allow telemetry) | `Bob: no telemetry reply (their radio must allow ...)` |
+| [ ] | you | **📡 Ask their radio now** on Bob's page, reload after 20 s | the position appears |
+| [ ] | you | `airtime` after some traffic | seconds used of 60, who it went to |
+| [ ] | you | `last 50` from a busy channel | the first ~35 come at once, the rest a few minutes later (your 20 s budget); `airtime RadioManAlpha 0` then lifts it |
+| [ ] | the assistant | unplug One's radio for 12 minutes | Sideband: `RoboCore-One: the radio has been gone 10 min ...`; plug in: `... the radio is back after 12 min.` |
+| [ ] | you | `@Bob` while Bob stays off for a week (or the assistant shortens `[delivery] ttl_days`) | you get `1 message not delivered in 7 days, deleted: to Bob`; **Traffic → 🗑️** shows it |
+| [ ] | you | `status` | includes `db NNM` |

@@ -89,8 +89,11 @@ CMDS = {
     "where": (G_BASIC, "where",
               "How far you are from the bot, from your last advert's position; a second DM follows with "
               "your radio's live position (telemetry) if your radio shares it.",
-              [("where", "You're 3.2 km NE of RoboCore-One (advert 5m ago). Asking your radio...")],
-              "MeshCore only (not over LXMF). Your radio must advertise a position or allow telemetry."),
+              [("where", "You're 3.2 km NE of RoboCore-One (advert 5m ago). Asking your radio..."),
+               ("where Bob  (owners)", "Bob: JN55ab, 4.1km NE of me (advert 2h ago) | asking their radio...")],
+              "MeshCore only (not over LXMF). Your radio must advertise a position or allow telemetry. "
+              "Owners: <font face='Courier'>where NAME</font> shows that person's last known place and asks "
+              "their radio; the answer is kept on the web Person page (owners only)."),
     "channels": (G_BASIC, "channels", "The radio's channel slots and what's in each.",
                  [("channels", "Channels (4/8 slots): 0=Public, 1=#test, 2=Geeks, 3=#ares")], ""),
     "stop": (G_PLAY, "stop",
@@ -271,6 +274,15 @@ CMDS = {
               "Show or set one person's own command list (they also get help). "
               "<font face='Courier'>default</font> goes back to the standard user list. Allows them.",
               [("perms bob ping,status,me", "Bob can use: ping, status, me, help")], ""),
+    "airtime": (G_OBOT, "airtime  |  airtime NAME  |  airtime NAME seconds  |  airtime NAME default",
+                "Transmit time in the last 10 minutes: the radio's against its budget "
+                "(<font face='Courier'>[delivery] airtime_s_per_10min</font>, 60 s) and who it went to. "
+                "Each person also has a budget for what's sent to them (default 20 s, "
+                "<font face='Courier'>airtime_person_s_per_10min</font>); set one person's own "
+                "(0 = no limit) or go back to the default. Over a budget, replies still go; "
+                "relays, room posts and playback wait.",
+                [("airtime", "Airtime last 10 min: 12.4s of 60s; each person 20s. To: Bob 6.2s, Ann 3.1s"),
+                 ("airtime bob 40", "Bob: 6.2s sent to them in 10 min; limit 40s (their own)")], ""),
     "users": (G_OPEOPLE, "users",
               "Who is allowed and who is blocked; <font face='Courier'>*</font> = has their own command list.",
               [("users", "Allowed: Ann, Bob*, Carol | Blocked: spammer")], ""),
@@ -374,7 +386,7 @@ SHORT = {
     'ping': 'Alive check, with your signal and hops',
     'temp': "The Pi's CPU temperature",
     'status': 'Health report',
-    'where': 'How far you are from the bot',
+    'where': 'How far you are from the bot (owners: where NAME)',
     'channels': "The radio's channel slots",
     'stop': 'Cancel the rest of a playback',
     'join': 'Join a channel or a room',
@@ -406,6 +418,7 @@ SHORT = {
     'deny': 'Back to guest',
     'block': 'Ignore someone',
     'perms': "Someone's own command list",
+    'airtime': 'Transmit time used, budgets; set one person\'s',
     'users': "Who's allowed and blocked",
     'user': 'Everything about someone',
     'setinfo': 'Set a field for someone',

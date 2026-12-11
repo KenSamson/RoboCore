@@ -38,6 +38,35 @@
   </form>
 </section>
 
+{% if p.kind == 'meshcore' %}
+<section class="card" id="places">
+  <div class="card-head">
+    <h2>📍 Places <small>(owners only)</small></h2>
+    <form method="post" action="{{ url_for('person_locate', uid=p.id) }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <button class="btn small">📡 Ask their radio now</button>
+    </form>
+  </div>
+  <p class="muted small">Only what {{ p.name }}'s own radio shares: the position in its adverts, or a telemetry answer
+    (their radio must allow telemetry and location for the bot). Each row is a stay at one place; a move of more than
+    100 m starts a new one. Kept {{ keep_days }} days. The map links open OpenStreetMap.</p>
+  {% if stays %}
+  <table class="list">
+    <tr><th>Where</th><th>From the bot</th><th>When</th><th>Heard there</th><th>Moved</th></tr>
+    {% for r in stays %}
+    <tr><td>📍 <b>{{ r.grid }}</b> <a class="small" rel="noreferrer" target="_blank"
+          href="https://www.openstreetmap.org/?mlat={{ '%.5f'|format(r.lat) }}&amp;mlon={{ '%.5f'|format(r.lon) }}#map=15/{{ '%.5f'|format(r.lat) }}/{{ '%.5f'|format(r.lon) }}">{{ '%.5f'|format(r.lat) }}, {{ '%.5f'|format(r.lon) }}</a>
+          {% if r.alt is not none %}<span class="muted small">· {{ r.alt|int }} m</span>{% endif %}</td>
+      <td class="small">{% if r.km is defined %}{{ '%.1f'|format(r.km) }} km {{ r.dir }}{% endif %}</td>
+      <td class="small">{{ when(r.first_at) }}{% if r.last_at != r.first_at %} – {{ when(r.last_at) }}{% endif %}</td>
+      <td class="small">{{ r.times }}× ({{ r.source }})</td>
+      <td class="small">{% if r.moved_km is defined %}{{ '%.1f'|format(r.moved_km) }} km{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No position yet: their radio hasn't shared one.</p>{% endif %}
+</section>
+{% endif %}
+
 <section class="card">
   <h2>📇 Profile <small>(every field, private ones too)</small></h2>
   {% for grp, items in p.sections %}

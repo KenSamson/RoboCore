@@ -257,6 +257,9 @@ name.
 | `deny NAME` | back to guest (also drops their own list, and undoes a block) |
 | `block NAME` | the bot ignores NAME |
 | `users` | who is allowed (`*` = has their own list) and who is blocked |
+| `where NAME` | NAME's last known place (grid, distance), then the bot asks their radio for a live position (their radio must allow telemetry for the bot); kept on their web page |
+| `airtime` | the radio's transmit time in the last 10 minutes against its budget (60 s), and who it went to |
+| `airtime NAME 40` / `airtime NAME default` | NAME's own budget for what's sent to them (seconds per 10 minutes; 0 = no limit), or back to the default (20 s) |
 
 NAME is the name their radio adverts (any capitals), the start of it, or
 their key prefix (at least 6 hex characters). Names with spaces work:
@@ -472,7 +475,16 @@ Bot:  12/9 3:40p [Alice] never mind, call me tomorrow
 Alice was told once, at 2:16, `<your name> is away: your message waits...`.
 When they reach you she gets `Delivered to <your name> 6:01p (was held): ...`.
 `re ...` answers her.
-Held messages wait up to **7 days**; after that they're dropped.
+Held messages wait up to **7 days**; after that they're deleted and the
+sender gets one DM saying so, e.g. `2 messages not delivered in 7 days,
+deleted: to Bob (2)` (never for that notice itself).
+
+**Airtime.** The bot keeps its transmitting under a budget: 60 seconds
+in any 10 minutes for the radio, and 20 seconds for what it sends to any
+one person (about 35 full-length DMs). Over a budget, replies to
+commands still go at once; relays, room posts and `last` playback wait
+a few minutes. The owner can give someone a bigger or smaller budget
+(`airtime NAME`).
 
 **Rooms.** The same: every post from while you were away arrives by
 itself, in order, with its time if it's more than 5 minutes late:
@@ -1063,11 +1075,22 @@ in, and
 
 - **📡 Seen**: everyone the bot knows of (📻 adverts and DMs, 🌐
   Sideband, 🔗 heard by the other bot), with *never DMed* for people only
-  heard as adverts; repeaters, room servers and sensors apart.
+  heard as adverts; repeaters, room servers and sensors apart. **📍 Last
+  place**: the grid square, distance and direction from the bot of each
+  person whose own radio shares its position (in its adverts, or a
+  telemetry answer), and how long they've been there.
+- **📍 Places** on a person's page (owners only): every place their
+  radio has reported, newest first: grid square, exact spot with a map
+  link, from–to, how many times heard there and how far each move was.
+  A move of more than 100 m starts a new row, so you can see whether
+  someone stays put. **📡 Ask their radio now** asks for a telemetry
+  position (their radio must allow telemetry and location for the bot).
+  Kept 90 days (`[places] keep_days`). Over the mesh: `where NAME`.
 - **📊 Traffic and usage**: messages per day (radio and Sideband, in
   and out), relays between Sideband and the radio, the commands people
   use, delivery results, the ACK rate and the busiest hours; 7 days to a
-  year.
+  year. **🗑️ Messages deleted undelivered**: per day and who they were
+  waiting for.
 - **💬 Channels and rooms**: members, post counts and settings. **📜**
   opens what the bot *recorded* in a logged channel or room (search,
   last day / 7 / 30 days). Channels and rooms that aren't recorded (🔒)

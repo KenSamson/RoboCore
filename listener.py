@@ -98,6 +98,7 @@ import profiles
 import statrep
 import webauth
 import webtalk
+import places
 from delivery import DeliveryEngine, fit
 from robodb import YES, RoboDB, channel_kind, mask_codes, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -276,6 +277,17 @@ def disk_used_pct() -> int:
     return round(usage.used * 100 / usage.total)
 
 
+def db_size_mb() -> float:
+    """Size of the bot's databases (settings + log), in MB."""
+    total = 0
+    for f in db.data.glob("*.db*"):
+        try:
+            total += f.stat().st_size
+        except OSError:
+            pass
+    return total / 1e6
+
+
 def throttled() -> str:
     try:
         out = subprocess.run(["vcgencmd", "get_throttled"],
@@ -311,6 +323,7 @@ async def status_text(mc: MeshCore) -> str:
         f"load {load_1m()}",
         f"mem {mem_available_mb()}M",
         f"disk {disk_used_pct()}%",
+        f"db {db_size_mb():.0f}M",
         f"CPU {cpu_temp_c():.1f}C",
         f"thr {throttled()}",
     ]
@@ -380,8 +393,13 @@ def gps_from_lpp(lpp) -> tuple[float, float] | None:
 
 async def cmd_where(mc: MeshCore, msg: dict) -> str:
     """Where is the sender? Answers at once from the sender's last advert,
-    then a second message follows with the live telemetry result."""
+    then a second message follows with the live telemetry result.
+    Owners: `where NAME` asks that person's radio (it must allow telemetry
+    for the bot) and keeps the answer in their places."""
     prefix = msg.get("pubkey_prefix", "")
+    words = (msg.get("text") or "").split()
+    if len(words) > 1 and msg.get("_role") == "owner":
+        return await where_other(mc, msg, " ".join(words[1:]))
     contact = await fresh_contact(mc, prefix)
     if contact is None:
         return "where: you're not in my contacts"
@@ -411,23 +429,73 @@ def distance_text(lat, lon) -> str:
     return ""
 
 
-async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str) -> None:
+async def ask_position(mc: MeshCore, contact: dict):
+    """Ask a contact's radio for telemetry; keep any GPS in their places.
+    Returns the LPP readings, or None if it didn't answer."""
+    name = contact.get("adv_name", contact.get("public_key", "")[:12])
+    try:
+        lpp = await mc.commands.req_telemetry_sync(contact, min_timeout=15)
+    except Exception as exc:
+        log(f"telemetry request to {name} failed: {exc}")
+        return None
+    if lpp is not None:
+        log(f"   telemetry from {name}: {lpp}")
+        gps = gps_from_lpp(lpp)
+        if gps:
+            alt = next((i.get("value", {}).get("altitude") for i in lpp
+                        if i.get("type") == "gps" and isinstance(i.get("value"), dict)), None)
+            try:
+                places.record(db, contact.get("public_key", ""), gps[0], gps[1], "telemetry", alt)
+            except Exception as exc:
+                log(f"places: {exc}")
+    return lpp
+
+
+async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str, to: str | None = None) -> None:
+    """The telemetry answer as a DM: to the person themself (`where`) or to
+    the owner who asked (`where NAME`: `to` is the owner's prefix)."""
     name = contact.get("adv_name", prefix)
     try:
         await asyncio.sleep(2)  # let the first reply go out first
-        try:
-            lpp = await mc.commands.req_telemetry_sync(contact, min_timeout=15)
-        except Exception as exc:
-            lpp = None
-            log(f"telemetry request failed: {exc}")
+        lpp = await ask_position(mc, contact)
+        me = _self_info.get("name") or "the bot"
         if lpp is None:
-            text = "Telemetry: no reply (allow telemetry/location for RoboCore-One?)"
+            text = (f"Telemetry: no reply (allow telemetry/location for {me}?)" if to is None else
+                    f"{name}: no telemetry reply (their radio must allow telemetry/location for {me}).")
         else:
-            log(f"   telemetry from {name}: {lpp}")
-            text = telemetry_text(lpp)
-        await send_dm(mc, prefix, text, "reply")
+            text = telemetry_text(lpp) if to is None else f"{name} " + telemetry_text(lpp)
+        await send_dm(mc, to or prefix, text, "reply")
     finally:
         _telemetry_pending.discard(prefix)
+
+
+async def where_other(mc: MeshCore, msg: dict, arg: str) -> str:
+    """Owner: where NAME. Their last known place, then their radio is asked."""
+    if mc is None:
+        return "where needs the radio, which isn't connected right now."
+    hits = [h for h in find_people(mc, arg) if not h[0].startswith(LXMF_PREFIX)]
+    if not hits:
+        return f"No MeshCore contact '{arg[:20]}'. (Sideband people have no position here.)"
+    if len(hits) > 1:
+        return "Which one? " + ", ".join(n for _, n in hits[:6])
+    key, name = hits[0]
+    contact = (mc.contacts or {}).get(key)
+    p = places.last(db, key)
+    head = (f"{name}: {p['grid']}" + (f", {p['km']:.1f}km {p['dir']} of me" if "km" in p else "")
+            + f" ({p['source']} {ago_short(p['last_at'])} ago)") if p else f"{name}: no position yet"
+    if contact is None:
+        return head + ". Not on the radio now, so I can't ask."
+    if key[:12] in _telemetry_pending:
+        return head + " | already asking"
+    _telemetry_pending.add(key[:12])
+    asyncio.get_running_loop().create_task(
+        telemetry_followup(mc, contact, key[:12], to=msg.get("pubkey_prefix", "")))
+    return head + " | asking their radio..."
+
+
+def ago_short(ts) -> str:
+    s = max(0, int(time.time() - (ts or 0)))
+    return f"{s // 60}m" if s < 3600 else f"{s // 3600}h" if s < 172800 else f"{s // 86400}d"
 
 
 # How to show each LPP reading type: (label, unit, format)
@@ -753,6 +821,7 @@ async def chan_command(mc: MeshCore, idx: int, chan: str, sender, word: str) -> 
     # let repeaters finish carrying the post we're answering
     await asyncio.sleep(ADVERT_ACK_DELAY_S)
     r = await mc.commands.send_chan_msg(idx, text)
+    engine.spend(f"{me}: {text}")
     failed = r.type == EventType.ERROR
     log(f"-> [{chan}] {text!r}" + (f"  (send failed: {r.payload})" if failed else ""))
     logged = db.chan_logged(chan)
@@ -788,6 +857,41 @@ def find_people(mc: MeshCore | None, arg: str) -> list[tuple[str, str]]:
     if exact:
         return exact
     return [p for p in people if p[1].lower().startswith(arg.lower())]
+
+
+async def cmd_airtime(mc: MeshCore, msg: dict) -> str:
+    """Owner. airtime: the radio's transmit time in the last 10 min, and who
+    it went to. airtime NAME: theirs and their limit. airtime NAME <s> |
+    default: set their own limit (seconds per 10 min; 0 = no limit)."""
+    words = (msg.get("text") or "").split()
+    if len(words) == 1:
+        used, per = engine.airtime_used(), engine.airtime_by_person()
+        names = dict(db.state.execute("SELECT id, name FROM users")) if per else {}
+        top = sorted(per.items(), key=lambda x: -x[1])[:4]
+        lim = f" of {engine.budget_s}s" if engine.budget_s else " (no limit)"
+        return (f"Airtime last 10 min: {used:.1f}s{lim}; each person {engine.person_s or 'no limit'}s."
+                + (" To: " + ", ".join(f"{names.get(u, '?')} {s:.1f}s" for u, s in top) if top else ""))[:MAX_REPLY]
+    value = words[-1].lower() if len(words) > 2 and (words[-1].isdigit() or words[-1].lower() == "default") else None
+    person = await pick_person(mc, msg, " ".join(words[1:-1] if value is not None else words[1:]))
+    if isinstance(person, str):
+        return person
+    key, name = person
+    if key.startswith(LXMF_PREFIX):
+        return f"{name} is on Sideband: no airtime to count."
+    topic = f"user:{key[:12].lower()}"
+    if value is not None:
+        by = msg.get("_sender_name") or "owner"
+        if value == "default":
+            db.unset(topic, "airtime_s", f"airtime ({by})")
+        else:
+            db.set(topic, "airtime_s", value, f"airtime ({by})")
+        db.event("config", "sys", peer_name=name, text=f"airtime limit for {name}: {value}")
+    uid = db.state.execute("SELECT id FROM users WHERE pubkey = ?", (key,)).fetchone()
+    used = engine.airtime_by_person().get(uid[0], 0) if uid else 0
+    lim = engine.person_limit(uid[0]) if uid else engine.person_s
+    own = db.get(topic, "airtime_s") not in (None, "")
+    return (f"{name}: {used:.1f}s sent to them in 10 min; limit {lim or 'none'}"
+            + ("s (their own)" if own and lim else "s" if lim else "") + ("" if own else " (default)"))[:MAX_REPLY]
 
 
 async def pick_person(mc: MeshCore, msg: dict,
@@ -1943,6 +2047,7 @@ COMMANDS = {
     "deny": cmd_deny,
     "block": cmd_block,
     "perms": cmd_perms,
+    "airtime": cmd_airtime,
     "users": cmd_users,
     "post": cmd_post,
     "relay": cmd_relay,
@@ -2136,6 +2241,26 @@ async def run_web_action(mc: MeshCore | None, a: dict) -> tuple[str, str]:
     role = webauth.role(db, p["id"])
     if role not in ("owner", "user"):
         return "refused", "Posting from the web is for users (ask an owner: allow)."
+    if a["kind"] == "locate":  # owner: ask someone's radio for its position (web Person page)
+        if role != "owner":
+            return "refused", "Only owners can ask for someone's position."
+        if mc is None:
+            return "failed", "The radio isn't connected right now; try again later."
+        contact = (mc.contacts or {}).get(a["target"])
+        if contact is None:
+            return "refused", "They aren't on the radio's contacts now, so the bot can't ask."
+        if a["target"][:12] in _telemetry_pending:
+            return "done", "Already asking their radio."
+        _telemetry_pending.add(a["target"][:12])
+
+        async def locate(c=contact, k=a["target"][:12]):
+            try:
+                await ask_position(mc, c)
+            finally:
+                _telemetry_pending.discard(k)
+        asyncio.get_running_loop().create_task(locate())
+        return "done", (f"Asked {contact.get('adv_name') or 'their'} radio. If it allows telemetry for the bot,"
+                        " the position shows here in about 20 s (reload).")
     if a["kind"] == "read":  # a channel's lines for the web page, as `last` gives them
         idx, chan = _chan_slot(a["target"])
         if idx is None:
@@ -2208,6 +2333,7 @@ async def run_web_action(mc: MeshCore | None, a: dict) -> tuple[str, str]:
     if mc is None:
         return "failed", "The radio isn't connected right now; try again later."
     r = await mc.commands.send_chan_msg(idx, text)
+    engine.spend(f"{_self_info.get('name') or 'bot'}: {text}")
     failed = r.type == EventType.ERROR
     log(f"-> [{chan}] {redact(text)!r} (web, {p['name']})" + (f"  (send failed: {r.payload})" if failed else ""))
     logged = db.chan_logged(chan)
@@ -2248,6 +2374,7 @@ async def lxmf_loop() -> None:
                 try:
                     webauth.tidy(db)  # old codes, sessions; code DMs blanked after a day
                     webtalk.tidy(db)  # web posts older than a day (they're in the log)
+                    places.tidy(db)   # positions older than [places] keep_days
                 except Exception as exc:
                     log(f"web tidy error: {exc}")
             if time.monotonic() - last_settings > 60:
@@ -2515,6 +2642,8 @@ async def run_once() -> None:
                 loc = f"loc={c['adv_lat']:.5f},{c['adv_lon']:.5f}"
             if c:
                 db.contact_heard(c)
+                if (c.get("type") or 1) == contacts.CHAT:
+                    places.record(db, key, c.get("adv_lat"), c.get("adv_lon"), "advert")
             if key:
                 engine.heard(key)
                 if c and (c.get("type") or 1) == contacts.CHAT:
@@ -2533,6 +2662,8 @@ async def run_once() -> None:
             if len(key) != 64:
                 return
             db.contact_heard(c, on_radio=0)
+            if (c.get("type") or 1) == contacts.CHAT:
+                places.record(db, key, c.get("adv_lat"), c.get("adv_lon"), "advert")
             limit = await contacts.max_contacts(mc, db)
             full = len(mc.contacts or {}) >= limit
             want = str(db.get("contacts", "add_new", "yes")).strip().lower() in YES
@@ -2613,7 +2744,13 @@ async def run_once() -> None:
 
     global _self_info
     _self_info = mc.self_info or {}
+    radio_up()
     db.sync_radio(_self_info.get("name") or "radio", PORT, _self_info)
+    try:  # the bot's own position, for distances on the web pages
+        places.record(db, _self_info.get("public_key", ""), _self_info.get("adv_lat"),
+                      _self_info.get("adv_lon"), "self")
+    except Exception as exc:
+        log(f"places: {exc}")
 
     adverts = sender = None
     global _mc
@@ -2643,6 +2780,61 @@ async def run_once() -> None:
         await mc.disconnect()
 
 
+# ---------- radio gone: tell the owners over Sideband (owner's ask 2026-12-10) ----------
+
+_radio_down_since: float | None = None   # wall time the radio went away (None: up, or never had one)
+_radio_alerted = False
+
+
+def had_radio() -> bool:
+    """This bot has had a radio (RoboCore-Two before its radio: no alerts)."""
+    try:
+        return bool(db.state.execute("SELECT count(*) FROM radios").fetchone()[0])
+    except Exception:
+        return False
+
+
+def tell_lxmf_owners(text: str) -> int:
+    """Queue a note to each LXMF owner ([lxmf] owner_address / owners);
+    those go out over Reticulum, radio or not. Returns how many."""
+    n = 0
+    for a in sorted(lxmf_owners()):
+        if engine.enqueue(LXMF_PREFIX + a, "owner", text[:MAX_REPLY], "report"):
+            n += 1
+    return n
+
+
+def radio_down_check(now: float | None = None) -> None:
+    """Called while the radio is away: after [bot] radio_down_alert_min
+    (10; 0 = never) tell the owners once."""
+    global _radio_down_since, _radio_alerted
+    now = now or time.time()
+    if _radio_down_since is None:
+        _radio_down_since = now
+    wait = db.get_int("bot", "radio_down_alert_min", 10)
+    if _radio_alerted or wait <= 0 or now - _radio_down_since < wait * 60 or not had_radio():
+        return
+    me = _self_info.get("name") or db.get("lxmf", "display_name") or "the bot"
+    text = (f"{me}: the radio has been gone {int((now - _radio_down_since) // 60)} min"
+            f" (since {datetime.fromtimestamp(_radio_down_since):%m-%d %H:%M}). Still trying;"
+            " check its USB cable. Sideband still works.")
+    n = tell_lxmf_owners(text)
+    _radio_alerted = True
+    log(f"radio down alert: {n} owner(s) told over LXMF")
+    db.event("system", "sys", text=f"radio gone since {_radio_down_since:.0f}: {n} owner(s) told", transport=None)
+
+
+def radio_up() -> None:
+    """The radio is back: if the owners were told it was gone, say so."""
+    global _radio_down_since, _radio_alerted
+    if _radio_alerted and _radio_down_since:
+        mins = int((time.time() - _radio_down_since) // 60)
+        me = _self_info.get("name") or "the bot"
+        tell_lxmf_owners(f"{me}: the radio is back after {mins} min.")
+        log(f"radio back after {mins} min: owners told")
+    _radio_down_since, _radio_alerted = None, False
+
+
 async def main() -> None:
     db.open()
     load_settings()
@@ -2663,9 +2855,11 @@ async def main() -> None:
         try:
             await run_once()
             last_problem = None  # it was connected; a new problem is news
+            radio_down_check()
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            radio_down_check()
             problem = str(exc) or type(exc).__name__
             now = time.monotonic()
             if problem != last_problem or now - last_logged >= 3600:

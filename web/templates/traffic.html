@@ -28,6 +28,12 @@
   <h3>Who relays most</h3>
   {{ hbars(t.relay_people) }}
 </section>
+<section class="card">
+  <h2>🗑️ Messages deleted undelivered <small>(not delivered in time: the sender is told)</small></h2>
+  {{ stacked(c.expired, t.days, "Deleted undelivered per day") }}
+  <h3>Waiting for whom</h3>
+  {{ hbars(t.expired_people) }}
+</section>
 <div class="two">
   <section class="card"><h2>⌨️ Commands used</h2>{{ hbars(t.commands) }}</section>
   <section class="card"><h2>📬 Deliveries</h2>{{ hbars(t.delivery) }}

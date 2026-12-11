@@ -168,5 +168,55 @@ async def main():
     st = dict(db.logdb.execute("SELECT name, sum(n) FROM stats_daily WHERE kind = 'delivery' GROUP BY name").fetchall())
     res.append(ok(st.get("acked", 0) == ev.get("acked") and st.get("expired", 0) >= 4,
                   f"stats_daily counts them (expired by how many) {st}"))
+    # 10. owner's ask 2026-12-10: an expired relay / room post tells its sender; counts per person
+    db.state.execute("DELETE FROM deliveries")
+    oid = db.state.execute("SELECT id FROM users WHERE pubkey = ?", (KEYS["Owner"],)).fetchone()[0]
+    for n in ("Bob", "Bob", "Carol"):
+        assert E2.enqueue(KEYS[n], n, f"to {n}", "relay", author_id=oid)
+    assert E2.enqueue(KEYS["Dave"], "Dave", "bot's own reply", "reply")
+    db.state.execute("UPDATE messages SET expires_at = 1"); E2.housekeeping()
+    note = db.state.execute("SELECT m.text, d.state FROM deliveries d JOIN messages m ON m.id = d.message_id"
+                            " WHERE m.log_kind = 'expiry'").fetchall()
+    res.append(ok(len(note) == 1 and note[0][1] == "queued"
+                  and note[0][0] == "3 messages not delivered in 7 days, deleted: to Bob (2), Carol",
+                  f"one notice to the sender, who it was for {note}"))
+    db.state.execute("UPDATE messages SET expires_at = 1"); E2.housekeeping()
+    n2 = db.state.execute("SELECT count(*) FROM messages WHERE log_kind = 'expiry'").fetchone()[0]
+    res.append(ok(n2 == 1, f"an expired notice isn't itself warned about ({n2} notice)"))
+    st = dict(db.logdb.execute("SELECT name, sum(n) FROM stats_daily WHERE kind = 'expired' GROUP BY name").fetchall())
+    # section 7 already expired one to each of the four
+    res.append(ok(st == {"Bob": 3, "Carol": 2, "Dave": 2, "Owner": 2}, f"deleted counts per person in the log stats {st}"))
+    db.set("delivery", "expiry_notice", "no", "t")
+    assert E2.enqueue(KEYS["Bob"], "Bob", "again", "relay", author_id=oid)
+    db.state.execute("UPDATE messages SET expires_at = 1"); E2.housekeeping()
+    n3 = db.state.execute("SELECT count(*) FROM messages WHERE log_kind = 'expiry'").fetchone()[0]
+    res.append(ok(n3 == 1, "[delivery] expiry_notice no: counted, nobody told"))
+    # 11. the airtime budget: per radio, and per person (owner can set one person's)
+    import delivery as D
+    res.append(ok(abs(D.lora_airtime(170) - 0.553) < 0.01 and D.lora_airtime(D.dm_bytes("ok")) < 0.15,
+                  "airtime estimate (170 bytes at SF7/62.5 kHz = 0.55 s, as in the spec)"))
+    db.state.execute("DELETE FROM deliveries"); db.state.execute("UPDATE users SET parked = 0")
+    db.set("delivery", "airtime_s_per_10min", "10", "t"); db.set("delivery", "airtime_person_s_per_10min", "4", "t")
+    E2.load_settings(); E2.spent.clear()
+    uid = lambda n: db.state.execute("SELECT id FROM users WHERE pubkey = ?", (KEYS[n],)).fetchone()[0]
+    def first(): 
+        d = E2.pick(); return d and db.state.execute("SELECT u.name, m.log_kind FROM deliveries d JOIN users u ON u.id = d.recipient_id"
+                                                  " JOIN messages m ON m.id = d.message_id WHERE d.id = ?", (d,)).fetchone()
+    q("Bob", "relay b", "relay"); q("Carol", "relay 1", "relay")
+    E2.spend(uid=uid("Bob"), seconds=5)
+    picks = {first()[0] for _ in range(4)}
+    res.append(ok(picks == {"Carol"}, f"Bob over his 4 s: only Carol is sent to {picks}"))
+    db.set(f"user:{KEYS['Bob'][:12]}", "airtime_s", "8", "t")
+    picks = {first()[0] for _ in range(4)}
+    res.append(ok(picks == {"Bob", "Carol"}, f"Bob's own limit 8 s: he's sent to again {picks}"))
+    db.set(f"user:{KEYS['Bob'][:12]}", "airtime_s", "0", "t")
+    res.append(ok(E2.person_limit(uid("Bob")) == 0, "a person's limit 0 = no limit"))
+    E2.spend(uid=uid("Dave"), seconds=6)   # the radio: 11 s of 10
+    res.append(ok(first() is None, "the radio over its 10 s: playback and relays wait"))
+    q("Dave", "a reply", "reply")
+    res.append(ok(first() == ("Dave", "reply"), "...but a reply still goes"))
+    E2.spent = [(t - 601, s_, u) for t, s_, u in E2.spent]
+    res.append(ok(first() is not None and E2.airtime_used() == 0, "ten minutes later: back under, all go"))
+    db.set("delivery", "airtime_s_per_10min", "60", "t"); db.set("delivery", "airtime_person_s_per_10min", "20", "t")
     print(f"\n{sum(res)}/{len(res)} passed")
 asyncio.run(main())

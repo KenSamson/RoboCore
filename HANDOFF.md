@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (823 cases in
+**Test without airtime first: `python tests/run_tests.py`** (865 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -100,6 +100,7 @@ tested).
 
 | File | Role |
 |---|---|
+| `places.py` | where people have been (owners only, schema v17 `positions`): a stay per place from adverts with a position, telemetry answers (`where NAME`, web "Ask their radio now"), the bot's own place; grid, distance, direction; `[places] same_m` 100, `keep_days` 90 |
 | `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
 | `relay.py` | DM relay `@name text`: name resolution, checks (contact, blocked, ban, length, `[relay] per_hour`), `re` target, receipts, the held/delivered notes to the sender (engine hook `on_relay`) — §12 |
 | `contacts.py` | the radio's contact list: who's kept, drop order, `tidy` to keep `[contacts] free` slots empty, `ensure` (re-add from the DB before the engine sends; engine hook `ensure_contact`), newcomers added when the radio is full, firmware overwrites tracked; `contacts` command data; logged as kind `contact` — §13 |
@@ -148,7 +149,7 @@ descriptions/roles). The bot re-reads within a minute.
 |---|---|
 | `bot` | `allowed_senders` (owners), `report_to`, `public_commands` (`info, help`), `user_commands` (`ping, temp, status, where, channels, join, leave, verify, info, post, relay, re, receipts, rooms, who, use, mute, me, fields, set, clear, vis, share, whois, forget, last, days, stop, help`), `public_cooldown_s`, `welcome_on_allow`, `tag` |
 | `radio`, `adverts`, `messages`, `reboot` | port/baud, advert interval/gaps, reply sizes + duplicate window, reboot delay |
-| `delivery` | the engine: `tick_ms` 1500, `max_inflight` 3, `retry_after_s`/`flood_after_s`/`park_after_s` 30, `park` yes, `stale_reply_s` 900, `late_after_s` 300 (queue time + `12/9 2:25p ` prefix on late messages), `ttl_days` 7 (DMs), `keep_done_h` 48 (`airtime_s_per_10min` not used yet) |
+| `delivery` | the engine: `tick_ms` 1500, `max_inflight` 3, `retry_after_s`/`flood_after_s`/`park_after_s` 30, `park` yes, `stale_reply_s` 900, `late_after_s` 300 (queue time + `12/9 2:25p ` prefix on late messages), `ttl_days` 7 (DMs), `keep_done_h` 48, `airtime_s_per_10min` 60 and `airtime_person_s_per_10min` 20 (enforced since 2026-12-10), `expiry_notice` yes |
 | `logging` | `tsv`, `dms`, `unlogged` (meta/skip) |
 | `channel:*` / `channel:<name>` | `description`, `logged` (default yes), `keep` (500), `playback`, `join`, `commands`, `info_cooldown_s` |
 | `user:<key prefix>` | `commands` — that person's own list (set by `perms`) |
@@ -357,7 +358,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 823 cases in 13 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 865 cases in 14 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -372,13 +373,17 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
    `[contacts] free` slots empty, drops the least needed first, puts
    people back from the DB when the bot messages them; owner `contacts`.
    RoboCore-One holds 160 contacts and has 1, so this matters later.
-4. **Airtime budget:** `[delivery] airtime_s_per_10min` (60) is seeded
-   but not enforced. Measure TX time per packet (SF/BW from
-   `radio_info`), let priority 0–1 through, hold 2–3 when over budget,
-   and show it in `status`. This matters once rooms are busy.
-5. **Expiry notices:** when a held relay or room post expires (TTL),
-   tell the sender (`Dave never came back; your message expired`).
-   Today it is just marked `expired`.
+4. ~~**Airtime budget**~~ **built 2026-12-10**: a rolling 10-minute
+   window, radio (`airtime_s_per_10min` 60) and per person
+   (`airtime_person_s_per_10min` 20, one person's own via owner
+   `airtime NAME <s>`); over a budget only priority 0 goes. Estimated
+   with Semtech's formula from the radio's SF/BW/CR. Not measured on air.
+5. ~~**Expiry notices**~~ **built 2026-12-10**: one DM per sender
+   (`2 messages not delivered in 7 days, deleted: to Bob (2)`; never
+   about a notice; `[delivery] expiry_notice`), counts per person in
+   `stats_daily` kind `expired` (Traffic page). Also built then: the
+   radio-gone alert to LXMF owners (`[bot] radio_down_alert_min` 10),
+   `db NNM` in `status`/the report, and places (`places.py`).
 6. **Room-server-style CLI** (spec §15): `ver`, `clock` / `clock sync`,
    `neighbors` (from `contacts_seen`), `stats`, and `get` / `set` of
    config over the mesh (owner only, with the same checks as

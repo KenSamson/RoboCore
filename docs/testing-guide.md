@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 823 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 865 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -73,18 +73,18 @@ bot.
 
 ```
 ok   test_contacts    41/41  (5s)
-ok   test_engine      21/21  (35s)
+ok   test_engine      35/35  (35s)
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-822/823 cases passed in 13 suites; FAILED: test_rooms
+864/865 cases passed in 14 suites; FAILED: test_rooms
 ```
 
 - `ok` = every case in that suite passed. `FAIL` lists each failing case
   by name, with what it got on the next line.
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
-- The last line is the total. All good = `823/823 cases passed in 13 suites`
+- The last line is the total. All good = `865/865 cases passed in 14 suites`
   (the count grows as tests are added; it's in [HANDOFF.md](../HANDOFF.md)).
 
 ### Saving the outcome to a file
@@ -109,7 +109,8 @@ something fails.
 
 | Suite | Cases | Covers |
 |---|---|---|
-| `test_engine` | 24 | delivery engine: round robin, retries, flood, parking, ACKs (late, early, after a restart), expiry, the 24 h "radio only for people heard here" rule; delivery events and their counters |
+| `test_engine` | 35 | delivery engine: round robin, retries, flood, parking, ACKs (late, early, after a restart), expiry, the 24 h "radio only for people heard here" rule; delivery events and their counters; expiry notices (one per sender naming who it was for, never about a notice, off with `[delivery] expiry_notice no`, deleted counts per person); the airtime budget (the estimate, a person over their budget waits, their own limit, 0 = none, the radio over its budget lets only replies go, back after 10 min) |
+| `test_places` | 31 | where people have been: grid squares, distance and direction; the bot's own place; a stay extended within 100 m, a new one after a move, history with how far each move was, old stays tidied; an advert without a position keeps the last one; `where NAME` (owners: last place, then their radio's telemetry kept as a place; no answer explained; users get their own); the web's "ask their radio now" (owners only); Seen's Last place column and the Person page's Places (map links, altitude; owners only); `airtime` (owners); the radio-gone alert to LXMF owners (after 10 min, once, "back" when it returns, not on a bot that never had a radio); database size for the report |
 | `test_playback` | 30 | `last` / `days` playback, late-time prefixes |
 | `test_contacts` | 41 | the radio's contact list: dropping and re-adding people when it's full |
 | `test_members` | 38 | channel members, bans, passwords |

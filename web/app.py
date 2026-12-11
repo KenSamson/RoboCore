@@ -55,11 +55,12 @@ import webadmin  # noqa: E402
 import webstats  # noqa: E402
 import webauth  # noqa: E402
 import webtalk  # noqa: E402
+import places  # noqa: E402
 from federation import Federation  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
 from robodb import RoboDB, mask_codes  # noqa: E402
 
-NEED_VERSION = 16                      # state DB schema with the web tables (13: web_actions, 15: reads, 16: join/leave)
+NEED_VERSION = 17                      # state DB schema the web needs (13 web_actions, 15 reads, 16 join/leave, 17 positions)
 SESSION_COOKIE, TRUST_COOKIE = "rc_session", "rc_trust"
 PENDING_S = 10 * 60                    # password OK, waiting for the code
 # next to the data folder: ~/RoboCore/logs on the Pi; a test's own scratch folder in tests
@@ -523,8 +524,29 @@ def create_app() -> Flask:
         hist = statrep.history(g.db, uid, 10)
         for r in hist:
             r["where"] = statrep.where(g.db, r["id"], exact=True).removeprefix("Where: ")
+        key = p["key"] if p["kind"] == "meshcore" else ""
+        stays = places.history(g.db, key) if key else []
+        if stays:
+            weblog(f"{s['name']} looked at {p['name']}'s places ({len(stays)})")
         return render_template("person.html", s=s, p=p, hist=hist, qs=statrep.web_questions(g.db),
-                               rooms=rooms.rooms_of(g.db, uid), channels=profiles.channels_of(g.db, uid))
+                               rooms=rooms.rooms_of(g.db, uid), channels=profiles.channels_of(g.db, uid),
+                               stays=stays, keep_days=g.db.get_int("places", "keep_days", 90))
+
+    @app.post("/people/<int:uid>/locate")
+    def person_locate(uid: int):
+        """Owner: ask this person's radio for its position (telemetry)."""
+        s = need_owner()
+        p = webauth.person(g.db, uid)
+        if p is None or not p["pubkey"]:
+            abort(404)
+        rid, why = webtalk.request(g.db, s["user_id"], "locate", p["pubkey"], "")
+        a = webtalk.wait(g.db, rid) if rid else None
+        if a is None or a["state"] in ("queued", "running"):
+            flash(why or "Queued: the bot will ask shortly.", "bad" if why else "good")
+        else:
+            flash(a["result"] or "", "good" if a["state"] == "done" else "bad")
+        weblog(f"{s['name']} asked {p['name']}'s radio for its position")
+        return redirect(url_for("person", uid=uid) + "#places")
 
     @app.post("/people/<int:uid>/role")
     def person_role(uid: int):
@@ -607,7 +629,7 @@ def create_app() -> Flask:
         t = webstats.traffic(g.db, days)
         charts = {}
         if not t["empty"]:
-            charts = {"msgs": webstats.stacked(t["msgs"]), "relays": webstats.stacked(t["relays"]),
+            charts = {"msgs": webstats.stacked(t["msgs"]), "relays": webstats.stacked(t["relays"]), "expired": webstats.stacked(t["expired"]),
                       "hours": webstats.bars(t["hours"], 600, 90)}
         return render_template("traffic.html", s=s, t=t, c=charts, days=days)
 
@@ -840,7 +862,7 @@ AUDIENCE = {
     "members": {"login", "login_code", "setup", "reset", "me", "profile", "statrep_same", "statrep_history",
                 "me_password", "signout_all", "logout", "talk", "talk_room", "talk_channel", "talk_member"},
     "detail": {"matrix", "reports_in", "expect", "enter_for", "review", "link_web"},
-    "owner": {"call_change", "delete_web", "people", "person", "person_role", "person_tag", "person_web",
+    "owner": {"call_change", "delete_web", "people", "person", "person_role", "person_tag", "person_web", "person_locate",
               "fields", "owner", "seen", "traffic", "channels", "set_recorded", "set_web_post", "chat_history", "system",
               "settings", "audit"},
 }
