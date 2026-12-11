@@ -174,7 +174,38 @@ async def main():
         await asyncio.sleep(1.5)
     task.cancel()
     await engine_tests(con)
+    await group_owner_tests(con)
     print(f"\n{sum(res)}/{len(res)} passed")
+
+
+async def group_owner_tests(con):
+    """F2: group owners are owners on every bot, but not of its hardware (PI_ONLY)."""
+    GO = "77" * 16
+    Q.heard(con, GO, "Gina")
+    r = await ask(OWNER, "group owner add Gina", radio=None)
+    ok("no federation group" in r, "group owner without a group: refused", r)
+    L.fed.set_group("TestFed", "t")
+    r = await ask(GO, "group owner add Gina", radio=None)
+    ok(r is None or "Only" in r or "not" in r.lower(), "a guest can't name a group owner", r)
+    r = await ask(OWNER, "group owners", radio=None)
+    ok("No group owners yet" in r, "group owners: none yet", r)
+    r = await ask(OWNER, "group owner add Gina", radio=None)
+    ok("now a group owner" in r, "the Pi owner names the first group owner", r)
+    ok(L.lxmf_role(GO) == "owner", "a group owner is an owner here")
+    can = L.commands_for("owner", L.LXMF_PREFIX + GO)
+    ok("allow" in can and "statreps" in can and "reboot" not in can and "peer" not in can and "contacts" not in can,
+       "...with every command but this bot's hardware (reboot, peer, contacts, ...)")
+    r = await ask(GO, "reboot", radio=None)
+    ok("this bot's own owners" in r, "a group owner can't reboot this bot", r)
+    r = await ask(GO, "group leave", radio=None)
+    ok("Only this bot's own owners" in r, "...nor take it out of the group", r)
+    r = await ask(OWNER, "group owner add Stranger", radio=None)
+    ok("Only a group owner" in r, "once there is one, only a group owner names more", r)
+    r = await ask(GO, "group", radio=None)
+    ok("Group owners: Gina" in r, "group shows the group owners", r)
+    r = await ask(GO, "group merge", radio=None)
+    ok("No peers" in r, "group merge with no peers in the group", r)
+    L.fed.leave_group("t")
 
 
 def outbox(con, peer=None):

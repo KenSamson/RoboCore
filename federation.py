@@ -53,7 +53,8 @@ import lxmfq
 
 VERSION = 1
 NO_RETRY = {"PING", "PONG", "HELLO", "SYNC", "CHANGES", "FULL_PLEASE",   # pointless late: fedsync resends,
-            "AUDIT", "AUDIT_R", "KEYS", "NEED", "ROWS", "ADVANCE"}        # and an audit that misses one fails; the next repairs
+            "AUDIT", "AUDIT_R", "KEYS", "NEED", "ROWS", "ADVANCE",
+            "PEOPLE_ASK", "PEOPLE_SNAP", "PEOPLE_MERGE"}        # and an audit that misses one fails; the next repairs
 SEEN_KEEP_S = 14 * 86400
 SENT_KEEP_S = 2 * 86400
 BATCH = 10                             # most messages handed to lxmf_bot per peer at once
@@ -462,12 +463,23 @@ class Federation:
 
     # ---------- roles (M2) ----------
 
+    def same_group(self, p: dict) -> bool:
+        """A peer in this bot's federation group: people travel by the change log (F2)."""
+        gid = self.group()[1]
+        return bool(gid) and p.get("group_state") == "ok" and p.get("fed_group_id") == gid
+
     def role_changed(self, key: str, name: str, role: str, at: int) -> None:
-        """robodb.on_role: a role was changed here; tell every peer."""
+        """A role was changed here; tell the peers outside this bot's group
+        (those in it get it from the change log, people.py)."""
         if role in SHARED_ROLES and _key_ok(key):
-            self.broadcast("ROLE", key=key, name=name, role=role, at=int(at))
+            for p in self.peers():
+                if not self.same_group(p):
+                    self.send(p["id"], "ROLE", key=key, name=name, role=role, at=int(at))
 
     def send_roles(self, bot_id: int) -> None:
+        p = next((x for x in self.peers() if x["id"] == bot_id), None)
+        if p and self.same_group(p):
+            return
         rows = self.sql.execute(
             "SELECT addr, name, role, COALESCE(role_ts, 0) FROM users WHERE addr IS NOT NULL"
             " AND role IN ('user', 'admin', 'blocked')").fetchall()
@@ -492,10 +504,14 @@ class Federation:
         return ok
 
     def _role(self, bot: dict, msg: dict) -> None:
+        if self.same_group(bot):
+            return
         self._apply_role(bot, str(msg.get("key") or ""), str(msg.get("name") or ""),
                          str(msg.get("role") or ""), int(msg.get("at") or 0))
 
     def _roles(self, bot: dict, msg: dict) -> None:
+        if self.same_group(bot):
+            return
         n = sum(self._apply_role(bot, str(k), str(nm), str(r), int(at or 0))
                 for k, nm, r, at in (msg.get("roles") or []) if k)
         self.log(f"   federation: roles from {bot['tag']}: {len(msg.get('roles') or [])} listed, {n} changed here")

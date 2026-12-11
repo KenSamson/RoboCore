@@ -149,6 +149,7 @@ def set_receipts(db, uid: int, arg: str | None) -> str:
     if arg.lower() not in ("on", "off"):
         return "receipts on|off"
     db.state.execute("UPDATE users SET receipts = ? WHERE id = ?", (int(arg.lower() == "on"), uid))
+    db.person_changed(uid, "receipts", int(arg.lower() == "on"))
     return (f"Receipts {arg.lower()}." + (" Each one is an extra DM to you."
                                           if arg.lower() == "on" else ""))
 

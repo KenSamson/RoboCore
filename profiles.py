@@ -336,6 +336,7 @@ def share(db, uid: int, on: str) -> str:
         p = person(db, uid)
         return f"share is {'on' if p[5] else 'off'}. share on|off (list you to peer bots)"
     db.state.execute("UPDATE users SET share = ? WHERE id = ?", (int(on == "on"), uid))
+    db.person_changed(uid, "share", int(on == "on"))
     return (f"share {on}." + (" (No peer bots yet; this takes effect when there are.)"
                               if on == "on" else ""))
 
@@ -357,6 +358,8 @@ def forget(db, uid: int, confirmed: bool, by: str) -> str:
         with_tx.execute("ROLLBACK")
         raise
     _log(db, uid, f"forget me: {n} fields, {m} memberships removed", by)
+    db.person_changed(uid, "alias", None, by)
+    db.person_changed(uid, "share", 0, by)
     return ("Done: your profile, alias and memberships are deleted. Your role stays, "
             "and the message log (kept forever) still has your past messages.")
 

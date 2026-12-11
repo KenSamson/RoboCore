@@ -74,7 +74,7 @@ def set_role(db, uid: int, action: str, by: str, fed=None, engine=None) -> tuple
         return False, "Can't change that person."
     if webauth.role(db, uid) == "owner":
         return False, f"{p['name']} is an owner; not changed."
-    if fed is not None:
+    if fed is not None and db.on_role is None:
         db.on_role = fed.role_changed
     old = db.set_role(p["addr"], p["name"], role, by)
     if old is None:

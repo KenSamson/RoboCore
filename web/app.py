@@ -57,10 +57,11 @@ import webauth  # noqa: E402
 import webtalk  # noqa: E402
 import places  # noqa: E402
 from federation import Federation  # noqa: E402
+import people  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
 from robodb import RoboDB, mask_codes  # noqa: E402
 
-NEED_VERSION = 20                      # state DB schema the web needs (13 web_actions, 15 reads, 16 join/leave, 17 positions, 18 groups, 20 sync audits)
+NEED_VERSION = 21                      # state DB schema the web needs (13 web_actions, 15 reads, 16 join/leave, 17 positions, 18 groups, 20 sync audits, 21 people)
 SESSION_COOKIE, TRUST_COOKIE = "rc_session", "rc_trust"
 PENDING_S = 10 * 60                    # password OK, waiting for the code
 # next to the data folder: ~/RoboCore/logs on the Pi; a test's own scratch folder in tests
@@ -84,6 +85,7 @@ def open_db() -> RoboDB:
     d = RoboDB(log=weblog)
     d.state = d._connect("robocore.db")
     d.logdb = d._connect("robocore-log.db")
+    people.share_from(d, weblog)  # roles, tags, share changed here reach the group (F2)
     return d
 
 

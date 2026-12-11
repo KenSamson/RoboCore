@@ -609,9 +609,12 @@ def tag(db, uid: int, name: str, t: str, by: str, on: bool) -> str:
     if on:
         db.state.execute("INSERT INTO user_tags (user_id, tag, set_by) VALUES (?, ?, ?)"
                          " ON CONFLICT DO NOTHING", (uid, t, by))
+        db.person_changed(uid, f"tag:{t}", 1, by)
         what = " (sees full STATREPs)" if t == DETAIL_TAG else ""
         return f"{name} tagged {t}{what}."
     n = db.state.execute("DELETE FROM user_tags WHERE user_id = ? AND tag = ?", (uid, t)).rowcount
+    if n:
+        db.person_changed(uid, f"tag:{t}", 0, by)
     return f"{name}: tag {t} removed." if n else f"{name} has no tag {t}."
 
 

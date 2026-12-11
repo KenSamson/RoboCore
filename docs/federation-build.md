@@ -331,3 +331,15 @@ queued outbox sent at once.
   (restored backup) raises its own mark so seqs are never reused. Areas
   register with `add_area` from F2 on; none yet, so on the Pis an audit
   is just the digest swap.
+- **2026-12-11 People group-wide built** (backlog B3 F2, spec 23.4):
+  `people.py`, schema v21. `person.set {f, v}` changes, per-field
+  versions in `person_versions`, audit area "people". ROLE/ROLES now go
+  only to peers outside the group (and are ignored from peers inside
+  it). The web process records its changes into the change log
+  (`people.share_from`); the listener sends them on (it reads the log
+  each step); `record()` retries on a seq clash between the two
+  processes. PEOPLE_ASK/SNAP (merge dry run) and PEOPLE_MERGE (both
+  bootstrap versions with old times, then audit). Group owners
+  (`users.group_owner`), Pi-only commands in `PI_ONLY`. A group peer
+  never audited is audited at once (lower origin starts): how a new bot
+  or a merge gets what the change log doesn't carry.

@@ -302,6 +302,10 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | you | `status` | includes `db NNM` |
 | [ ] | you | Sideband (telemetry on): any message, then `where` | `You (sideband ...): lat,long grid, N km DIR of me`; One's/Two's lxmf.log: `position from ...'s Sideband kept` |
 | [ ] | you | Sideband: `where RadioManAlpha` | your radio's last place with lat/long, from the bot and from you (your phone); then `RadioManAlpha Telemetry: ... | N km DIR of you` on Sideband |
+| [ ] | you | `group merge` to One (after the update) | "Asked Two for their people..." then a report DM: who each gets, what differs; then I read `logs/merge-report.txt` with you |
+| [ ] | you | `group merge yes` to One (after reading the report) | "Merging: ..."; then `sync`: Audits Two ok/repaired; `users` on Two lists One's people |
+| [ ] | you | `allow NAME` on One, then `user NAME` on Two | Two shows them allowed (people are group-wide) |
+| [ ] | you | `group owner add RadioManAlpha` on One, then `group` on Two | "Group owners: RadioManAlpha" on both |
 | [ ] | you | `sync audit` to One, then `sync` | `Audit with Two started...`, then `... Audits: Two ok MM-DD HH:MM.` (no data areas yet: digests only) |
 | [ ] | you | web System page after an audit | under Two: "Last audit (same group data?): all: ✅ ok ..." |
 | [ ] | you | `sync` to One and to Two (after the update) | `Changes held: none yet (0 in the log). Peers: Two has all.` (no data kinds use it until F2) |

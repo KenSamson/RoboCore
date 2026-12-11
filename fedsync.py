@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import sqlite3
 import time
 
 import clock
@@ -102,10 +103,19 @@ class FedSync:
             self.log(f"   sync: {kind} {key} not shared: clock not synced")
             return None
         o = self.origin()
-        row = self.sql.execute("SELECT high FROM sync_marks WHERE origin = ?", (o,)).fetchone()
-        seq = (row[0] if row else 0) + 1
-        self.sql.execute("INSERT INTO changes (origin, seq, at, kind, key, body, applied) VALUES (?, ?, ?, ?, ?, ?, 1)",
-                         (o, seq, int(self.now()), kind, key, json.dumps(body, separators=(",", ":"))))
+        for _ in range(5):  # the web process records too: a clash on seq, take the next
+            row = self.sql.execute("SELECT max(COALESCE((SELECT high FROM sync_marks WHERE origin = ?1), 0),"
+                                   " COALESCE((SELECT max(seq) FROM changes WHERE origin = ?1), 0))", (o,)).fetchone()
+            seq = row[0] + 1
+            try:
+                self.sql.execute("INSERT INTO changes (origin, seq, at, kind, key, body, applied)"
+                                 " VALUES (?, ?, ?, ?, ?, ?, 1)",
+                                 (o, seq, int(self.now()), kind, key, json.dumps(body, separators=(",", ":"))))
+                break
+            except sqlite3.IntegrityError:
+                continue
+        else:
+            return None
         self.sql.execute("INSERT INTO sync_marks (origin, high) VALUES (?, ?) ON CONFLICT(origin) DO UPDATE"
                          " SET high = excluded.high, updated_at = unixepoch()", (o, seq))
         for p in self._peers():

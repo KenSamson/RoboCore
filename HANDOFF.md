@@ -70,7 +70,7 @@ Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
 **Test without airtime first: `python tests/run_tests.py`** (regression
-tier, 995 cases, about 2 min; `--full` = all 998; `--changed` = only the suites for what changed (git), about 2½ min: before
+tier, 1036 cases, about 2 min; `--full` = all 1039; `--changed` = only the suites for what changed (git), about 2½ min: before
 schema/federation changes, releases, or when the owner asks; tiers in
 `tests/tier.py` and the testing guide; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
@@ -102,6 +102,7 @@ tested).
 
 | File | Role |
 |---|---|
+| `people.py` | people group-wide (backlog B3 F2, spec 23.4, schema v21 `person_versions`, `users.group_owner`): per person and field (role, name, alias, share, receipts, gowner, tag:X) when and where last changed; changes go in the change log as `person.set` (robodb `on_role`/`on_person` hooks: listener, and the web via `people.share_from`); applier last-change-wins; audit area "people"; one-time merge `group merge` (dry run, PEOPLE_ASK/SNAP, report in `logs/merge-report.txt`) then `group merge yes` (PEOPLE_MERGE: both version their fields, then audit); group owners (`group owner add|del`), owners everywhere except `PI_ONLY` commands; ROLE/ROLES only to peers outside the group |
 | `fedaudit.py` | audit and full sync per data area (backlog B3 F1a, spec 23.2a, schema v20 `sync_audits`): areas register with `add_area(Area(name, rows, get, put))` (F2 on); AUDIT (one digest per area) → AUDIT_R (256 bucket digests) → KEYS → NEED/ROWS, newest (version, hash) wins both ways; full sync = the same + ADVANCE (the change log carries on); FULL_PLEASE from a peer whose log no longer reaches this bot; nightly at `[federation] audit_hour` 4, owners told past `audit_tell` 20 or on failure; `sync audit [PEER]`, `sync full PEER`; System page shows the last audit |
 | `fedsync.py` | the group-wide change log (backlog B3 F1, spec 23.2, schema v19 `changes`, `sync_marks`): `record(kind, key, body)` (refused while the clock isn't synced), SYNC (what each bot holds per origin) and CHANGES (batches of the gap, any origin, oldest first, `[federation] sync_bytes_per_min`), only between peers in the same group; appliers per kind (`on_apply`, later steps); log trimmed after `[federation] log_keep_days` 30; owner `sync` |
 | `places.py` | where people have been (owners only, schema v17 `positions`): a stay per place from adverts with a position, telemetry answers (`where NAME`, web "Ask their radio now"), the bot's own place; grid, distance, direction; `[places] same_m` 100, `keep_days` 90 |
@@ -362,7 +363,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 998 cases in 18 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 1039 cases in 19 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs

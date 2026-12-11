@@ -292,11 +292,27 @@ class RoboDB:
         except Exception as exc:
             self._fail("channel heard", exc)
 
+    on_person = None  # callback(addr, field, value, by): a group-wide field changed here (people.py)
+
+    def person_changed(self, who, field: str, value, by: str = "") -> None:
+        """A person's shared field (share, receipts, alias, tag:X, name) was
+        changed on this bot; `who` = users.id or addr. The group gets it."""
+        if self.on_person is None or self.state is None:
+            return
+        try:
+            addr = who if isinstance(who, str) else (
+                self.state.execute("SELECT addr FROM users WHERE id = ?", (who,)).fetchone() or [None])[0]
+            if addr:
+                self.on_person(addr, field, value, by)
+        except Exception as exc:
+            self._log(f"person hook error: {exc}")
+
     def user_heard(self, pubkey: str, name: str, owner: bool = False) -> None:
         """A MeshCore person sent us something (full 64-hex key)."""
         if self.state is None or not pubkey or len(pubkey) != 64:
             return
         try:
+            old = self.state.execute("SELECT name FROM users WHERE pubkey = ?", (pubkey,)).fetchone()
             self.state.execute(
                 "INSERT INTO users (kind, pubkey, name, role, last_heard, last_radio_id)"
                 " VALUES ('meshcore', ?, ?, ?, ?, ?)"
@@ -306,6 +322,9 @@ class RoboDB:
                  int(time.time()), self.radio_id))
         except Exception as exc:
             self._fail("user", exc)
+            return
+        if name and old and old[0] != name:
+            self.person_changed(pubkey, "name", name, "advert")
 
     def role_of(self, prefix: str) -> str | None:
         """A MeshCore user's role by key prefix (None if unknown)."""

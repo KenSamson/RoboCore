@@ -390,7 +390,20 @@ class FedAudit:
             if now - run["started"] > limit:
                 self._finish(rid, failed=f"no answer within {limit // 60} min")
         self._nightly(now)
+        self._first_audits()
         self._drain()
+
+    def _first_audits(self) -> None:
+        """A peer of this group never audited with (a bot that just joined, or
+        a bot after the people merge): audit it now, so it gets what the
+        change log doesn't carry. The lower origin id starts it."""
+        mine = self.fsync.origin()
+        for p in self.fsync._peers():
+            theirs = (self.sql.execute("SELECT origin_id FROM bots WHERE id = ?", (p["id"],)).fetchone() or [None])[0]
+            if (not theirs or mine > theirs or self.busy(p["id"]) or p["id"] not in self.fsync.peer_vec
+                    or self.sql.execute("SELECT 1 FROM sync_audits WHERE bot_id = ? AND area = ''", (p["id"],)).fetchone()):
+                continue
+            self.start(p["id"])
 
     def _nightly(self, now: float) -> None:
         hour = self.fed.setting("audit_hour", 4, 0, 23)

@@ -1770,6 +1770,14 @@ an unsynced clock.
 
 ### 23.4 People, owners, profiles, STATREPs
 
+*People and group owners built 2026-12-11 (step F2, `people.py`,
+schema v21). Pi-only commands (a group owner can't): reboot, advert,
+channels, join, leave, verify, addchan, delchan, chanpw, info, describe,
+last, days, airtime, contacts, peer, queue, unpark, stop, and `group
+set`/`group leave`. Per-person command lists (`perms`) stay per bot.
+Names: an advert name change travels; LXMF display names still travel
+with HEARD.*
+
 - **People:** one person = one key, the same on every bot. Names should
   be unique in the group; a clash is shown with a key prefix (as today).
   RadioManAlpha and RadioManAlpha_p stay two people (owner, 2026-12-11).

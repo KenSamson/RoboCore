@@ -102,6 +102,7 @@ import statrep
 import webauth
 import webtalk
 import places
+import people
 from delivery import DeliveryEngine, fit
 from robodb import YES, RoboDB, channel_kind, mask_codes, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -212,6 +213,9 @@ fed.notify = lambda text: tell_owners(text)  # group news (joined, refused)
 froom = fedrooms.FedRooms(db, fed, engine, log, MAX_REPLY)  # federated rooms (M4)
 fsync = fedsync.FedSync(fed, log)         # the group-wide change log (backlog B3 F1, spec 23.2)
 faudit = fedaudit.FedAudit(fed, fsync, log)  # audit and full sync per data area (F1a, spec 23.2a)
+folk = people.People(db, fed, fsync, faudit, log)  # people group-wide (F2, spec 23.4)
+db.on_role = folk.role_changed            # group peers: the change log; others: ROLE
+db.on_person = lambda addr, f, v, by: folk.changed(addr, f, v, by)
 
 
 def load_settings() -> None:
@@ -733,9 +737,22 @@ def pack(items: list[str], head: str = "", tail: str = "") -> list[str]:
     return out
 
 
+# About one bot's own hardware, radio and peering: only its Pi owners
+# ([bot] allowed_senders, [lxmf] owners), not group owners (spec 23.1).
+PI_ONLY = {"reboot", "advert", "channels", "join", "leave", "verify", "addchan", "delchan", "chanpw",
+           "info", "describe", "last", "days", "airtime", "contacts", "peer", "queue", "unpark", "stop"}
+
+
+def pi_owner(prefix: str) -> bool:
+    """This bot's own owner, by key prefix or lxmf:<address> ('' = yes, for help)."""
+    if not prefix or "*" in ALLOWED_SENDERS or prefix[:12] in ALLOWED_SENDERS:
+        return True
+    return prefix.startswith(LXMF_PREFIX) and prefix[len(LXMF_PREFIX):] in lxmf_owners()
+
+
 def sender_role(prefix: str) -> str:
-    """owner (allowed_senders) | user (allowed by the owner) | blocked | guest."""
-    if "*" in ALLOWED_SENDERS or prefix in ALLOWED_SENDERS:
+    """owner (allowed_senders, or a group owner) | user (allowed by the owner) | blocked | guest."""
+    if "*" in ALLOWED_SENDERS or prefix in ALLOWED_SENDERS or folk.is_group_owner(prefix):
         return "owner"
     r = db.role_of(prefix)
     if r == "blocked":
@@ -764,6 +781,8 @@ def commands_for(role: str, prefix: str = "") -> list[str]:
     sr = STATREP_COMMANDS if db.state is not None and db.get_bool("statrep", "guests", True) else set()
     allowed = {"owner": set(COMMANDS), "user": user | PUBLIC_COMMANDS | {"help"} | sr | WEB_COMMANDS,
                "guest": PUBLIC_COMMANDS | sr | WEB_COMMANDS}.get(role, set())
+    if role == "owner" and not pi_owner(prefix):
+        allowed = allowed - PI_ONLY  # a group owner: not this bot's hardware
     return [c for c in COMMANDS if c in allowed]
 
 
@@ -781,7 +800,7 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "perms": "perms name cmd,cmd", "user": "user name",
     "setinfo": "setinfo name field value", "unpark": "unpark name",
     "contacts": "contacts [tidy|drop|add|keep name]",
-    "peer": "peer add TAG addr | del TAG", "group": "group [set NAME|leave]", "sync": "sync [audit [PEER]|full PEER]",
+    "peer": "peer add TAG addr | del TAG", "group": "group [owners|owner add NAME|merge]", "sync": "sync [audit [PEER]|full PEER]",
     "st": "st g|y|r a few words", "statrep": "statrep [same|me|NAME|call]",
     "statreps": "statreps [all|missing]", "tag": "tag name TAG", "untag": "untag name TAG",
     "web": "web [reset]", "webinvite": "webinvite name", "webcode": "webcode name",
@@ -2017,19 +2036,47 @@ async def cmd_peer(mc: MeshCore, msg: dict) -> str:
 
 
 async def cmd_group(mc: MeshCore, msg: dict) -> str:
-    """group | group set NAME | group leave  (owner): this bot's federation
-    group (backlog B1). Joining a group happens by peering with a member."""
+    """group | group set NAME | group leave  (Pi owner): this bot's federation
+    group (backlog B1). Joining a group happens by peering with a member.
+    group owners | group owner add|del NAME  (owners): owners on every bot
+    of the group (F2). group merge [yes]: the one-time merge of the
+    bots' people (dry run first)."""
     a = (msg.get("text") or "").split()[1:]
     by = msg.get("_sender_name", "?")
+    me = msg.get("_lxmf") and (LXMF_PREFIX + lxmfq.addr(msg["_lxmf"])) or msg.get("pubkey_prefix", "")
     if db.state is None:
         return "No database."
     if not a:
-        return fed.group_text()
-    if len(a) == 2 and a[0].lower() == "set":
+        gos = folk.group_owners()
+        return (fed.group_text() + (f" Group owners: {', '.join(n for n, _ in gos)}." if gos else ""))[:MAX_REPLY]
+    sub = a[0].lower()
+    if sub in ("set", "leave") and not pi_owner(me):
+        return "Only this bot's own owners put it in a group or take it out."
+    if len(a) == 2 and sub == "set":
         return fed.set_group(a[1], by)
-    if len(a) == 1 and a[0].lower() == "leave":
+    if len(a) == 1 and sub == "leave":
         return fed.leave_group(by)
-    return "group | group set NAME | group leave. A bot joins a group by peering with a member."
+    if len(a) == 1 and sub == "owners":
+        gos = folk.group_owners()
+        return ("Group owners: " + ", ".join(n for n, _ in gos) + "." if gos else
+                "No group owners yet. A Pi owner names the first: group owner add NAME")[:MAX_REPLY]
+    if len(a) >= 3 and sub == "owner" and a[1].lower() in ("add", "del"):
+        hits = find_people(mc, " ".join(a[2:]), known=True)  # anyone this bot knows, radio or not
+        if len(hits) != 1:
+            return (f"More than one: {', '.join(n + ' ' + k.removeprefix(LXMF_PREFIX)[:8] for k, n in hits[:4])}."
+                    f" Use a key prefix." if hits else f"No one called {' '.join(a[2:])[:20]} here.")[:MAX_REPLY]
+        key, name = hits[0]
+        return folk.set_group_owner(key, name, a[1].lower() == "add", folk.is_group_owner(me),
+                                    pi_owner(me), by)[:MAX_REPLY]
+    if sub == "merge" and len(a) == 1:
+        to = msg.get("_lxmf") and (LXMF_PREFIX + lxmfq.addr(msg["_lxmf"])) or (db.state.execute(
+            "SELECT pubkey FROM users WHERE pubkey LIKE ?", ((msg.get("pubkey_prefix") or "-").lower() + "%",)
+        ).fetchone() or [None])[0]
+        return folk.merge_dry_run((lambda text: engine.enqueue(to, by, text[:MAX_REPLY], "report")) if to else
+                                  (lambda text: tell_owners(text)))[:MAX_REPLY]
+    if sub == "merge" and len(a) == 2 and a[1].lower() == "yes":
+        return folk.merge()[:MAX_REPLY]
+    return "group | group owners | group owner add|del NAME | group merge [yes] | group set NAME | group leave"
 
 
 async def cmd_sync(mc: MeshCore, msg: dict) -> str:
@@ -2275,7 +2322,7 @@ def lxmf_owners() -> set[str]:
 
 
 def lxmf_role(peer: str) -> str:
-    if peer in lxmf_owners():
+    if peer in lxmf_owners() or folk.is_group_owner(LXMF_PREFIX + lxmfq.addr(peer)):
         return "owner"
     r = lxmfq.role(db.state, peer)
     if r == "blocked":
@@ -2338,7 +2385,8 @@ async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
         elif word in COMMANDS and word not in LXMF_COMMANDS:
             reply = f"'{word}' works over MeshCore only for now. Try: help"
         elif word in COMMANDS:
-            reply = f"'{word}' is for the owner. Try: help"
+            reply = (f"'{word}' is for this bot's own owners (its hardware). Try: help" if role == "owner"
+                     else f"'{word}' is for the owner. Try: help")
         else:
             reply = f"Unknown '{word[:20]}'. Try: help"
     except Exception as exc:
@@ -2709,7 +2757,8 @@ async def handle_message(mc: MeshCore, event) -> None:
         elif handler:
             reply = await handler(mc, msg)
         elif word in COMMANDS:
-            reply = f"'{word}' is for the owner. Try: help"
+            reply = (f"'{word}' is for this bot's own owners (its hardware). Try: help" if role == "owner"
+                     else f"'{word}' is for the owner. Try: help")
         else:
             reply = f"Unknown '{word[:20]}'. Try: help"
     except Exception as exc:

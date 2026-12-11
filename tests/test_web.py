@@ -418,6 +418,14 @@ async def main():
     ok(W.role(db, uid(GUS)) == "blocked" and clg.get("/me").status_code == 302, "block: and signed out of the web")
     clo.post(f"/people/{uid(GUS)}/role", data={"csrf": csrf_of(page), "action": "deny"})
     ok(W.role(db, uid(GUS)) == "guest", "back to guest")
+    os.environ["ROBOCORE_CLOCK"] = "synced"
+    db.set("federation", "group", "WebFed", "t"); db.set("federation", "group_id", "9" * 32, "t")
+    gaddr = db.state.execute("SELECT addr FROM users WHERE id = ?", (uid(GUS),)).fetchone()[0]
+    clo.post(f"/people/{uid(GUS)}/role", data={"csrf": csrf_of(page), "action": "allow"})
+    ch = db.state.execute("SELECT kind, body FROM changes WHERE key = ? ORDER BY seq DESC LIMIT 1", (gaddr,)).fetchone()
+    ok(ch == ("person.set", '{"f":"role","v":"user"}'), "in a federation group: a role set on the web goes in the change log (F2)", ch)
+    clo.post(f"/people/{uid(GUS)}/role", data={"csrf": csrf_of(page), "action": "deny"})
+    db.set("federation", "group", "", "t"); db.set("federation", "group_id", "", "t")
     ok(WA.set_role(db, uid(OWNER), "block", "t")[0] is False and W.role(db, uid(OWNER)) == "owner", "owners can't be changed")
     n0 = len(code_dms(GUS))
     clo.post(f"/people/{uid(GUS)}/web", data={"csrf": csrf_of(page), "action": "reset"})

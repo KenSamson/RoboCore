@@ -374,14 +374,22 @@ CMDS = {
                  [("contacts", "Contacts 92/160, 10 kept free. Next to go: RptrX (repeater, 30d quiet), ...")], ""),
 
     # ---------- owner: federation
-    "group": (G_OFED, "group  |  group set NAME  |  group leave",
+    "group": (G_OFED, "group  |  group owners  |  group owner add|del NAME  |  group merge [yes]  |  group set NAME  |  group leave",
               "This bot's federation group: a name people see plus a random id the bots compare. "
               "A bot with no group joins its peer's group by itself when they peer; a bot in another group is "
               "refused at both ends (only HELLOs pass) and both owners are told why. "
               "<font face='Courier'>group set</font> starts a group (its peers with no group join it); "
               "changing or leaving is refused while the bot has peers. Also on the web System page.",
               [("group", "Group RoboCore-Fed0 (id 3f9a1c2e). Peers: Two ok."),
-               ("group set Other", "This bot is in group RoboCore-Fed0 with peers Two. peer del them first, then group set Other.")], ""),
+               ("group set Other", "This bot is in group RoboCore-Fed0 with peers Two. peer del them first, then group set Other."),
+               ("group owner add Ken", "Ken is now a group owner (an owner on every bot in the group)."),
+               ("group merge", "Asked Two for their people; the report follows in a minute (full list: logs/merge-report.txt). Nothing changes until: group merge yes")],
+              "People (roles, tags, share, receipts, names) are shared by every bot of the group. A group owner is an owner "
+              "on every bot of it, except for one bot's hardware (reboot, radio, channels, contacts, peers, its queue): "
+              "that stays with each bot's own owners, who also put a bot in a group or take it out. The first group owner "
+              "is named by a bot's own owner; after that only group owners name or remove them (never the last one). "
+              "<font face='Courier'>group merge</font> (once, when bots that ran apart join up): a dry run of what each "
+              "would get; <font face='Courier'>group merge yes</font> does it."),
     "sync": (G_OFED, "sync [audit [PEER] | full PEER]",
              "The group-wide change log: how far this bot holds each bot's changes, whether each peer "
              "in the group has them all, and the last audit with each. Bots catch up by themselves and "
@@ -468,7 +476,7 @@ SHORT = {
     'queue': 'DMs waiting, and who is parked',
     'unpark': "Send a parked person's messages now",
     'contacts': "The radio's contact list",
-    'group': 'Federation group: show, start, leave',
+    'group': 'Federation group: owners, merge, start, leave',
     'sync': 'Group-wide changes: held, lacking',
     'peers': 'The other RoboCores: up or down',
     'peer': 'Add or remove another RoboCore; share places',
