@@ -23,7 +23,20 @@ hold the same data, and repairs what differs, without the log:
   carries on from there. Asked for by `sync full PEER`, and by a peer
   that finds this bot further behind than its log reaches (FULL_PLEASE).
 - Each night at [federation] audit_hour (4) every pair of peers is
-  audited once (quiet). Owners are told only when an audit fails or
+  audited once (quiet).
+- Full sync first (owner, 2026-12-11): a bot audits only while it has
+  had a full sync from a good peer within [federation] full_sync_days
+  (30): [federation] last_full_sync. Until then it starts no audits by
+  itself, answers peers' nightly ones with NOT_READY, and asks a ready peer for a
+  full sync (a new or rebuilt bot at once; every bot again each month,
+  at audit_hour, a few days before it runs out). A good peer is a ready
+  one. The bot that starts a group is ready; on upgrade a bot that has
+  audited before counts from that audit. If every peer says NOT_READY
+  (all ran out), the lowest origin id that still holds the group's data
+  takes it as good and the owners are told. Audits an owner starts
+  (`sync audit`, `sync full`, `group merge`) run anyway, unless the peer
+  is a new bot still waiting for its first full sync (it holds the change
+  log back meanwhile: SYNC hold). Owners are told only when an audit fails or
   repairs more than [federation] audit_tell (20) records.
 - Everything goes in batches within the peer's byte budget (shared
   with fedsync).
@@ -76,12 +89,15 @@ class FedAudit:
         self.out: dict[int, deque] = {}
         self.last_full = 0.0
         self.done_full: list = []   # full syncs this bot asked for that ended (their ADVANCE may come after)
+        self.declined: dict[int, float] = {}   # peer -> when it said NOT_READY
+        self.after: set[int] = set()   # peers an audit was asked with while one ran: started when it ends
         self.now = time.time
         for t, fn in (("AUDIT", self._audit_in), ("AUDIT_R", self._audit_r_in), ("KEYS", self._keys_in),
                       ("NEED", self._need_in), ("ROWS", self._rows_in), ("ADVANCE", self._advance_in),
-                      ("FULL_PLEASE", self._full_please_in)):
+                      ("FULL_PLEASE", self._full_please_in), ("NOT_READY", self._not_ready_in)):
             fed.on(t, fn)
         fed.step_hooks.append(self.step)
+        fsync.holding = self.holding
 
     @property
     def sql(self):
@@ -92,12 +108,14 @@ class FedAudit:
 
     # ---------- digests ----------
 
-    def entries(self, name: str) -> dict[str, tuple]:
-        """key -> (version tuple, hash) of what's settled (not the last few minutes)."""
+    def entries(self, name: str, full: bool = False) -> dict[str, tuple]:
+        """key -> (version tuple, hash) of what's settled (not the last few
+        minutes). A full sync takes everything: its ADVANCE moves the change
+        log past the newest records too, so none may be left out."""
         a = self.areas.get(name)
         if a is None:
             return {}
-        settle = self.fed.setting("audit_settle_s", 300, 0, 86400)
+        settle = 0 if full else self.fed.setting("audit_settle_s", 300, 0, 86400)
         cut = self.now() - settle
         out = {}
         for key, ver, content in a.rows():
@@ -111,10 +129,10 @@ class FedAudit:
         ents = sorted(ents)
         return _h("".join(f"{k}\x1f{v[0]}\x1f{v[1]}\x1f{h}\n" for k, (v, h) in ents))[:16] if ents else ""
 
-    def digests(self) -> dict[str, list]:
+    def digests(self, full: bool = False) -> dict[str, list]:
         out = {}
         for name in self.areas:
-            e = self.entries(name)
+            e = self.entries(name, full)
             out[name] = [self._digest(e.items()), len(e)]
         return out
 
@@ -156,18 +174,86 @@ class FedAudit:
     def _peer(self, bot: dict) -> dict | None:
         return next((p for p in self.fsync._peers() if p["id"] == bot["id"]), None)
 
+    # ---------- full sync first ----------
+
+    def full_days(self) -> int:
+        return self.fed.setting("full_sync_days", 30, 1, 365)
+
+    def full_at(self) -> int:
+        v = self.db.get("federation", "last_full_sync")
+        if v is None:   # upgrade: a bot that has audited counts from its last good audit
+            row = self.sql.execute("SELECT max(at) FROM sync_audits WHERE area = '' AND state IN ('ok', 'repaired')").fetchone()
+            v = str(int(row[0] or 0))
+            self.db.set("federation", "last_full_sync", v, "fedaudit (upgrade)")
+        try:
+            return int(v)
+        except ValueError:
+            return 0
+
+    def ready(self) -> bool:
+        """A full sync from a good peer within full_sync_days: this bot may audit."""
+        return self.now() - self.full_at() < self.full_days() * 86400
+
+    def _not_ready_in(self, bot: dict, msg: dict) -> None:
+        """The peer has had no full sync lately: it can't be audited with, or synced from."""
+        run = self.runs.get(str(msg.get("rid") or ""))
+        if not run or run["peer"] != bot["id"] or run["role"] != "i":
+            return
+        self.runs.pop(run["rid"])
+        self.declined[bot["id"]] = self.now()
+        self.log(f"   audit: {bot['tag']} has had no full sync lately: {'full sync' if run['full'] else 'audit'} not done")
+
+    def _want_full(self, mine: str, peers: list) -> None:
+        """Not ready: ask a ready peer for a full sync (the lowest origin first;
+        one that said NOT_READY is left an hour)."""
+        if self.runs or any(self.now() - r["started"] < 3600 for r in self.done_full):
+            return
+        now = self.now()
+        free = [(o, p) for o, p in sorted(peers, key=lambda x: x[0]) if now - self.declined.get(p["id"], 0) > 3600]
+        if free:
+            o, p = free[0]
+            self.log(f"   audit: no full sync in {self.full_days()} days: asking {p['tag']} for one")
+            self.start(p["id"], full=True, auto=True)
+            return
+        # every peer said NOT_READY: the group has no ready bot. The lowest origin
+        # that holds the group's data carries on as the good one.
+        if all(mine < o for o, _ in peers) and not self._new_here(mine, peers):
+            self.db.set("federation", "last_full_sync", str(int(now)), "fedaudit (no ready peer)")
+            self.log("   audit: no peer has had a full sync lately: this bot (lowest origin) counts as the good one")
+            if self.fed.notify:
+                self.fed._tell("Sync: no bot of the group had a full sync lately; this one now counts as the good "
+                               "copy and the others sync from it.")
+
+    def holding(self) -> bool:
+        """A new bot waiting for its first full sync: peers hold the change log
+        back meanwhile (the full sync brings it all, then the log carries on)."""
+        if self.ready():
+            return False
+        mine = self.fsync.origin()
+        return not any(n for o, n in self.fsync.vec().items() if o != mine)
+
     def busy(self, bid: int) -> bool:
         return any(r["peer"] == bid for r in self.runs.values())
 
-    def start(self, bid: int, full: bool = False) -> str | None:
-        """Audit with a peer (full: bring this bot up from it). None if one is running."""
+    def start_soon(self, bid: int) -> None:
+        """An audit now, or right after the one running with that peer (a merge
+        asked while a full sync was still going)."""
+        if self.start(bid) is None:
+            self.after.add(bid)
+
+    def start(self, bid: int, full: bool = False, auto: bool = False) -> str | None:
+        """Audit with a peer (full: bring this bot up from it). None if one is
+        running. auto: started by the bot itself (nightly, first audits, the
+        monthly full sync): the peer takes part only if it's ready too. One an
+        owner starts (sync audit/full, group merge) runs unless the peer is a
+        new bot still waiting for its first full sync."""
         if self.busy(bid):
             return None
         rid = secrets.token_hex(6)
         self.runs[rid] = {"rid": rid, "peer": bid, "role": "i", "full": full, "started": self.now(), "areas": {}, "same": []}
         if full:
             self.last_full = self.now()
-        self._q(bid, "AUDIT", rid=rid, full=full, areas=self.digests())
+        self._q(bid, "AUDIT", rid=rid, full=full, areas=self.digests(full), ready=self.ready(), auto=int(auto))
         self.log(f"   audit: {'full sync from' if full else 'audit with'} {self._tag(bid)} started")
         return rid
 
@@ -186,16 +272,20 @@ class FedAudit:
         if not self._peer(bot):
             return
         rid = str(msg.get("rid") or "")[:16]
+        if msg.get("auto") and not self.ready():
+            self._q(bot["id"], "NOT_READY", rid=rid, ready=self.ready())
+            return   # no audit before a full sync: neither ours nor theirs
         theirs = msg.get("areas") or {}
         names = sorted(set(self.areas) | set(theirs))
-        mine = self.digests()
+        full = bool(msg.get("full"))
+        mine = self.digests(full)
         same, diff = [], {}
         for n in names:
             d = (mine.get(n) or ["", 0])[0]
             if d == ((theirs.get(n) or ["", 0])[0]):
                 same.append(n)
             elif n in self.areas:
-                diff[n] = self.buckets(self.entries(n))
+                diff[n] = self.buckets(self.entries(n, full))
         run = {"rid": rid, "peer": bot["id"], "role": "r", "full": bool(msg.get("full")), "started": self.now(),
                "areas": {n: self._area_run() for n in diff}, "same": same}
         if run["full"]:
@@ -216,7 +306,7 @@ class FedAudit:
             if name not in self.areas:
                 continue
             run["areas"][name] = self._area_run()
-            ents = self.entries(name)
+            ents = self.entries(name, run["full"])
             mine = self.buckets(ents)
             differ = sorted(b for b in set(mine) | set(theirs) if mine.get(b) != theirs.get(b))
             lists: dict[str, list] = {b: [] for b in differ}
@@ -242,8 +332,8 @@ class FedAudit:
         if not run or run["peer"] != bot["id"] or name not in run["areas"]:
             return
         ar, area = run["areas"][name], self.areas[name]
-        settle = self.fed.setting("audit_settle_s", 300, 0, 86400)
-        mine = self.entries(name)
+        settle = 0 if run["full"] else self.fed.setting("audit_settle_s", 300, 0, 86400)
+        mine = self.entries(name, run["full"])
         send, need = [], []
         for b, lst in (msg.get("buckets") or {}).items():
             theirs = {str(k): (_ver(v), str(h)) for k, v, h in lst}
@@ -317,6 +407,8 @@ class FedAudit:
         if not run or not run["full"] or run["role"] != "i" or run["peer"] != bot["id"]:
             return  # only the end of a full sync this bot asked for
         n = self.fsync.raise_marks(msg.get("marks") or {})
+        for p in self.fsync._peers():
+            self.fsync.send_sync(p["id"])
         self.log(f"   audit: full sync from {bot['tag']}: change log carries on from its marks ({n} raised)")
 
     def _full_please_in(self, bot: dict, msg: dict) -> None:
@@ -326,7 +418,7 @@ class FedAudit:
         if any(r.get("full") for r in self.runs.values()) or self.now() - self.last_full < 3600:
             return
         self.log(f"   audit: {bot['tag']} says this bot is behind its change log: full sync")
-        self.start(bot["id"], full=True)
+        self.start(bot["id"], full=True, auto=True)
 
     # ---------- finishing ----------
 
@@ -370,8 +462,15 @@ class FedAudit:
                            + (f" ({total} records)" if total and not failed else ""))
         if run["role"] == "r" and run["full"] and not failed:
             self._q(bid, "ADVANCE", rid=rid, marks=run.get("vec") or {})
+        if bid in self.after and not self.busy(bid):
+            self.after.discard(bid)
+            self.start(bid)
         if run["role"] == "i" and run["full"]:
             self.done_full = [r for r in self.done_full if self.now() - r["started"] < 86400] + [run]
+            if not failed:
+                self.db.set("federation", "last_full_sync", str(int(self.now())), f"full sync from {tag}")
+                for p in self.fsync._peers():
+                    self.fsync.send_sync(p["id"])   # no longer holding: the change log carries on
 
     def _record(self, bid: int, area: str, state: str, fixed: int, detail: str) -> None:
         self.sql.execute("INSERT INTO sync_audits (bot_id, area, at, state, fixed, detail) VALUES (?, ?, ?, ?, ?, ?)"
@@ -394,11 +493,9 @@ class FedAudit:
         self._drain()
 
     def _first_audits(self) -> None:
-        """A peer of this group never audited with (a bot that just joined, or
-        a bot after the people merge): audit it now, so it gets what the
-        change log doesn't carry. A bot that has nothing of the group yet asks
-        one peer (the lowest origin) for a full sync itself; the others leave
-        it to that. Otherwise the lower origin id starts a plain audit."""
+        """Not ready (a new or rebuilt bot, or no full sync for full_sync_days):
+        ask a ready peer for a full sync. Ready: a peer of this group never
+        audited with gets a plain audit now (the lower origin id starts it)."""
         mine = self.fsync.origin()
         peers = []
         for p in self.fsync._peers():
@@ -407,19 +504,16 @@ class FedAudit:
                 peers.append((theirs, p))
         if not peers:
             return
-        if self._new_here(mine, peers):
-            if self.runs or any(self.now() - r["started"] < 3600 for r in self.done_full):
-                return  # one full sync at a time; the plain first audits follow it
-            theirs, p = min(peers, key=lambda x: x[0])
-            if not self.sql.execute("SELECT 1 FROM sync_audits WHERE bot_id = ? AND area = ''", (p["id"],)).fetchone():
-                self.log(f"   audit: new in the group: asking {p['tag']} for a full sync")
-                self.start(p["id"], full=True)
+        if not self.ready():
+            self._want_full(mine, peers)
             return
+        now = self.now()
         for theirs, p in peers:
             if (mine > theirs or self.busy(p["id"]) or self._peer_new(mine, p["id"])
+                    or now - self.declined.get(p["id"], 0) < 3600
                     or self.sql.execute("SELECT 1 FROM sync_audits WHERE bot_id = ? AND area = ''", (p["id"],)).fetchone()):
                 continue
-            self.start(p["id"])
+            self.start(p["id"], auto=True)
 
     def _new_here(self, mine: str, peers: list) -> bool:
         """Nothing from any other bot of the group yet, while they have changes."""
@@ -437,22 +531,31 @@ class FedAudit:
     def _nightly(self, now: float) -> None:
         hour = self.fed.setting("audit_hour", 4, 0, 23)
         lt = time.localtime(now)
-        if lt.tm_hour != hour:
-            return
+        if lt.tm_hour != hour or not self.ready():
+            return   # no audits without a full sync lately (_first_audits asks for one)
         mine = self.fsync.origin()
+        renew = now - self.full_at() > (self.full_days() - 3) * 86400   # the monthly full sync, before it runs out
         for p in self.fsync._peers():
             theirs = (self.sql.execute("SELECT origin_id FROM bots WHERE id = ?", (p["id"],)).fetchone() or [None])[0]
-            if not theirs or (mine > theirs and lt.tm_min < 30):
+            if not theirs or (mine > theirs and lt.tm_min < 30) or now - self.declined.get(p["id"], 0) < 3600:
                 continue  # the lower origin goes first; the other at :30 if it hasn't happened
+            if renew and not self.runs and not any(now - r["started"] < 3600 for r in self.done_full):
+                self.log(f"   audit: monthly full sync from {p['tag']}")
+                self.start(p["id"], full=True, auto=True)
+                return
             last = self.sql.execute("SELECT at FROM sync_audits WHERE bot_id = ? AND area = ''", (p["id"],)).fetchone()
             if (last and now - last[0] < 20 * 3600) or self.busy(p["id"]):
                 continue
-            self.start(p["id"])
+            self.start(p["id"], auto=True)
 
     # ---------- status ----------
 
     def status(self) -> list[str]:
-        out = []
+        at = self.full_at()
+        if self.ready():
+            out = [f"full sync {time.strftime('%m-%d', time.localtime(at))}" if at else "ready"]
+        else:
+            out = ["no audits: waiting for a full sync" + (f" (last {time.strftime('%m-%d', time.localtime(at))})" if at else "")]
         for tag, at, state, fixed, detail in self.sql.execute(
                 "SELECT b.tag, a.at, a.state, a.fixed, COALESCE(a.detail, '') FROM sync_audits a JOIN bots b"
                 " ON b.id = a.bot_id WHERE a.area = '' ORDER BY b.tag"):

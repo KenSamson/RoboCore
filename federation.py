@@ -68,6 +68,16 @@ def default_tag() -> str:
     return socket.gethostname().split("-")[-1][:12] or "bot"
 
 
+
+_last_ns = [0]
+def _next_id() -> str:
+    """A message id that sorts in the order messages were made (32 hex: a
+    nanosecond counter, then random), so two queued in the same second go
+    out in order (a SYNC 'hold' must not overtake the SYNC that ends it)."""
+    ns = max(time.time_ns(), _last_ns[0] + 1)
+    _last_ns[0] = ns
+    return f"{ns:016x}{uuid.uuid4().hex[:16]}"
+
 class Federation:
     def __init__(self, db, log=print):
         self.db = db
@@ -240,6 +250,7 @@ class Federation:
             return f"{theirs['tag']} is in group {theirs['fed_group']}; this bot joins it by itself."
         self.db.set("federation", "group", name, by)
         self.db.set("federation", "group_id", secrets.token_hex(16), by)
+        self.db.set("federation", "last_full_sync", str(int(time.time())), by)  # the founder holds the group's data
         self.db.event("fed", "sys", text=f"group set {name}", transport="lxmf", info={"by": by})
         self.log(f"   federation: group {name} started by {by}")
         for p in ps:
@@ -300,7 +311,7 @@ class Federation:
         if type_ != "HELLO" and self.sql.execute("SELECT 1 FROM bots WHERE id = ? AND group_state = 'refused'",
                                                  (bot_id,)).fetchone():
             return None  # another federation group: only HELLOs go
-        mid = uuid.uuid4().hex
+        mid = _next_id()
         msg = {"v": VERSION, "id": mid, "ts": int(time.time()), "from": self.tag(), "t": type_, **body}
         self.sql.execute("INSERT INTO fed_out (id, bot_id, type, body) VALUES (?, ?, ?, ?)",
                          (mid, bot_id, type_, json.dumps(msg, separators=(",", ":"))))
@@ -410,7 +421,7 @@ class Federation:
         rows = self.sql.execute(
             "SELECT id, body FROM fed_out WHERE bot_id = ? AND state = 'queued'"
             " AND (next_try_at IS NULL OR next_try_at <= ? OR ? > next_try_at - ?)"
-            " ORDER BY created_at LIMIT ?",
+            " ORDER BY created_at, id LIMIT ?",   # ids sort in the order they were made
             (p["id"], int(now), p["last_seen"] or 0, retry, BATCH)).fetchall()
         for fid, body in rows:
             q = lxmfq.put_out(self.sql, p["lxmf_hash"], body, kind="fed")

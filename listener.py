@@ -2089,10 +2089,11 @@ async def cmd_group(mc: MeshCore, msg: dict) -> str:
 
 
 async def cmd_sync(mc: MeshCore, msg: dict) -> str:
-    """sync | sync audit [PEER] | sync full PEER  (owner): the group-wide
+    """sync | sync audit [PEER] | sync full [PEER]  (owner): the group-wide
     change log (what this bot holds, what each peer lacks, the last audit
-    with each; backlog B3 F1/F1a); check a peer now; bring this bot up
-    from a peer."""
+    with each, the last full sync; backlog B3 F1/F1a/F9); check a peer now;
+    bring this bot up from a peer (no PEER: the first in the group by
+    origin id; one that hasn't had a full sync itself says so)."""
     a = (msg.get("text") or "").split()[1:]
     if db.state is None:
         return "No database."
@@ -2101,8 +2102,8 @@ async def cmd_sync(mc: MeshCore, msg: dict) -> str:
         aud = faudit.status()
         return (st + (" Audits: " + "; ".join(aud) + "." if aud else ""))[:MAX_REPLY]
     sub = a[0].lower()
-    if sub not in ("audit", "full") or (sub == "full" and len(a) != 2) or len(a) > 2:
-        return "sync | sync audit [PEER] | sync full PEER"
+    if sub not in ("audit", "full") or len(a) > 2:
+        return "sync | sync audit [PEER] | sync full [PEER]"
     peers = fsync._peers()
     if len(a) == 2:
         p = fed.peer(a[1])
@@ -2111,6 +2112,9 @@ async def cmd_sync(mc: MeshCore, msg: dict) -> str:
         peers = [p]
     if not peers:
         return "No peers in this bot's federation group."
+    if sub == "full" and len(a) == 1:   # one source is enough: the first by origin id
+        peers = sorted(peers, key=lambda p: (db.state.execute("SELECT origin_id FROM bots WHERE id = ?",
+                                                               (p["id"],)).fetchone() or [""])[0] or "")[:1]
     started, busy = [], []
     for p in peers:
         (started if faudit.start(p["id"], full=(sub == "full")) else busy).append(p["tag"])

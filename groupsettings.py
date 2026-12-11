@@ -36,7 +36,7 @@ GROUP = {
     ("web", "signup"), ("web", "trust_days"), ("web", "admin_always_code"), ("web", "idle_h"),
     ("bot", "public_commands"), ("bot", "user_commands"), ("bot", "welcome_on_allow"),
     ("federation", "share_places"), ("federation", "log_keep_days"), ("federation", "audit_hour"),
-    ("federation", "audit_tell"), ("federation", "audit_settle_s"), ("federation", "audit_timeout_min"),
+    ("federation", "audit_tell"), ("federation", "audit_settle_s"), ("federation", "audit_timeout_min"), ("federation", "full_sync_days"),
 }
 TABLES = ("statrep_fields", "profile_fields")
 
@@ -47,6 +47,8 @@ def is_group(topic: str, field: str) -> bool:
         return True
     return (t, f) in GROUP or (t, "*") in GROUP
 
+
+SKIP = "skip"   # a kind's write(): not taken, by design (e.g. a post past its room's ttl): no version, no retry
 
 class Kind:
     """A kind of group key another module adds (F6 rooms): how to read and
@@ -109,6 +111,8 @@ class GroupSettings:
         self.kinds: dict[str, Kind] = {}
         self._theirs: dict = {}   # the peer's values from the last merge dry run (resolve at merge time)
         self._quiet: dict[str, tuple] = {}
+        self._later: dict[str, tuple] = {}   # key -> (version, value, first try): came before what it needs
+        self._later_at = 0.0
         fsync.on_apply("setting.set", self._apply_change)
         if faudit is not None:
             self.faudit = faudit
@@ -175,7 +179,8 @@ class GroupSettings:
         kind, _, rest = key.partition(":")
         if kind in self.kinds:
             try:
-                return self.kinds[kind].write(rest, content) is not False
+                res = self.kinds[kind].write(rest, content)
+                return None if res == SKIP else res is not False   # None: not taken, by design (no retry)
             except Exception as exc:
                 self.log(f"   {self.kinds[kind].area}: {key} not applied: {exc}")
                 return False
@@ -265,6 +270,8 @@ class GroupSettings:
     def step(self) -> None:
         if self.sql is None:
             return
+        if self._later and self.now() - self._later_at >= 30:
+            self._retry_later()
         if not self.sql.execute("SELECT 1 FROM setting_dirty LIMIT 1").fetchone() \
                 and not self.sql.execute("SELECT 1 FROM statreps WHERE gid IS NULL LIMIT 1").fetchone():
             return
@@ -288,6 +295,24 @@ class GroupSettings:
             if grouped:
                 self._share(key)
             # else it waits: shared once this bot is in a group (or by the merge)
+
+    def _wait(self, key: str, ver, v) -> None:
+        """Couldn't be written yet (a read position before its membership,
+        a member before the room): tried again every 30 s for a day."""
+        old = self._later.get(key)
+        if old is None or tuple(ver) >= tuple(old[0]):
+            self._later[key] = (list(ver), v, old[2] if old else self.now())
+
+    def _retry_later(self) -> None:
+        self._later_at = self.now()
+        for key, (ver, v, first) in list(self._later.items()):
+            self._later.pop(key, None)
+            if self.now() - first > 86400:
+                self.log(f"   {area_of(key)}: {key} dropped: still couldn't be applied after a day")
+                continue
+            self._put(key, ver, {"v": v})
+            if key in self._later:   # waits again: keep its first try
+                self._later[key] = self._later[key][:2] + (first,)
 
     def _fill_gids(self) -> None:
         """Reports filed before this bot had an origin id get one now (and are marked)."""
@@ -317,7 +342,10 @@ class GroupSettings:
             return self._merge_in(kk, c["key"], [c["at"], c["origin"]], (c["body"] or {}).get("v"))
         cur = self._ver(c["key"])
         if cur is None or (c["at"], c["origin"]) > cur:
-            if self._write(c["key"], (c["body"] or {}).get("v")):
+            res = self._write(c["key"], (c["body"] or {}).get("v"))
+            if res is False:
+                self._wait(c["key"], [c["at"], c["origin"]], (c["body"] or {}).get("v"))
+            elif res:
                 self._version(c["key"], c["at"], c["origin"])
                 self.db.event("config", "sys", text=f"{c['key']} from {self.fsync._tag_of(c['origin'])}",
                               transport=None, info={"group": True})
@@ -339,8 +367,12 @@ class GroupSettings:
         merge; if it's more than what came, share ours back so both agree."""
         mine = self.value(key)
         merged = kk.merge(mine, incoming)
-        if merged != mine and not self._write(key, merged):
-            return
+        if merged != mine:
+            res = self._write(key, merged)
+            if not res:
+                if res is False:
+                    self._wait(key, ver, incoming)
+                return
         cur = self._ver(key)
         if cur is None or tuple(ver) > tuple(cur):
             self._version(key, int(ver[0]), str(ver[1]))
@@ -351,8 +383,13 @@ class GroupSettings:
         kk = self.kinds.get(key.partition(":")[0])
         if kk is not None and kk.merge is not None:
             return self._merge_in(kk, key, ver, (content or {}).get("v"))
-        if is_group_key(key) and self._write(key, (content or {}).get("v")):
+        if not is_group_key(key):
+            return
+        res = self._write(key, (content or {}).get("v"))
+        if res:
             self._version(key, int(ver[0]), str(ver[1]))
+        elif res is False:
+            self._wait(key, ver, (content or {}).get("v"))
 
     # ---------- the one-time merge ----------
 

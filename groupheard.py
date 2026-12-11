@@ -69,6 +69,13 @@ class GroupHeard:
                          " name = excluded.name, place = excluded.place",
                          (uid, origin, how, at, v.get("name"), json.dumps(place) if place else None))
         bot = self.sql.execute("SELECT id, tag FROM bots WHERE origin_id = ?", (origin,)).fetchone()
+        if place and self._share_places():   # kept even from a bot this one doesn't peer with (or a rebuilt one's old self)
+            try:
+                import places
+                places.record(self.db, addr, float(place[0]), float(place[1]), f"via {bot[1] if bot else 'group'}",
+                              place[2] if isinstance(place[2], (int, float)) else None, at=int(place[4]))
+            except Exception as exc:
+                self.log(f"   heard: place of {addr[:12]}: {exc}")
         if bot is None:
             return True  # a bot of the group this one doesn't peer with: kept in group_heard
         if v.get("name"):  # their name follows the peer's while this bot hasn't heard them itself
@@ -77,13 +84,6 @@ class GroupHeard:
         self.sql.execute("INSERT INTO fed_heard (user_id, bot_id, how, at) VALUES (?, ?, ?, ?)"
                          " ON CONFLICT(user_id, bot_id, how) DO UPDATE SET at = MAX(at, excluded.at)",
                          (uid, bot[0], how, at))
-        if place and self._share_places():
-            try:
-                import places
-                places.record(self.db, addr, float(place[0]), float(place[1]), f"via {bot[1]}",
-                              place[2] if isinstance(place[2], (int, float)) else None, at=int(place[4]))
-            except Exception as exc:
-                self.log(f"   heard: place from {bot[1]}: {exc}")
         if how == "meshcore":
             p = self.fed.peer(bot[1])
             if p is not None:

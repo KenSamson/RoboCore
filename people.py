@@ -306,7 +306,7 @@ class People:
             return
         n = self.bootstrap() + (self.settings.bootstrap() if self.settings else 0)
         self.log(f"   people: merge asked by {bot['tag']}: {n} field(s) versioned here; auditing with it")
-        self.faudit.start(bot["id"])
+        self.faudit.start_soon(bot["id"])
 
     # ---------- group owners ----------
 

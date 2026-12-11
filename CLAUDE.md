@@ -21,7 +21,7 @@ built; the owner signs off the field lists first).
 off-site backups to Mega (future work, not built).
 [docs/system-overview.md](docs/system-overview.md) is the big picture:
 MeshCore + LXMF + several bots, who waits where, with diagrams; its printable version is `docs/RoboCore-overview.pdf` (rebuild with `python docs/make_overview_pdf.py` when federation, rooms or relays change). [docs/new-pi-setup.md](docs/new-pi-setup.md)
-is how to set up another Pi the same way; `bash check_setup.sh` on a Pi
+is how to set up another Pi the same way; [docs/rebuild-a-bot.md](docs/rebuild-a-bot.md) is how to bring a wiped, replaced or restored bot back into its group; `bash check_setup.sh` on a Pi
 checks it (read-only).
 
 ## What this is

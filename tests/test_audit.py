@@ -89,6 +89,8 @@ for a in ("One", "Two", "Three"):
     for b in ("One", "Two", "Three"):
         if a != b: FED[a].add_peer(b, ADDR[b], "owner")
 pump(); FED["One"].set_group("Fed0", "owner"); pump(20)
+for t in DBS:   # the older scenarios below jump days at a time (no monthly full syncs): see "full sync first" at the end
+    DBS[t].set("federation", "full_sync_days", "365", "t")
 for i in range(30):
     note(["One", "Two", "Three"][i % 3], f"k{i}", i)
     T[0] += 60
@@ -203,7 +205,37 @@ ok(len(pairs) == 6 and len(audits) == 6, "at audit_hour: each pair of the 4 bots
 ok(all(last(t, p)[0] == "ok" for t in DBS for p in DBS if p != t), "...all ok")
 
 st = AU["One"].status()
+st = [x for x in st if not x.startswith("full sync")]
 ok(len(st) == 3 and all(" ok " in x for x in st), "status for `sync`: the last audit per peer", st)
+
+# --- full sync first (owner, 2026-12-11): no audits without a full sync within full_sync_days ---
+for t in DBS:
+    DBS[t].set("federation", "full_sync_days", "30", "t")
+    DBS[t].state.execute("DELETE FROM sync_audits")
+T[0] += 40 * 86400   # everyone's last full sync ran out (nobody was up at audit_hour for 40 days, say)
+ok(not any(AU[t].ready() for t in DBS), "40 days without a full sync: no bot is ready", {t: AU[t].full_at() for t in DBS})
+ok(any("waiting for a full sync" in x for x in AU["Two"].status()), "...`sync` says it waits for a full sync", AU["Two"].status())
+day = time.localtime(T[0])
+T[0] = time.mktime((day.tm_year, day.tm_mon, day.tm_mday + 1, 3, 50, 0, 0, 0, -1))
+mark, TOLD[:] = len(sent), []
+for _ in range(120):
+    T[0] += 60; pump(2)
+low = min(DBS, key=lambda t: SY[t].origin())
+ok(any(l.startswith(f"{low}: ") and "counts as the good one" in l for l in LOG), "every peer said NOT_READY: the lowest origin counts as the good copy", low)
+ok(any("good copy" in x for _, x in TOLD), "...owners told", TOLD[:1])
+ok(all(AU[t].ready() for t in DBS), "...and the others full-sync from it: all ready again", {t: AU[t].ready() for t in DBS})
+first_full = min((i for i, (a, b, t) in enumerate(sent) if i >= mark and t == "ADVANCE"), default=len(sent))
+plain = [(a, b) for i, (a, b, t) in enumerate(sent) if mark <= i < first_full and t == "AUDIT"]
+T[0] += 28 * 86400
+day = time.localtime(T[0])
+T[0] = time.mktime((day.tm_year, day.tm_mon, day.tm_mday, 4, 0, 5, 0, 0, -1))
+mark_log = len(LOG)
+for _ in range(70):
+    T[0] += 60; pump(2)
+ok(any("monthly full sync from" in l for l in LOG[mark_log:]), "28 days on, at audit_hour: the monthly full sync (before it runs out)",
+   [l for l in LOG[mark_log:] if "full" in l][:3])
+ok(all(AU[t].ready() and T[0] - AU[t].full_at() < 86400 for t in DBS), "...every bot's full sync is fresh again",
+   {t: int(T[0] - AU[t].full_at()) for t in DBS})
 
 print(f"\n{sum(res)}/{len(res)} passed")
 sys.exit(0 if all(res) else 1)

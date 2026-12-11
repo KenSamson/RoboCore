@@ -112,8 +112,8 @@ def big_picture() -> Drawing:
     # bot to bot
     arrow(d, px1 + pw - 12, 260, px2 + 12, 260, FED, width=2.4, both=True, head=8)
     text(d, w / 2, 248, "bot to bot: LXMF robocore/1", 8, FED, font="Helvetica-Bold")
-    text(d, w / 2, 237, "roles, who heard whom (HEARD),", 7.5, FED)
-    text(d, w / 2, 227, "relays, shared rooms, receipts.", 7.5, FED)
+    text(d, w / 2, 237, "one group: people, rooms, STATREPs,", 7.5, FED)
+    text(d, w / 2, 227, "settings, web logins, who heard whom.", 7.5, FED)
     text(d, w / 2, 217, "Waits if the other bot is down.", 7.5, FED)
     text(d, w / 2, 195, "Each Pi has its own database;", 7.5, GREY)
     text(d, w / 2, 185, "the listener and robocore-lxmf", 7.5, GREY)
@@ -225,7 +225,7 @@ def strip(steps) -> Drawing:
 
 
 RELAY = [
-    (1, 2, "HEARD: One's radio heard Ann", "f"),
+    (1, 2, "group: One's radio heard Ann", "f"),
     (3, 2, "`@Ann are you on?`", "l"),
     ("note", 2, "Ann was heard by One: send it there"),
     (2, 1, "the message, for Ann (waits if One is down)", "f"),
@@ -234,20 +234,19 @@ RELAY = [
     (1, 3, "`[Ann] yes, 7pm`  (One sends it to Bob itself)", "l"),
 ]
 ROOM = [
-    ("note", 2, "owner: radd net, rset net federate yes"),
-    (2, 1, "ROOM_OFFER net  (One now lists net@Two)", "f"),
-    (0, 1, "`join net@Two`", "m"),
-    (1, 2, "join Ann", "f"),
-    (2, 1, "answer", "f"),
-    (1, 0, "`You're in net@Two...`", "m"),
-    (0, 1, "`use net@Two`", "m"),
+    ("note", 2, "owner: radd net (on Two)"),
+    (2, 1, "room net (the group's: every bot has it)", "f"),
+    (0, 1, "`join net`", "m"),
+    (1, 2, "Ann is a member (shared)", "f"),
+    (1, 0, "`You're in net...`", "m"),
+    (0, 1, "`use net`", "m"),
     (0, 1, "`hello all`  (plain text)", "m"),
-    (1, 2, "post", "f"),
-    ("note", 2, "Two is net's home: saved as net #7"),
+    (1, 2, "post (shared)", "f"),
     (2, 3, "`[net] Ann: hello all`", "l"),
     (3, 2, "`>net hi Ann`", "l"),
-    (2, 1, "ROOM_DELIVER #8 for Ann", "f"),
-    (1, 0, "`[net@Two] Bob: hi Ann`", "m"),
+    (2, 1, "post (shared)", "f"),
+    ("note", 1, "One heard Ann last: One delivers"),
+    (1, 0, "`[net] Bob: hi Ann`", "m"),
 ]
 CHANNEL = [
     ("note", 1, "Ann posts in #test in her app: a broadcast, not a DM"),
@@ -303,7 +302,8 @@ def build() -> None:
         "<b>robocore-listener</b> owns the radio and does all the "
         "work: commands, rights, rooms, relays, the <b>delivery engine</b> (a queue per person that waits "
         "for people who are away) and federation. <b>robocore-lxmf</b> holds the bot's LXMF address. "
-        "<b>rnsd</b> is Reticulum. The two bots are <b>peers</b>: they keep each other up to date over "
+        "<b>rnsd</b> is Reticulum. The bots are <b>peers</b> in one <b>federation group</b>: people, rooms, "
+        "STATREPs, profiles, settings and web logins are the group's, kept the same on every bot over "
         "LXMF, so to the people using them they act as one.", BODY))
 
     s.append(PageBreak())
@@ -312,9 +312,9 @@ def build() -> None:
         ["You want to...", "Use", "Send to your bot", "Crosses to the other bot and network?"],
         ["reach one person, wherever they are", "a message (relay)", c("@NAME text") + ", answer with " + c("re text"),
          "<b>Yes.</b> The bot that heard them last delivers it; it waits up to 7 days if they're away"],
-        ["talk as a group, both networks, both bots", "a shared room",
-         c("join net@Two") + ", " + c("use net@Two") + ", then plain text (or " + c(">net@Two text") + ")",
-         "<b>Yes</b>, if its owner shared it (" + c("rset ROOM federate yes") + "). Everyone gets every post, "
+        ["talk as a group, both networks, both bots", "a room",
+         c("join net") + ", " + c("use net") + ", then plain text (or " + c(">net text") + ")",
+         "<b>Yes.</b> In a federation group every room is on every bot. Everyone gets every post, "
          "even after being away"],
         ["a quick call to radios nearby", "a channel",
          "post in the channel in your MeshCore app; anyone may replay it with " + c("last #test 20"),
@@ -347,26 +347,25 @@ def build() -> None:
         "to directly; if the phone is off, the message waits until it announces or writes to a bot.", SMALL))
 
     s.append(CondPageBreak(5 * inch))
-    s.append(Paragraph("2. A shared room", H2))
+    s.append(Paragraph("2. A room", H2))
     s.append(Paragraph(
-        "A room lives on one bot, its <b>home</b>. Here an owner made <b>net</b> on Two (from Sideband) "
-        "and shared it. One lists it as <b>net@Two</b>, so it can't be mixed up with a room of One's own "
-        "called net. Ann joins through One; Bob is on Two, where it's simply <b>net</b>. The home bot "
-        "keeps the members, numbers the posts and decides passwords, bans and read-only.", BODY))
+        "In a federation group a room is the group's: made on any bot, it's on every bot, with the same "
+        "members, posts, passwords, bans and read positions. Here an owner made <b>net</b> on Two (from "
+        "Sideband); Ann joins through One, Bob is on Two, and it's <b>net</b> on both. Exactly one bot "
+        "sends each post to each person: the one that heard them last. (A peer <i>outside</i> the group "
+        "sees only rooms shared with " + c("rset ROOM federate yes") + ", listed as net@Two.)", BODY))
     s.append(strip(ROOM))
     s.append(table([
         ["Who", "Sends", "Does"],
-        ["owner (on the home bot)", c("radd net") + ", " + c("rset net federate yes"),
-         "makes the room and shares it with the other RoboCores"],
-        ["anyone allowed", c("rooms"), "lists rooms: " + c("net@Two") + " = lives on Two. Copy the name as shown"],
-        ["", c("join net@Two"), "joins (add the password if it has one); the answer comes from the home bot"],
-        ["", c("use net@Two"), "plain text now posts to the room; commands still work; " + c("use -") + " stops"],
-        ["", c(">net@Two text"), "posts one message without " + c("use")],
-        ["", c("who net@Two") + ", " + c("last net@Two 20") + ", " + c("mute net@Two 2h") + ", " + c("leave net@Two"),
-         "members, catch up, quiet for a while, leave"],
+        ["owner (on any bot)", c("radd net"), "makes the room; every bot of the group has it"],
+        ["anyone allowed", c("rooms"), "lists rooms"],
+        ["", c("join net"), "joins (add the password if it has one), on any bot"],
+        ["", c("use net"), "plain text now posts to the room; commands still work; " + c("use -") + " stops"],
+        ["", c(">net text"), "posts one message without " + c("use")],
+        ["", c("who net") + ", " + c("last net 20") + ", " + c("mute net 2h") + ", " + c("leave net"),
+         "members, catch up, quiet for a while, leave; what you read on one bot isn't sent again by another"],
     ], [1.45 * inch, 2.45 * inch, 3.4 * inch]))
     s.append(Paragraph(
-        "On the home bot the label is " + c("[net]") + "; on the other bot it's " + c("[net@Two]") + ". "
         "Each member's copy waits for them separately, so one person being away never holds up the rest.",
         SMALL))
 
@@ -377,7 +376,7 @@ def build() -> None:
         "in range that has the channel hears it, the bot included, and nothing waits for anyone. The bot "
         "logs it (if the channel is logged), so people on either network can replay it by DM. Channels "
         "are <b>not</b> passed between bots (a channel link is designed, spec §9, but not built). "
-        "To talk across bots and networks, use a shared room.", BODY))
+        "To talk across bots and networks, use a room.", BODY))
     s.append(strip(CHANNEL))
     s.append(table([
         ["Send", "Does"],
@@ -414,19 +413,25 @@ def build() -> None:
 
     s.append(KeepTogether([Paragraph("What the bots share", H2), table([
         ["Shared", "How"],
-        ["Rights", "allow, deny, block go to every peer; the latest change wins. Owners and " + c("perms") +
-         " lists stay on their own bot"],
-        ["Who is near whom", "\"my radio heard Ann at 22:05\" (HEARD, at most every 30 min a person); also "
-         "carries Sideband people's names, so " + c("@Bob") + " works on every bot"],
+        ["People", "roles, names, aliases, tags, profiles; the latest change wins. Pi owners stay per bot; "
+         "group owners are owners on every bot"],
+        ["Who is near whom", "each bot's \"my radio heard Ann at 22:05\" (at most every 30 min a person), with "
+         "the place if places are shared; Sideband people's names too, so " + c("@Bob") + " works everywhere"],
         ["Relays", c("@name") + " goes to the bot that heard that person most recently; notes and "
          + c("re") + " come back"],
-        ["Rooms", "only rooms their owner shares (" + c("rset ROOM federate yes") + "); local by default"],
+        ["Rooms", "every room, member, post, ban and read position, on every bot of the group"],
+        ["STATREPs, settings, web logins", "the group's: one password works on every bot's pages"],
         ["Channels", "not shared"],
-        ["Settings, channels' keys, logs", "each bot keeps its own"],
+        ["Channels' keys, message logs, delivery queues, radio", "each bot keeps its own"],
     ], [1.6 * inch, 5.7 * inch])]))
     s.append(Paragraph(
         "The rule behind it: <b>identity is shared, reachability is local.</b> A bot uses its radio only "
         "for people its radio heard; no bot floods the mesh for someone who isn't near it.", BODY))
+    s.append(Paragraph(
+        "<b>Keeping them the same.</b> Each change goes to the other bots at once (the change log; it waits "
+        "while a bot is down). Each night every pair of bots checks it holds the same data and repairs what "
+        "differs (audit); once a month each bot copies everything from another (full sync). A new or "
+        "rebuilt bot does a full sync before anything else: see rebuild-a-bot.md.", BODY))
     s.append(Paragraph(
         "<b>Moving between bots.</b> The bot that heard you last sends to you. If One holds a post for you "
         "and gives up for now (no ACK for about 90 s, you're <i>parked</i>), and later Two's radio hears you, "
@@ -440,8 +445,10 @@ def build() -> None:
         ["MeshCore commands, rooms, relays, waiting for people", "built, verified on air"],
         ["LXMF commands; LXMF people in rooms and relays; MeshCore to LXMF and back", "built, verified on air"],
         ["Federation: peers, heartbeat, up/down", "built, verified on air (One and Two)"],
-        ["Shared rooms across the two bots, MeshCore on One and Sideband on Two", "built, verified on air "
-         "(2026-12-10, both directions)"],
+        ["One system per group: people, profiles, STATREPs, settings, rooms, web logins, who heard whom",
+         "built 2026-12-11, merged on air (One and Two); tested with 100 people and a rebuilt bot"],
+        ["Rooms across the two bots, MeshCore on One and Sideband on Two", "built, verified on air "
+         "(2026-12-10, both directions; the group's rooms 2026-12-11)"],
         ["Relays through the other bot's radio to its MeshCore people", "built and tested; needs "
          "RoboCore-Two's radio to try on air"],
         ["Web pages: sign-in by mesh code, profiles, STATREPs (also without signing in), owners' pages",

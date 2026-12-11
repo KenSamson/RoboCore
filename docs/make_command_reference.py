@@ -393,13 +393,17 @@ CMDS = {
               "<font face='Courier'>group merge</font> (when bots that ran apart join up): a dry run of what each "
               "would get, people and group settings; <font face='Courier'>group merge yes</font> does it. Group settings "
               "(STATREP questions and settings, profile fields, room defaults, ...) are the same on every bot."),
-    "sync": (G_OFED, "sync [audit [PEER] | full PEER]",
+    "sync": (G_OFED, "sync [audit [PEER] | full [PEER]]",
              "The group-wide change log: how far this bot holds each bot's changes, whether each peer "
-             "in the group has them all, and the last audit with each. Bots catch up by themselves and "
-             "check each other every night. audit: check now that a peer (or every peer) holds the same "
-             "group data, and repair what differs. full: bring this bot up from PEER (after a restore).",
-             [("sync", "Changes held: One #12, Two #8 (20 in the log). Peers: Two has all. Audits: Two ok 12-11 04:00."),
+             "in the group has them all, the last audit with each and this bot's last full sync. Bots catch up "
+             "by themselves, check each other every night and do a full sync each month; a bot with no full "
+             "sync in [federation] full_sync_days (30) does no nightly audits until it has one (a new or "
+             "rebuilt bot does it first, with the change log held back meanwhile). audit: check now that a "
+             "peer (or every peer) holds the same group data, and repair what differs. full: bring this bot "
+             "up from PEER (no PEER: the first in the group), e.g. after a restore (docs/rebuild-a-bot.md).",
+             [("sync", "Changes held: One #12, Two #8 (20 in the log). Peers: Two has all. Audits: full sync 12-11; Two ok 12-11 04:00."),
               ("sync audit Two", "Audit with Two started; `sync` shows the result."),
+              ("sync full", "Full sync from One started; `sync` shows the result."),
               ("sync full Two", "Full sync from Two started; `sync` shows the result.")], ""),
     "peers": (G_OFED, "peers", "The other RoboCore bots: up or DOWN, last seen, anything waiting for them.",
               [("peers", "Peers: Two up (seen 1m ago)")], ""),

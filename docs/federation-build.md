@@ -388,3 +388,11 @@ queued outbox sent at once.
 - **2026-12-11 Heard and places group-wide built** (backlog B3 F8): schema
   v27, `groupheard.py`. HEARD no longer goes between bots of one group;
   peers outside a group still get it. Next: F9 (load test, docs, overview PDF).
+- **2026-12-11 F9 load test and the rebuild** (backlog B3 F9):
+  `tests/test_load.py` (100 people, a busy week, then Two wiped and
+  rebuilt). It found five real bugs (backlog F9 row) and led to the
+  owner's rule: no audits without a full sync in `full_sync_days` (30),
+  a monthly full sync, a new bot full-syncs first while peers hold the
+  change log (SYNC hold). Owner-started audits always run. Federation
+  message ids now sort in the order they were made. Runbook:
+  [rebuild-a-bot.md](rebuild-a-bot.md). B3 is done; next: v1.0.0.

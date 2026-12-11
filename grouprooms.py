@@ -102,7 +102,11 @@ class GroupRooms:
             return row[0]
         if not make or not rooms.NAME_RE.match(name):
             return None
-        return self.sql.execute("INSERT INTO rooms (name) VALUES (?)", (name.lower(),)).lastrowid
+        rid = self.sql.execute("INSERT INTO rooms (name) VALUES (?)", (name.lower(),)).lastrowid
+        # a placeholder for a peer's member/post/record: not a change of ours (else it would be
+        # shared with a newer version and beat the real room record, creator and time)
+        self.sql.execute("DELETE FROM setting_dirty WHERE key = ?", (f"room:{name.lower()}",))
+        return rid
 
     def _uid(self, addr: str | None) -> int | None:
         return self.fed.user_id(addr) if addr else None
@@ -133,7 +137,10 @@ class GroupRooms:
         return out
 
     def _room_write(self, name: str, v) -> bool:
+        new = v is not None and self._room_id(name) is None
         rid = self._room_id(name, make=v is not None)
+        if new and rid is not None and v.get("created_at"):   # made just now for this: it's the group's room, its time
+            self.sql.execute("UPDATE rooms SET created_at = ? WHERE id = ?", (int(v["created_at"]), rid))
         if v is None:
             if rid is not None:
                 self.sql.execute("UPDATE rooms SET closed_at = COALESCE(closed_at, unixepoch()) WHERE id = ?", (rid,))
@@ -247,7 +254,7 @@ class GroupRooms:
             return True  # posts don't change
         ts = int(v.get("ts") or self.now())
         if ts < self._oldest(name):
-            return False  # past the room's ttl: not taken
+            return G.SKIP  # past the room's ttl: not taken
         author = self._uid(v.get("author"))
         label = str(v.get("label") or "?")
         seq = self.sql.execute("UPDATE rooms SET next_seq = next_seq + 1 WHERE id = ? RETURNING next_seq - 1",

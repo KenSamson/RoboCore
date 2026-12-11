@@ -49,6 +49,8 @@ class FedSync:
         self.appliers: dict = {}            # kind -> fn(change dict) on taking in a change
         self.peer_vec: dict[int, dict] = {}  # bot id -> its last known vec
         self.pending: dict[int, float] = {}  # bot id -> when the batch in flight went
+        self.held: set[int] = set()   # peers waiting for their first full sync (SYNC hold): no changes sent
+        self.holding = lambda: False  # this bot waits for its first full sync (fedaudit sets it)
         self.spent: dict[int, list] = {}     # bot id -> [(time, bytes)] in the last minute
         self.last_sync: dict[int, float] = {}
         self.behind_told: dict = {}          # (bot id, origin) -> when we asked it to full-sync
@@ -136,11 +138,13 @@ class FedSync:
 
     def send_sync(self, bot_id: int) -> None:
         self.last_sync[bot_id] = self.now()
-        self.fed.send(bot_id, "SYNC", origin=self.origin(), vec=self.vec())
+        hold = bool(self.holding())
+        self.fed.send(bot_id, "SYNC", origin=self.origin(), vec=self.vec(), **({"hold": 1} if hold else {}))
 
     def _hello(self, bot: dict) -> None:
         if self._ok_peer(bot):
             self.pending.pop(bot["id"], None)
+            self.peer_vec.pop(bot["id"], None)   # it may have restarted or been rebuilt: wait for its SYNC
             self.send_sync(bot["id"])
 
     def step(self) -> None:
@@ -166,8 +170,8 @@ class FedSync:
         """Send the peer the oldest changes it lacks (one batch, if none is in
         flight and the budget allows)."""
         bid = p["id"]
-        if bid in self.pending or bid not in self.peer_vec:
-            return  # waiting for an answer, or we don't know what it holds yet
+        if bid in self.pending or bid not in self.peer_vec or bid in self.held:
+            return  # waiting for an answer, we don't know what it holds yet, or it waits for a full sync
         left = self._budget_left(bid)
         if left <= 0:
             return
@@ -225,6 +229,10 @@ class FedSync:
             self.sql.execute("UPDATE bots SET origin_id = ? WHERE id = ?", (o, bot["id"]))
         vec = msg.get("vec") or {}
         self.peer_vec[bot["id"]] = {str(k)[:32]: int(v) for k, v in vec.items() if str(v).isdigit()}
+        if msg.get("hold"):
+            self.held.add(bot["id"])   # a new bot: its full sync brings everything first
+        else:
+            self.held.discard(bot["id"])
         mine = self.origin()
         held = self.peer_vec[bot["id"]].get(mine, 0)
         if held > (self.vec().get(mine, 0)):

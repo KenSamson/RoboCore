@@ -176,10 +176,11 @@ What the bots share:
 
 | Shared | How |
 |---|---|
-| **Rights** | a role change (`allow`, `block`...) goes to every peer; the latest change wins; owners stay per bot |
-| **Who is near whom** | each bot tells its peers "my radio heard Ann at 22:05" (`HEARD`, at most every 30 min per person) |
+| **People** | roles, names, aliases, tags, profiles: the group's; the latest change wins; Pi owners stay per bot, group owners are owners everywhere |
+| **Who is near whom** | each bot's "my radio heard Ann at 22:05" (at most every 30 min per person), with the place if `share_places`; peers outside the group get `HEARD` |
 | **Relays** | `@name` goes to the bot that heard that person **most recently** (its radio, a peer's radio, or the bot their last relay came from); notes come back; `re` works back |
-| **Rooms** | only rooms their owner shares (`rset ROOM federate yes`); local by default |
+| **Rooms** | in a group, every room, member, post, ban and read position is on every bot; one bot delivers each post (whoever heard the person last). Peers outside the group: only rooms shared with `rset ROOM federate yes` |
+| **STATREPs, settings, web logins** | the group's; one password works on every bot's pages |
 | **Channels** | **not shared** (see section 6) |
 
 The rule behind it (owner, spec §10.1): **identity is shared,
@@ -195,6 +196,15 @@ a bot already in another group is refused at both ends (its owners and
 ours are told), so two separate federations can't be joined by
 accident. The owner sees and sets the group with `group` or on the web
 System page.
+
+**One system per group** (spec §23, built 2026-12-11): everything above
+marked "the group's" is kept the same on every bot. Each change goes to
+the others at once over the **change log** (it waits while a bot is
+down); each night every pair **audits** (compares and repairs); once a
+month each bot does a **full sync** (copies everything from another),
+and a bot does no audits without one in the last 30 days. A new or
+rebuilt bot does its full sync first, with the change log held back
+meanwhile: [rebuild-a-bot.md](rebuild-a-bot.md).
 
 ### 4b. When someone moves between bots
 
@@ -224,9 +234,10 @@ Nothing waits on One for her to come back, and it works both ways. Limits:
 - **Channels are never handed over or forwarded**: a channel post is one
   broadcast that every radio in range hears by itself.
 
-Room membership, passwords and bans live only on the room's home bot:
-joining a shared room from another bot (over the mesh or from its web
-pages) asks the home bot, so nothing about membership is copied around.
+Room membership, passwords and bans are the group's: every bot of the
+group holds them, so joining works the same on any bot. (For a peer
+outside the group a shared room still lives on its home bot, and
+joining from there asks the home bot.)
 
 ## 5. The scenario: Ann (MeshCore near One) and Bob (Sideband via Two)
 
@@ -368,6 +379,7 @@ with who did them. Details: user guide §7b, spec §22.
 | LXMF direct only + announce resumes a parked person | built, tests pass; not yet seen on air |
 | Long relays / posts split into numbered parts | built, tests pass; not yet seen on air |
 | Federation: peers, heartbeat, up/down | built, **verified on air** (One ⇄ Two, 22:07) |
+| One system per group: people, profiles, STATREPs, settings, rooms, web logins, who heard whom | built 2026-12-11; merged on air (One and Two); load test: 100 people, a busy week, a wiped bot rebuilt |
 | Federation: roles, HEARD, relay via a peer, receipts back | built, tests pass; **on-air test 2026-12-10** |
 | Federated rooms | built, tests pass; **on-air test 2026-12-10**. Delivery *through* a peer to its MeshCore people needs RoboCore-Two's radio |
 | Web pages: sign-in by mesh code, profiles, STATREPs (also signed out), owners' pages | built, verified on One (2026-12-10) |
