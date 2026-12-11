@@ -376,10 +376,46 @@ class Federation:
         now = time.time()
         if now - self.heard_sent.get(key, 0) < HEARD_EVERY_S:
             return
-        if not self.peers():
+        ps = self.peers()
+        if not ps:
             return
         self.heard_sent[key] = now
-        self.broadcast("HEARD", key=key, name=name, how=how, at=int(now))
+        place = self._own_place(key)
+        for p in ps:
+            extra = {"place": place} if place and self.share_places(p) else {}
+            self.send(p["id"], "HEARD", key=key, name=name, how=how, at=int(now), **extra)
+
+    # ---------- places shared with peers (owner's ask 2026-12-10) ----------
+
+    def share_places(self, bot: dict) -> bool:
+        """Positions go to (and are taken from) this peer: [peer:TAG]
+        share_places, else [federation] share_places (yes)."""
+        v = self.db.get(f"peer:{bot['tag'].lower()}", "share_places")
+        if v in (None, ""):
+            v = self.db.get("federation", "share_places", "yes")
+        return str(v).strip().lower() in ("yes", "on", "1", "true")
+
+    def set_share_places(self, tag: str, on: bool, by: str) -> str:
+        p = self.peer(tag)
+        if p is None:
+            return f"No peer '{tag[:20]}'. peers lists them."
+        self.db.set(f"peer:{p['tag'].lower()}", "share_places", "yes" if on else "no", f"peer places ({by})")
+        self.db.event("config", "sys", peer_name=p["tag"], text=f"share places with {p['tag']}: {'on' if on else 'off'}")
+        return (f"Places shared with {p['tag']}: " + ("on. Positions go both ways with HEARD." if on else
+                "off. None sent, none taken from them (theirs already here stay until tidied)."))
+
+    def _own_place(self, key: str) -> list | None:
+        """The newest position this bot got itself (not one a peer passed on)."""
+        try:
+            import places
+            row = self.sql.execute(
+                "SELECT lat, lon, alt, source, last_at FROM positions WHERE pubkey = ?"
+                " AND source NOT LIKE 'via %' AND source != 'self' ORDER BY last_at DESC LIMIT 1", (key,)).fetchone()
+            if not row or not places.has_loc(row[0], row[1]):
+                return None
+            return [round(row[0], 6), round(row[1], 6), row[2], row[3], int(row[4])]
+        except Exception:
+            return None  # no positions table yet
 
     def _heard(self, bot: dict, msg: dict) -> None:
         key, name, how = str(msg.get("key") or ""), str(msg.get("name") or ""), msg.get("how") or "meshcore"
@@ -396,6 +432,14 @@ class Federation:
         self.sql.execute("INSERT INTO fed_heard (user_id, bot_id, how, at) VALUES (?, ?, ?, ?)"
                          " ON CONFLICT(user_id, bot_id, how) DO UPDATE SET at = MAX(at, excluded.at)",
                          (uid, bot["id"], how, int(msg.get("at") or time.time())))
+        place = msg.get("place")
+        if isinstance(place, list) and len(place) >= 5 and self.share_places(bot):
+            try:
+                import places
+                places.record(self.db, key, float(place[0]), float(place[1]), f"via {bot['tag']}",
+                              place[2] if isinstance(place[2], (int, float)) else None, at=int(place[4]))
+            except Exception as exc:
+                self.log(f"   federation: place from {bot['tag']}: {exc}")
         if how == "meshcore":
             self.hand_over(uid, key, bot)
 

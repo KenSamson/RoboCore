@@ -71,6 +71,8 @@ async def main():
     # --- helpers ---
     ok(places.grid(51.5, -0.12) == "IO91wm" and places.grid(-33.86, 151.21) == "QF56od", "Maidenhead grid squares")
     ok(abs(places.km_between(0, 0, 0, 1) - 111.19) < 0.1 and places.bearing(0, 0, 1, 1) == "NE", "distance and direction")
+    ok([places.degrees(0, 0, *d) for d in ((1, 0), (0, 1), (-1, 0), (0, -1))] == [0, 90, 180, 270]
+       and places.away(45.0, 10.0, 44.97, 9.985) == "3.5 km away at 199 degrees", "bearing in degrees: N 0, E 90, S 180, W 270; 'N km away at D degrees'")
     ok(places.record(db, bob, 0.0, 0.0, "advert") is None and places.record(db, "short", 1, 1, "advert") is None,
        "no position (0,0) or a bad key: nothing kept")
 
@@ -142,14 +144,17 @@ async def main():
     r, _ = await lx("where")
     ok(r.startswith("You (sideband") and "45.03000,10.02000" in r and " of me" in r, "Sideband where: lat/long, grid, from the bot", r)
     r, later = await lx("where Bob", wait=2.5)
-    ok(r.startswith("Bob (") and "of me" in r and " of you" in r and "asking their radio" in r,
-       "owner on Sideband: where Bob gives lat/long, from the bot and from you", r)
-    ok(any(t_.startswith("Bob Telemetry: 45.05000,10.05000") and " of you" in t_ for t_ in later),
+    ok(r.startswith("Bob (") and "of me" in r and re.search(r"\| \d+\.\d km away at \d{1,3} degrees \|", r) and "asking their radio" in r,
+       "owner on Sideband: where Bob gives lat/long, 'N km away at D degrees' from you, and from the bot", r)
+    ok(any(t_.startswith("Bob Telemetry: 45.05000,10.05000") and "from you: " in t_ and " degrees" in t_ for t_ in later),
        "...and Bob's radio's answer comes back on Sideband, with the distance from you", later[-1:])
     r, _ = await lx("where Ken_p")
     ok(r.startswith("Ken_p (sideband") and "45.03000" in r, "where NAME for a Sideband person: their Sideband position", r)
     r, _ = await lx("where Bob", peer="d" * 32, name="Dora_p")
     ok(not r or "Bob" not in r, "a Sideband guest gets nothing about Bob", r)
+
+    r, _ = await dm("Owner", "peer places Nobody on"); ok("No peer 'Nobody'" in r, "peer places: unknown peer", r)
+    r, _ = await dm("Owner", "peer"); ok("peer places TAG on|off" in r, "peer: usage lists places", r)
 
     # --- airtime command (owner) ---
     r, _ = await dm("Owner", "airtime"); ok(r.startswith("Airtime last 10 min:") and "of 60s" in r and "each person 20s" in r, "airtime: the radio's use", r)

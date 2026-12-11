@@ -43,12 +43,24 @@ def grid(lat: float, lon: float, chars: int = 6) -> str:
     return out
 
 
-def bearing(lat1, lon1, lat2, lon2) -> str:
-    """Compass point from 1 to 2 (N, NE, ...)."""
+def degrees(lat1, lon1, lat2, lon2) -> int:
+    """Bearing from 1 to 2 in whole degrees, 0-359, from true north (a map;
+    a hand compass reads off by the local magnetic declination)."""
     p1, p2, dl = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
     b = math.degrees(math.atan2(math.sin(dl) * math.cos(p2),
                                 math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)))
-    return ("N", "NE", "E", "SE", "S", "SW", "W", "NW")[int(((b + 360) % 360 + 22.5) // 45) % 8]
+    return round((b + 360) % 360) % 360
+
+
+def bearing(lat1, lon1, lat2, lon2) -> str:
+    """Compass point from 1 to 2 (N, NE, ...)."""
+    b = degrees(lat1, lon1, lat2, lon2)
+    return ("N", "NE", "E", "SE", "S", "SW", "W", "NW")[int((b + 22.5) // 45) % 8]
+
+
+def away(lat1, lon1, lat2, lon2) -> str:
+    """'3.7 km away at 205 degrees' from 1 to 2 (for finding people in the field)."""
+    return f"{km_between(lat1, lon1, lat2, lon2):.1f} km away at {degrees(lat1, lon1, lat2, lon2)} degrees"
 
 
 def record(db, pubkey: str, lat, lon, source: str, alt=None, at: int | None = None) -> int | None:
@@ -56,7 +68,7 @@ def record(db, pubkey: str, lat, lon, source: str, alt=None, at: int | None = No
     Returns the row id (None if there's no position)."""
     key = pubkey or ""
     ok_key = len(key) == 64 or (key.startswith(LXMF) and len(key) == len(LXMF) + 32)
-    if db.state is None or not ok_key or not has_loc(lat, lon) or source not in SOURCES:
+    if db.state is None or not ok_key or not has_loc(lat, lon) or not (source in SOURCES or source.startswith("via ")):
         return None
     at = int(at or time.time())
     same = db.get_int("places", "same_m", 100) / 1000
@@ -93,6 +105,7 @@ def describe(db, p: dict, me: dict | None = None) -> dict:
     if me:
         p["km"] = km_between(me["lat"], me["lon"], p["lat"], p["lon"])
         p["dir"] = bearing(me["lat"], me["lon"], p["lat"], p["lon"])
+        p["deg"] = degrees(me["lat"], me["lon"], p["lat"], p["lon"])
     return p
 
 

@@ -59,6 +59,7 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('bot', 'radio_down_alert_min', '10', 'tell LXMF owners when the radio has been gone this long (0 = never)', 'seed'),
 ('places', 'same_m', '100', 'a move of more than this many metres starts a new place', 'seed'),
 ('places', 'keep_days', '90', 'positions (owners only) are deleted after this many days', 'seed'),
+('federation', 'share_places', 'yes', 'positions go to peer bots with HEARD (and theirs are kept); per peer: peer places TAG on|off', 'seed'),
 
 -- [playback]  'last' and 'days' commands
 ('playback', 'default_n',         '10', 'n when the command gives none', 'seed'),

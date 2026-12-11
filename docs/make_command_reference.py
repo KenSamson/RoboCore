@@ -90,11 +90,11 @@ CMDS = {
               "How far you are from the bot, from your last advert's position; a second DM follows with "
               "your radio's live position (telemetry) if your radio shares it.",
               [("where", "You're 3.2 km NE of RoboCore-One (advert 5m ago). Asking your radio..."),
-               ("where Bob  (owners)", "Bob (advert 2h ago): 45.05000,10.05000 JN55ab, 4.1km NE of me, 2.3km SE of you | asking their radio...")],
+               ("where Bob  (owners)", "Bob (advert 2h ago): 45.05000,10.05000 JN55ab | 3.7 km away at 205 degrees | 4.1km NE of me | asking their radio...")],
               "Over MeshCore your radio must advertise a position or allow telemetry; over Sideband, turn on "
               "Sideband's telemetry (location) and every message carries it. "
               "Owners: <font face='Courier'>where NAME</font> gives that person's last known lat/long, grid, "
-              "and how far from the bot and from you, then asks their radio (the answer comes back the way you "
+              "how far and which way from you (degrees from true north) and from the bot, then asks their radio (the answer comes back the way you "
               "asked, Sideband too); kept on the web Person page (owners only)."),
     "channels": (G_BASIC, "channels", "The radio's channel slots and what's in each.",
                  [("channels", "Channels (4/8 slots): 0=Public, 1=#test, 2=Geeks, 3=#ares")], ""),
@@ -376,9 +376,12 @@ CMDS = {
     # ---------- owner: federation
     "peers": (G_OFED, "peers", "The other RoboCore bots: up or DOWN, last seen, anything waiting for them.",
               [("peers", "Peers: Two up (seen 1m ago)")], ""),
-    "peer": (G_OFED, "peer add TAG ADDRESS  |  peer del TAG",
-             "Add or remove another RoboCore by its LXMF address (both bots must add each other).",
-             [("peer add Three 4bfe...", "Peer Three added; saying hello.")], ""),
+    "peer": (G_OFED, "peer add TAG ADDRESS  |  peer del TAG  |  peer places TAG on|off",
+             "Add or remove another RoboCore by its LXMF address (both bots must add each other). "
+             "<font face='Courier'>peer places</font>: whether people's positions go to (and are taken from) "
+             "that peer with its HEARD reports; on by default (<font face='Courier'>[federation] share_places</font>).",
+             [("peer add Three 4bfe...", "Peer Three added; saying hello."),
+              ("peer places Three off", "Places shared with Three: off. None sent, none taken from them ...")], ""),
 }
 
 # one line each for the summary table
@@ -450,7 +453,7 @@ SHORT = {
     'unpark': "Send a parked person's messages now",
     'contacts': "The radio's contact list",
     'peers': 'The other RoboCores: up or down',
-    'peer': 'Add or remove another RoboCore',
+    'peer': 'Add or remove another RoboCore; share places',
 }
 
 # ---------------------------------------------------------------- check against the code

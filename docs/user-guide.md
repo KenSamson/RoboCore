@@ -257,7 +257,8 @@ name.
 | `deny NAME` | back to guest (also drops their own list, and undoes a block) |
 | `block NAME` | the bot ignores NAME |
 | `users` | who is allowed (`*` = has their own list) and who is blocked |
-| `where NAME` | NAME's last known place (lat/long, grid, how far from the bot and from you), then the bot asks their radio for a live position (their radio must allow telemetry for the bot); works from Sideband too; kept on their web page |
+| `where NAME` | NAME's last known place: lat/long, grid, how far and which way from you (`3.7 km away at 205 degrees`, from true north as on a map; a hand compass differs by the local declination) and from the bot; then the bot asks their radio for a live position (their radio must allow telemetry for the bot); works from Sideband too; kept on their web page |
+| `peer places TAG on|off` | whether positions go to (and come from) that peer bot with its HEARD reports; on by default, so `where NAME` works on whichever bot you ask |
 | `airtime` | the radio's transmit time in the last 10 minutes against its budget (60 s), and who it went to |
 | `airtime NAME 40` / `airtime NAME default` | NAME's own budget for what's sent to them (seconds per 10 minutes; 0 = no limit), or back to the default (20 s) |
 
@@ -1088,6 +1089,11 @@ in, and
   **📡 Ask their radio now** asks for a telemetry
   position (their radio must allow telemetry and location for the bot).
   Kept 90 days (`[places] keep_days`). Over the mesh: `where NAME`.
+  Peer bots pass positions to each other (shown as *via One* / *via
+  Two*), so this works whichever bot heard them. People stay in control:
+  nothing is kept unless their own radio or Sideband shares its location.
+  Useful when looking for someone in the field: the history shows where
+  they were and when.
 - **📊 Traffic and usage**: messages per day (radio and Sideband, in
   and out), relays between Sideband and the radio, the commands people
   use, delivery results, the ACK rate and the busiest hours; 7 days to a

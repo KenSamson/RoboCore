@@ -305,6 +305,31 @@ err, _ = relay.check(A, ann_a, "user", (dan_a, "Dan", K["Dan"]), "one more", 150
 ok(err and "3 relays this hour" in err, "relay limit counts what Ann sent through Two (2 parts to Dan + 1 handed over to Eve)", err)
 A.set("relay", "per_hour", "100", "t")
 
+# --- places shared with peers (owner's ask 2026-12-10): with HEARD, per-peer switch ---
+import places
+pos = lambda db, k: state(db, "SELECT source, round(lat, 4), round(lon, 4) FROM positions WHERE pubkey = ? ORDER BY last_at DESC, id DESC", k)
+places.record(A, K["Carol"], 45.10, 10.10, "advert")
+FA.heard_sent.clear(); FA.heard(K["Carol"], "Carol"); pump()
+ok(pos(B, K["Carol"]) == [("via One", 45.1, 10.1)], "One's place for Carol reaches Two with HEARD (via One)", pos(B, K["Carol"]))
+FB.heard_sent.clear(); FB.heard(K["Carol"], "Carol"); pump()
+ok(pos(A, K["Carol"]) == [("advert", 45.1, 10.1)], "a place a peer passed on isn't sent back (no echo)", pos(A, K["Carol"]))
+LXP = "lxmf:" + "cd" * 16
+places.record(B, LXP, 45.20, 10.20, "sideband")
+FB.heard_sent.clear(); FB.heard(LXP, "Ken_p", "rns-net"); pump()
+ok(pos(A, LXP) == [("via Two", 45.2, 10.2)], "a Sideband person's position goes too", pos(A, LXP))
+ok(FA.share_places(pa) and "Places shared with Two: off" in FA.set_share_places("two", False, "t")
+   and not FA.share_places(pa), "peer places Two off (per peer; on by default)")
+places.record(A, K["Carol"], 45.30, 10.30, "telemetry")
+FA.heard_sent.clear(); FA.heard(K["Carol"], "Carol"); pump()
+ok(pos(B, K["Carol"])[0][1:] == (45.1, 10.1), "off: none sent", pos(B, K["Carol"]))
+places.record(B, LXP, 45.40, 10.40, "sideband")
+FB.heard_sent.clear(); FB.heard(LXP, "Ken_p", "rns-net"); pump()
+ok(pos(A, LXP)[0][1:] == (45.2, 10.2), "off: none taken from them either", pos(A, LXP))
+FA.set_share_places("Two", True, "t"); A.set("federation", "share_places", "no", "t")
+ok(FA.share_places(pa), "the per-peer setting wins over [federation] share_places")
+A.unset("peer:two", "share_places", "t")
+ok(not FA.share_places(pa), "without one, [federation] share_places decides")
+A.set("federation", "share_places", "yes", "t")
 # --- expiry, peer del ---
 offline.add("Two")
 FA.send(pa["id"], "TEST", x=3); pump()

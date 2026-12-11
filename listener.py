@@ -478,8 +478,7 @@ async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str, to: str |
             text = telemetry_text(lpp) if to is None else f"{name} " + telemetry_text(lpp)
             gps, mine = gps_from_lpp(lpp), places_of_asker(to) if to else None
             if gps and mine:
-                text += (f" | {places.km_between(mine['lat'], mine['lon'], *gps):.1f}km"
-                         f" {places.bearing(mine['lat'], mine['lon'], *gps)} of you")
+                text += " | from you: " + places.away(mine["lat"], mine["lon"], *gps)
         if to and to.startswith(LXMF_PREFIX):
             engine.enqueue(to, "owner", text, "reply")
         else:
@@ -499,13 +498,12 @@ def places_of_asker(prefix: str) -> dict | None:
 
 
 def place_text(p: dict, mine: dict | None = None) -> str:
-    """lat,long grid, N km DIR of me[, M km DIR of you]."""
+    """lat,long grid[ | from you: N km away at D degrees] | M km DIR of me."""
     out = f"{p['lat']:.5f},{p['lon']:.5f} {p['grid']}"
-    if "km" in p:
-        out += f", {p['km']:.1f}km {p['dir']} of me"
     if mine and (mine["lat"], mine["lon"]) != (p["lat"], p["lon"]):
-        out += (f", {places.km_between(mine['lat'], mine['lon'], p['lat'], p['lon']):.1f}km"
-                f" {places.bearing(mine['lat'], mine['lon'], p['lat'], p['lon'])} of you")
+        out += " | " + places.away(mine["lat"], mine["lon"], p["lat"], p["lon"])
+    if "km" in p:
+        out += f" | {p['km']:.1f}km {p['dir']} of me"
     return out
 
 
@@ -1974,7 +1972,7 @@ async def cmd_peers(mc: MeshCore, msg: dict) -> list[str]:
 
 
 async def cmd_peer(mc: MeshCore, msg: dict) -> str:
-    """peer add TAG <LXMF address> | peer del TAG  (owner)"""
+    """peer add TAG <LXMF address> | peer del TAG | peer places TAG [on|off]  (owner)"""
     a = (msg.get("text") or "").split()[1:]
     by = msg.get("_sender_name", "?")
     if db.state is None:
@@ -1983,7 +1981,12 @@ async def cmd_peer(mc: MeshCore, msg: dict) -> str:
         return fed.add_peer(a[1], a[2], by)
     if len(a) == 2 and a[0].lower() in ("del", "rm", "remove"):
         return fed.del_peer(a[1], by)
-    return "peer add TAG <LXMF address> | peer del TAG. peers lists them."
+    if len(a) == 3 and a[0].lower() == "places" and a[2].lower() in ("on", "off", "yes", "no"):
+        return fed.set_share_places(a[1], a[2].lower() in ("on", "yes"), by)
+    if len(a) == 2 and a[0].lower() == "places":
+        p = fed.peer(a[1])
+        return f"Places shared with {p['tag']}: {'on' if fed.share_places(p) else 'off'}" if p else f"No peer '{a[1][:20]}'."
+    return "peer add TAG <LXMF address> | peer del TAG | peer places TAG on|off. peers lists them."
 
 
 async def cmd_unpark(mc: MeshCore, msg: dict) -> str:

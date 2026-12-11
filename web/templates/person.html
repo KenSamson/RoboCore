@@ -59,7 +59,7 @@
     <tr><td>📍 <b>{{ r.grid }}</b> <a class="small" rel="noreferrer" target="_blank"
           href="https://www.openstreetmap.org/?mlat={{ '%.5f'|format(r.lat) }}&amp;mlon={{ '%.5f'|format(r.lon) }}#map=15/{{ '%.5f'|format(r.lat) }}/{{ '%.5f'|format(r.lon) }}">{{ '%.5f'|format(r.lat) }}, {{ '%.5f'|format(r.lon) }}</a>
           {% if r.alt is not none %}<span class="muted small">· {{ r.alt|int }} m</span>{% endif %}</td>
-      <td class="small">{% if r.km is defined %}{{ '%.1f'|format(r.km) }} km {{ r.dir }}{% endif %}</td>
+      <td class="small">{% if r.km is defined %}{{ '%.1f'|format(r.km) }} km {{ r.dir }} ({{ r.deg }}°){% endif %}</td>
       <td class="small">{{ when(r.first_at) }}{% if r.last_at != r.first_at %} – {{ when(r.last_at) }}{% endif %}</td>
       <td class="small">{{ r.times }}× ({{ r.source }})</td>
       <td class="small">{% if r.moved_km is defined %}{{ '%.1f'|format(r.moved_km) }} km{% endif %}</td></tr>
