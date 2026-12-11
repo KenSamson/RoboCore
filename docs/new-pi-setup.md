@@ -158,7 +158,21 @@ scp $env:TEMP\rns-config radiomanalpha@RoboCore-Two.local:.reticulum/config
 ```
 
 2. Check it has `enable_transport = false` (a plain client) and the dead
-   testnet hosts disabled.
+   testnet hosts disabled. **Remove the `[[LAN server for RoboCore peers]]`
+   block** from the copy (only RoboCore-One listens) and, if the new Pi is
+   on the home network, add a direct link to One instead (X5; the home
+   Wi-Fi drops the multicast `AutoInterface` needs, so leave that off):
+
+```
+  [[LAN link to RoboCore-One]]
+    type = TCPClientInterface
+    interface_enabled = true
+    target_host = RoboCore-One.local
+    target_port = 4242
+```
+
+   Check after step 3: `.venv/bin/rnstatus` shows it Up, and on One the
+   LAN server shows one more client.
 3. **(you)** `sudo bash ~/RoboCore/systemd/install_rnsd.sh` (service +
    passwordless restart rule). Check: `.venv/bin/rnstatus`. rnsd doesn't
    need the radio, so this can be done before it arrives; its first start

@@ -1448,7 +1448,8 @@ internet.
 - **Internet peers work now**: on the new Pi, follow
   [new-pi-setup.md](new-pi-setup.md) (Reticulum with the public TCP
   nodes), then `peer add` on both sides. Nothing from Cloudflare.
-- **Home-network peers**: add Reticulum's `AutoInterface` on each Pi's
+- **Home-network peers** (built 2026-12-10 as a direct TCP link instead,
+  see the X5 row; the router drops AutoInterface's multicast): add Reticulum's `AutoInterface` on each Pi's
   `~/.reticulum/config` (the owner edits; it's outside git) so bots on
   the same LAN find each other directly: faster, and federation keeps
   working when the internet is down. The TCP nodes stay for everyone
@@ -1484,7 +1485,7 @@ new-pi-setup.md when it happens.
 | X2 | domain, tunnel, `cloudflared` service, Access on the admin host; `check_live.sh` learns about `cloudflared` (running, connected, memory, tunnel setting) — **check and guide built 2026-12-10** ([cloudflare-setup.md](cloudflare-setup.md)) | buy the domain, make the tunnel and Access app in the dashboard, run the install commands I give (sudo), put the token in `secrets/` |
 | X3 | turn on: `tunnel yes`, `outside public` first, then `members`, then `admin_host` — **2026-12-10: `public` + admin host live and tried from a phone; `members` on the same day** | try each from a phone off Wi-Fi |
 | X4 | `partner` trust level for peers run by others | — |
-| X5 | `AutoInterface` for home-network peers | edit `~/.reticulum/config` on each Pi (I give the lines) |
+| X5 | home-network peers — **done 2026-12-10, differently**: the home Wi-Fi drops `AutoInterface`'s multicast, so One runs a LAN `TCPServerInterface` (wlan0:4242) and Two connects to it; 1 hop each way (new-pi-setup.md §8) | nothing (done over SSH) |
 | X6 | later: verify the Access JWT | Access team name and AUD tag |
 
 X1 is safe to deploy before X2: with `[web] tunnel` = no nothing changes.

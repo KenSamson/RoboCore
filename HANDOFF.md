@@ -268,7 +268,14 @@ Cloudflare-account passkey or email code); `[web] outside public`,
 host (Access, password, mesh code) and opened Me, STATREPs, Owner. **`outside members` on since 2026-12-10 ~15:50**: anyone
 with a web account signs in on the public host (password + mesh code;
 STATREP detail and owner pages stay on the admin host). Next if wanted:
-X4 partner peers; X5 AutoInterface; X6 Access JWT check.
+X4 partner peers; X6 Access JWT check.
+**X5 done (2026-12-10):** the home Wi-Fi drops the multicast that
+Reticulum's `AutoInterface` uses (tested: ff12 groups never arrive,
+ff02::1 does), so instead One's `~/.reticulum/config` has a
+`TCPServerInterface` on wlan0 port 4242 and Two a `TCPClientInterface` to
+`RoboCore-One.local:4242`. Both bots now reach each other in 1 hop over
+the LAN; the public TCP nodes stay for everyone else and as a fallback.
+Backups of the old configs: `~/.reticulum/config.bak-2026-12-10-x5`.
 
 ## 7y. Action item (owner, 2026-12-10): post to rooms and channels from the web
 
