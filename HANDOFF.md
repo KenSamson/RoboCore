@@ -281,7 +281,7 @@ Backups of the old configs: `~/.reticulum/config.bak-2026-12-10-x5`.
 
 **Designed 2026-12-10: spec §22.13** (the web queues a request in
 `web_actions`, the listener runs it through the mesh code paths; channels
-off per channel by default, airtime limits; 4 questions for the owner;
+off per channel by default, airtime limits; owner's answers recorded in §22.13.5;
 build T1-T4). Not built. The points it settles:
 
 - **Rooms**: the same rules as `>ROOM text`: members only, read-only and

@@ -1542,9 +1542,8 @@ New table (state DB, schema v13; the listener migrates):
   they aren't in). Shared rooms from the other bot: posting works; their
   history isn't on this bot, so the page says "read it with
   `last net@Two` on the mesh" (v2: ask the home bot).
-- **How it looks to others**: exactly like a mesh post,
-  `[net] Ann: text`. The log records `via web`. (Owner may prefer a
-  marker such as `Ann (web)`; see questions.)
+- **How it looks to others** (owner, 2026-12-10): marked as web,
+  `[net] Ann (web): text`; the log records `via web` too.
 - Length: as over the mesh, long posts become numbered parts (at most
   `[room:X] max_parts`); the form shows a byte counter (no JavaScript
   needed for the limit itself: the server refuses with the reason).
@@ -1559,21 +1558,22 @@ be recalled, and it uses airtime. So it's more guarded than rooms.
   Owners turn it on from the Channels and rooms page (like recording).
 - **Who**: users and owners who are members of that channel (private
   channels: the members list; hashtag / public: anyone the bot knows as
-  a user). Sideband people can't post in channels over LXMF today; from
-  the web they could, since the bot posts for them. Owner's call.
-- **What goes on air**: `Ann: text` from the bot's radio (the radio puts
-  its own name first, so others see `RoboCore-One: Ann: text`). At most
+  a user). **Sideband people may post too** (owner, 2026-12-10): they
+  can't post in channels over LXMF, but from the web the bot posts for
+  them.
+- **What goes on air**: `Ann (web): text` from the bot's radio (the radio
+  puts its own name first, so others see `RoboCore-One: Ann (web): text`). At most
   130 bytes in all, one post, no parts; longer is refused with the
   count.
 - **Airtime limits**: per person `[web] chan_posts_per_hour` (default
   10) and at least `[web] chan_post_gap_s` (60) between their posts; per
   channel the bot waits at least `[channel:X] web_gap_s` (20) between
   any two web posts. Over the limit: refused with when to try again.
-- **Reading a channel on the web** (`/talk/channel/NAME`): only what the
-  bot *recorded* (logged channels), as on the owners' history page;
-  unrecorded channels show none of their text, not even the in-memory
-  playback that `last` gives over the mesh (a web page is easier to
-  leave open or screenshot, so the stricter rule; owner may relax it).
+- **Reading a channel on the web** (`/talk/channel/NAME`; owner,
+  2026-12-10): **the same as `last NAME` over the mesh** for that person,
+  including the in-memory text of unrecorded channels, and private
+  channels only for their members. (The owners' history page, 22.12-era,
+  stays recorded-only: that's owners reading channels they may not be in.)
 - Logged as an `out` channel event with `via web` and the person, like
   the bot's own channel posts (text only if the channel is logged).
 
@@ -1587,17 +1587,12 @@ be recalled, and it uses airtime. So it's more guarded than rooms.
 - The listener refuses a web action for anyone who is blocked, has no
   account, or whose web session has ended in between.
 
-#### 22.13.5 Questions for the owner
+#### 22.13.5 Owner's answers (2026-12-10)
 
-1. Room posts from the web: look exactly like mesh posts
-   (`[net] Ann: text`), or carry a marker (`[net] Ann (web): text`)?
-2. Channel posts from the web: allowed for Sideband people too (they
-   can't post to channels any other way)?
-3. Reading channels on the web: recorded text only (proposed), or the
-   same as `last` over the mesh (includes the in-memory text of
-   unrecorded channels)?
-4. Should people be able to join and leave rooms from the web in the
-   first version, or later?
+1. Room posts from the web carry a marker: `[net] Ann (web): text`.
+2. Sideband people may post to channels from the web.
+3. Channels on the web read the same as `last` over the mesh.
+4. Join / leave from the web: later (T4).
 
 #### 22.13.6 Build order
 
