@@ -302,7 +302,7 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | you | `status` | includes `db NNM` |
 | [ ] | you | Sideband (telemetry on): any message, then `where` | `You (sideband ...): lat,long grid, N km DIR of me`; One's/Two's lxmf.log: `position from ...'s Sideband kept` |
 | [ ] | you | Sideband: `where RadioManAlpha` | your radio's last place with lat/long, from the bot and from you (your phone); then `RadioManAlpha Telemetry: ... | N km DIR of you` on Sideband |
-| [ ] | you | `group` to One and to Two (radio or Sideband) | both: `Group RoboCore-Fed0 (id ...)`, same id, peer `ok` |
-| [ ] | you | web System page on One | "in group RoboCore-Fed0", Two ✅ RoboCore-Fed0, no change form (peers exist) |
+| [x] | you | `group` to One and to Two (radio or Sideband) | both: `Group RoboCore-Fed0 (id ...)`, same id, peer `ok` |
+| [x] | you | web System page on One | "in group RoboCore-Fed0", Two ✅ RoboCore-Fed0, no change form (peers exist) |
 | [ ] | you | Sideband to **Two**: `where RadioManAlpha` (your radio is heard only by One) | your radio's place `via One` (within 30 min of One hearing you), `N km away at D degrees` from your phone |
 | [ ] | you | `peer places Two off` on One, advert from your radio, wait 30 min, `where RadioManAlpha` to Two | Two still shows the older place (none new taken); `peer places Two on` again |
