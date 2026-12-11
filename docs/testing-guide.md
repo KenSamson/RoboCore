@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 1154 cases with simulated radios and throwaway databases; **regression** tier by default (1133 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 1157 cases with simulated radios and throwaway databases; **regression** tier by default (1136 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -26,8 +26,8 @@ The cases come in two tiers (owner's ask, 2026-12-11):
 
 | Tier | Command | What runs | When |
 |---|---|---|---|
-| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 1133 cases, ~2 min on the PC | before every small deploy |
-| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 1154 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
+| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 1136 cases, ~2 min on the PC | before every small deploy |
+| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 1157 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
 
 Full-only right now: test_engine sections 3-4 (a stale reply dropped on
 resume, a late ACK unparking someone, send errors walking the retry
@@ -112,7 +112,7 @@ ok   test_engine      32/32  (16s)  1 section(s) full only
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-1078/1133 cases passed in 20 suites (regression, 128s); FAILED: test_rooms
+1078/1136 cases passed in 20 suites (regression, 128s); FAILED: test_rooms
 Not run (full only): 1 section(s). python tests/run_tests.py --full runs everything.
 ```
 
@@ -121,8 +121,8 @@ Not run (full only): 1 section(s). python tests/run_tests.py --full runs everyth
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
 - The total line says which tier ran and how long it took. All good =
-  `1079/1133 cases passed in 20 suites (regression, ...)`, or with `--full`
-  `1082/1154 cases passed in 20 suites (full, ...)` (the counts grow as
+  `1079/1136 cases passed in 20 suites (regression, ...)`, or with `--full`
+  `1082/1157 cases passed in 20 suites (full, ...)` (the counts grow as
   tests are added; they're in [HANDOFF.md](../HANDOFF.md)). After a
   regression run, the next line says what was left for `--full`.
 
@@ -160,7 +160,7 @@ something fails.
 | `test_profiles` | 38 | `me`, `set`, `whois`, sharing; field types (grid, number, choice, multi), web-only fields refused over the mesh, private-by-default fields |
 | `test_sync` | 27 | never a bot's own changes sent back to it; the replication core (backlog B3 F1), three bots on a fake wire: nothing goes without a federation group, then it all does; a change reaches every peer, applied once (also when sent twice); an unknown kind kept and passed on, applied once the bot learns it; refused while the clock isn't synced; a bot off for 10 days catches up all 40 changes in order, in batches; the per-peer byte budget per minute; One-Three cut: One's change reaches Three through Two; out of order: `high` waits for the gap; a trimmed log: "needs a full sync" logged, nothing half-sent; a bot in another group gets nothing; the `sync` status |
 | `test_settings` | 41 | group settings, profiles and STATREPs (backlog B3 F3, F4, F5), bots on a fake wire: which settings are the group's and which a bot's own; before a group a change waits (marked); changing a marked setting again still saves; once in a group they're shared; the merge dry run reports settings, then both agree (questions too); after it, changes travel however they're made (a command, sqlite by hand): STATREP settings, questions added/changed/deleted, room defaults, profile fields; a bot's own settings stay; both changed: the later wins, also when the peer's arrives before ours was sent; clock not synced: waits, then goes; the audit's settings area; a new bot gets the group's settings; profiles (F4): set FIELD on One reaches every bot (the person made where new), the reply says anyone in the group sees it, visibility and new values travel, clear and forget me remove it everywhere, the audit's profiles area brings back a field a bot never got, the merge covers profiles; STATREPs (F5): `st y` on Two reaches One and Three with its group id, `statreps` on One lists it, a report being answered waits until quiet then goes whole, the question flow stays on the bot asked, expected-reporter changes travel, a web report by someone not signed in travels by name and its deletion too, the audit's statreps area brings lost reports back, the merge covers STATREPs |
-| `test_grouprooms` | 46 | rooms, web accounts, heard and places group-wide (backlog B3 F6, F7, F8), two bots on a fake wire with real delivery queues: posts get a group id (origin:number); `group merge` keeps each person's higher room role; in a group M4 proxy rows go and a same-group ROOM_OFFER is ignored; `rset federate` says it's for peers outside; `group merge` joins two same-name rooms (posts in time order, all members); one bot delivers (the one that heard the person last), the author gets no copy; read positions merge, so nothing read via One is replayed by Two and back; a person who moved gets what nobody gave them (catch-up); posts made while cut off merge in time order; leave, password (hash), read-only, bans, `[room:NAME]` settings and new rooms travel; the audit brings back a lost membership; the merge covers rooms and posts; web accounts (F7): an invitation on One is on Two, a password set on One signs in on Two, a change on Two works on One (the old one doesn't), a lock or disable on one bot holds on the other, sessions stay per site, the merge report shows the username, never the hash; heard (F8): One hears someone, Two has it in fed_heard with no HEARD message, the place as via One (share_places yes; off: none sent), group_heard the same on both, the audit brings it back after loss |
+| `test_grouprooms` | 49 | rooms, web accounts, heard and places group-wide (backlog B3 F6, F7, F8); at the end every shared key and audit area the same on both bots, two bots on a fake wire with real delivery queues: posts get a group id (origin:number); `group merge` keeps each person's higher room role; in a group M4 proxy rows go and a same-group ROOM_OFFER is ignored; `rset federate` says it's for peers outside; `group merge` joins two same-name rooms (posts in time order, all members); one bot delivers (the one that heard the person last), the author gets no copy; read positions merge, so nothing read via One is replayed by Two and back; a person who moved gets what nobody gave them (catch-up); posts made while cut off merge in time order; leave, password (hash), read-only, bans, `[room:NAME]` settings and new rooms travel; the audit brings back a lost membership; the merge covers rooms and posts; web accounts (F7): an invitation on One is on Two, a password set on One signs in on Two, a change on Two works on One (the old one doesn't), a lock or disable on one bot holds on the other, sessions stay per site, the merge report shows the username, never the hash; heard (F8): One hears someone, Two has it in fed_heard with no HEARD message, the place as via One (share_places yes; off: none sent), group_heard the same on both, the audit brings it back after loss |
 | `test_load` | 18 | **full tier only** (backlog B3 F9): three bots, 100 people, a busy week (people heard, roles, profiles, STATREPs, room posts and deliveries, settings, web accounts) on a fake wire; bytes per day written down (about 1.7 MB a day for 100 people); everything the same on all three, area by area; no errors logged; then Two wiped and rebuilt (new database, same address): joins by itself, the change log held back until its one full sync, holds exactly what the others hold (a post made while it was down too), changes flow both ways afterwards, the next nightly audit is clean. The owner's runbook: docs/rebuild-a-bot.md. About 45 s |
 | `test_stats` | 16 | usage counters (log DB v3): `stats_daily` by day/kind/transport/name, the command word on command events (`(text)` for free text, never arguments), unlogged channels counted, LXMF commands, the v3 backfill of older events |
 | `test_statrep` | 64 | STATREP: who sees where (never the exact spot over the mesh), `me` with the current STATREP, `st`/`ok`, the step-by-step conversation (required two, `stop`, `-`, `back`, timeout, guests, rooms), `same`, by number, `statreps`/`statrep NAME`/`missing`, tags, the owner's STATREP call and its reminders |

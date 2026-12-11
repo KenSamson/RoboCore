@@ -149,7 +149,7 @@ class GroupRooms:
             return False
         self.sql.execute("UPDATE rooms SET pw_hash = ?, pw_salt = ?, invite_only = ?, read_only = ?, max_members = ?,"
                          " ttl_s = ?, closed_at = ?, created_by = COALESCE(?, created_by),"
-                         " created_at = MIN(created_at, COALESCE(?, created_at)) WHERE id = ?",
+                         " created_at = COALESCE(?, created_at) WHERE id = ?",
                          (v.get("pw_hash"), v.get("pw_salt"), int(bool(v.get("invite_only"))), int(bool(v.get("read_only"))),
                           v.get("max_members"), v.get("ttl_s"), v.get("closed_at"), self._uid(v.get("by")),
                           v.get("created_at"), rid))
@@ -179,8 +179,9 @@ class GroupRooms:
         role = v.get("role") if v.get("role") in ("owner", "member", "reader") else "member"
         self.sql.execute("INSERT INTO room_members (room_id, user_id, role, muted_until, left_at, joined_at)"
                          " VALUES (?, ?, ?, ?, ?, COALESCE(?, unixepoch())) ON CONFLICT(room_id, user_id) DO UPDATE SET"
-                         " role = excluded.role, muted_until = excluded.muted_until, left_at = excluded.left_at",
-                         (rid, uid, role, v.get("muted_until"), v.get("left_at"), v.get("joined_at")))
+                         " role = excluded.role, muted_until = excluded.muted_until, left_at = excluded.left_at,"
+                         " joined_at = COALESCE(?, joined_at)",   # all of the shared value, or the copies never agree
+                         (rid, uid, role, v.get("muted_until"), v.get("left_at"), v.get("joined_at"), v.get("joined_at")))
         return True
 
     def _member_proposed(self):

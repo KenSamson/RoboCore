@@ -5,7 +5,10 @@ internet through a Cloudflare Tunnel (spec §22.12). The code side (X1)
 is already on the Pi and changes nothing until the settings below say so.
 
 `DOMAIN` below is the owner's domain (kept out of this public repo).
-**Only RoboCore-One is on it** (owner, 2026-12-10). Its two names, both
+**RoboCore-One and RoboCore-Zero are on it** (One since 2026-12-10, Zero
+since 2026-12-11; both stay live, owner's choice). One's tunnel was made in
+the dashboard (steps 1-6 below); Zero's from the Pi itself ("Another Pi",
+at the end), with no token copied anywhere. One's original setup: Its two names, both
 under the one domain and both covered by Cloudflare's free certificate:
 `one.DOMAIN` (everyone) and `one-admin.DOMAIN` (owners, behind
 Cloudflare Access). Other Pis stay home-network only; they federate with
@@ -110,3 +113,76 @@ Optional: signed-out STATREPs from outside (spam risk; capped at 30 a day):
   in the dashboard. Leave `[web] tunnel yes` until `cloudflared` is gone.
 - Logs: `journalctl -u cloudflared -n 50`; the bot's own: `logs/web.log`
   ("outside refused ..." lines, visitor addresses).
+
+## Another Pi (done for RoboCore-Zero, 2026-12-11)
+
+Each Pi gets its **own tunnel** and its own two names, `NAME.DOMAIN` and
+`NAME-admin.DOMAIN`; the free plan allows several. This way is run from
+the Pi's shell (the assistant can do it where it has passwordless sudo),
+and the tunnel's credentials are made on the Pi and never shown anywhere.
+
+1. On the Pi, as for One: `./set_config.py web tunnel yes --new`,
+   `./set_config.py web outside off --new`.
+2. Install `cloudflared` from Cloudflare's package source:
+
+```bash
+sudo mkdir -p --mode=0755 /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
+sudo apt-get update && sudo apt-get install -y cloudflared
+```
+
+3. `cloudflared tunnel login` prints a `dash.cloudflare.com/argotunnel...`
+   link. Open it in a browser signed in to Cloudflare, pick DOMAIN,
+   **Authorize**. `~/.cloudflared/cert.pem` appears on the Pi. It lets
+   that Pi make tunnels and DNS names on DOMAIN: keep it there, never
+   print or copy it.
+4. The tunnel and its config (NAME is `zero` for Zero). `tunnel create`
+   prints the tunnel id and writes `~/.cloudflared/<id>.json`:
+
+```bash
+cloudflared tunnel create robocore-NAME
+sudo mkdir -p /etc/cloudflared
+sudo install -m 600 ~/.cloudflared/<id>.json /etc/cloudflared/<id>.json
+sudoedit /etc/cloudflared/config.yml        # the five settings below
+sudo cloudflared --config /etc/cloudflared/config.yml tunnel ingress validate
+cloudflared tunnel route dns robocore-NAME NAME.DOMAIN
+```
+
+   `/etc/cloudflared/config.yml`:
+
+```yaml
+tunnel: <id>
+credentials-file: /etc/cloudflared/<id>.json
+no-autoupdate: true
+ingress:
+  - hostname: NAME.DOMAIN
+    service: http://127.0.0.1:8080
+  - hostname: NAME-admin.DOMAIN
+    service: http://127.0.0.1:8080
+  - service: http_status:404
+```
+
+5. **Access before the admin name exists** (dashboard, Zero Trust):
+   Access controls, Applications, Create new application, Self-hosted.
+   Subdomain `NAME-admin`, domain DOMAIN, **Add existing policy**:
+   `owners` (the same reusable policy One's uses), name `NAME-admin`,
+   session 24 h, Create. Then
+   `cloudflared tunnel route dns robocore-NAME NAME-admin.DOMAIN`.
+6. Start it and open it up:
+
+```bash
+sudo cloudflared --config /etc/cloudflared/config.yml service install
+./set_config.py web admin_host NAME-admin.DOMAIN --new
+./set_config.py web outside members
+```
+
+7. Check from outside (`curl` from anywhere, or a phone off Wi-Fi):
+   `https://NAME.DOMAIN/` shows "Home - RoboCore-NAME";
+   `https://NAME.DOMAIN/owner` is refused (403);
+   `https://NAME-admin.DOMAIN/` goes to Cloudflare's sign-in first.
+   `bash check_live.sh`: the "Outside" section all ok.
+
+Undo: `sudo cloudflared service uninstall`, `cloudflared tunnel delete
+robocore-NAME`, then delete the two DNS names and the Access application
+in the dashboard.

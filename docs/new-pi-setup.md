@@ -8,6 +8,11 @@ says how to fix anything missing.
 Steps marked **(you)** need your sudo password, your phone app or physical
 access; the rest the assistant can do over SSH once step 3 is done.
 
+**Tried in full on RoboCore-Zero (2026-12-11)**, a Pi 5 with an NVMe disk
+and the desktop OS, done by the assistant over SSH with passwordless sudo
+while the owner was out: OS check to bot on the internet in about 25
+minutes. The notes marked *Zero:* are what that run learned.
+
 Write-up of RoboCore-One's own setup: [SESSION_NOTES.md](../SESSION_NOTES.md)
 ("One-time setup" and "What's set up on the Pi").
 
@@ -15,6 +20,10 @@ Write-up of RoboCore-One's own setup: [SESSION_NOTES.md](../SESSION_NOTES.md)
 
 - Raspberry Pi Zero 2 W (RoboCore-One's model; any 64-bit Pi should do),
   a good 5 V power supply, a microSD card (RoboCore-One: 128 GB, 4% used).
+- Or a **Raspberry Pi 5** with an NVMe disk (RoboCore-Zero: 16 GB, 1 TB):
+  much faster (pip install, the LXMF stamp, tests), and an NVMe disk
+  doesn't wear out from logging the way a microSD card can. The desktop
+  OS is fine; the steps are the same.
 - A MeshCore **companion radio with USB firmware** (not BLE, not a
   repeater/room-server build), on a USB data cable.
 - This Windows PC (repo, SSH key) and the MeshCore app on RadioManAlpha.
@@ -45,6 +54,11 @@ sudo usermod -aG dialout radiomanalpha     # serial port access; a user made by 
 ```
 
 Optional: Raspberry Pi Connect for a browser shell (RoboCore-One has it).
+
+*Zero:* a fresh desktop image was already fully up to date and its user
+already in `dialout`; the commands are harmless to run anyway. With
+passwordless sudo the assistant runs them as `sudo -n env
+DEBIAN_FRONTEND=noninteractive apt-get ...`.
 
 ## 3. SSH from the PC
 
@@ -112,6 +126,9 @@ The seed already carries RoboCore-One's choices (`public_commands` =
 `ttl_days` 15, `[contacts]` defaults, owner `0ef56ae89e98` in
 `allowed_senders` and `report_to`). Then set what must differ per bot:
 
+*Zero:* the federation tag defaults to the hostname's last part
+(`RoboCore-Zero` -> `Zero`), so nothing to set for federation.
+
 ```bash
 ./set_config.py bot tag R2                        # short and unique per bot (federation, later)
 ./show_config.py                                  # look it over
@@ -157,6 +174,10 @@ ssh radiomanalpha@RoboCore-Two.local "mkdir -p ~/.reticulum"
 scp $env:TEMP\rns-config radiomanalpha@RoboCore-Two.local:.reticulum/config
 ```
 
+   *Zero:* simpler to copy **Two's** config instead: it already has no
+   LAN server block and has the link to One. Over SSH, PC in the middle:
+   `ssh Two 'cat ~/.reticulum/config' | ssh NEW 'mkdir -p ~/.reticulum && cat > ~/.reticulum/config'`.
+
 2. Check it has `enable_transport = false` (a plain client) and the dead
    testnet hosts disabled. **Remove the `[[LAN server for RoboCore peers]]`
    block** from the copy (only RoboCore-One listens) and, if the new Pi is
@@ -178,14 +199,16 @@ scp $env:TEMP\rns-config radiomanalpha@RoboCore-Two.local:.reticulum/config
    need the radio, so this can be done before it arrives; its first start
    creates the node's own identity in `~/.reticulum/storage`.
 4. LXMF bot: settings, identity, service. The addresses are the owner's
-   (ask; they are not in git):
+   (not in git). *Zero:* the assistant copied One's two values straight
+   from One's database into the new Pi's `set_config.py` over SSH,
+   without printing them; the display name is the Pi's name:
 
 ```bash
 ./set_config.py lxmf propagation_node <node hash> --new
 ./set_config.py lxmf owner_address <owner's Sideband address> --new
 ./set_config.py lxmf display_name RoboCore-Two --new
 .venv/bin/python lxmf_send.py --show      # makes secrets/lxmf_identity, prints the bot's address
-.venv/bin/python lxmf_send.py --announce  # first time: ~2 min one-time proof-of-work stamp
+.venv/bin/python lxmf_send.py --announce  # first time: one-time proof-of-work stamp (~2 min on a Zero 2 W, 29 s on a Pi 5)
 ```
 
 5. **(you)** `sudo bash ~/RoboCore/systemd/install_lxmf.sh` (service
@@ -197,7 +220,10 @@ scp $env:TEMP\rns-config radiomanalpha@RoboCore-Two.local:.reticulum/config
 
 ```bash
 bash ~/RoboCore/systemd/install_cron.sh    # 03:30 every night, keeps 30, log in logs/backup.log
+.venv/bin/python backup_db.py --keep 30 >> logs/backup.log 2>&1   # the first one now
 ```
+
+Without that first run `check_live.sh` reports "no backups" until 03:30.
 
 ### Off-Pi backups (optional, needs a second Pi)
 
@@ -244,15 +270,52 @@ that a backup arrived in the last 2 days.
 
 ## A Pi with no radio yet
 
-Do steps 1–4, 6–9 (`--no-start` in step 7), skip 5, 10, 11. `check_setup.sh`
+Do steps 1–4, 6–9 (`--no-start` in step 7), skip 5, 10, 11; 12 and 13
+work without a radio. `check_setup.sh`
 then reports only the radio and the bot service as missing. To have it
 answer LXMF commands meanwhile, enable the listener anyway
 (`sudo systemctl enable --now robocore-listener`; RoboCore-Two runs like
 this). When the radio arrives: plug it in (a running listener connects by
-itself), step 5 with the listener stopped, steps 10–12. (RoboCore-Two was
+itself), step 5 with the listener stopped, then 10, 11 and 14. (RoboCore-Two was
 set up this way on 2026-12-09.)
 
-## 12. Check
+## 12. Join the federation group
+
+Any time after step 8 (the bot needs `robocore-lxmf` running; no radio
+needed). Each pair of bots adds the other once, both ways. By DM from an
+owner: on every bot already in the group `peer add NEW <new bot's LXMF
+address>`, and on the new bot `peer add TAG <address>` for each of them.
+(The assistant can do the same over SSH with `Federation.add_peer`, logged
+"via Claude"; the addresses come from each bot's `bots` table and
+`logs/lxmf.log`, and stay out of git.)
+
+Then, by itself:
+
+1. The new bot hears HELLO, **joins the group** ("joined group ... from One").
+2. It sees it has never had a full sync, so it **asks one bot for a full
+   sync first**, and its peers hold back the change log meanwhile
+   ([rebuild-a-bot.md](rebuild-a-bot.md), the rule).
+3. *Zero:* the full sync from One took about a minute (people, profiles,
+   rooms and posts, STATREPs, settings, web accounts, heard).
+
+Check it: run `.venv/bin/python group_digest.py` on **every** bot. The
+lines must be identical (count and digest per area); the last line says
+"audits on". If one area differs, `sync audit PEER` repairs it, or the
+nightly audit will.
+
+## 13. Web pages
+
+```bash
+sudo bash ~/RoboCore/systemd/install_web.sh   # (you) robocore-web on :8080, makes secrets/web_secret
+```
+
+Check from the PC: `http://<Pi's LAN address>:8080/` shows Home. Web
+accounts come from the group, so owners sign in with their usual
+password (a new browser asks for a code, sent over the mesh or LXMF).
+To open it to the internet: [cloudflare-setup.md](cloudflare-setup.md),
+"Another Pi".
+
+## 14. Check
 
 ```bash
 bash ~/RoboCore/check_setup.sh          # expect "0 missing"
@@ -260,6 +323,28 @@ bash ~/RoboCore/check_setup.sh          # expect "0 missing"
 
 Then by DM: `ping`, `status`, `help`, `contacts`. Update CLAUDE.md,
 HANDOFF.md §2 and SESSION_NOTES.md with the new Pi.
+
+*Zero:* `check_setup.sh` then says only the radio is missing, plus "no
+off-Pi copy of backups" (only One copies to Two so far; off-site backups
+are backlog). `check_live.sh`: 0 problems, the radio warning.
+
+## Lessons from RoboCore-Zero (2026-12-11)
+
+- The whole run needed no fixes to the installers: `install_rnsd.sh`,
+  `install_service.sh --no-start` + `systemctl enable --now`,
+  `install_lxmf.sh`, `install_web.sh` and `install_cron.sh` worked as-is on
+  a Pi 5 with the desktop OS.
+- `pip install` once hit "connection broken" on PyPI and retried by
+  itself; check the versions at the end (`pip list | grep -E
+  "meshcore|rns|lxmf"`).
+- Joining the group showed a bug that two bots had carried for a day
+  without anyone noticing: a room member's "joined" time was never
+  overwritten by an incoming copy, so One and Two disagreed for ever
+  (each audit "repaired" it, neither changed). Fixed; and
+  `group_digest.py` now makes such differences easy to see.
+- Logging and the SD card: on the Zero 2 W bots (microSD) the persistent
+  journal and the logs are the main writes; see the backlog item on
+  keeping logs in RAM. An NVMe Pi 5 doesn't need it.
 
 ## What's deliberately *not* copied from RoboCore-One
 

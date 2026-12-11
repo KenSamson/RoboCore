@@ -315,7 +315,11 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | you | once Two (or Zero) has robocore-web: sign in on its pages with your One web password; change the password there, sign in on One's with the new one | same account on both; a new browser still asks for a code on each site |
 | [ ] | you | after someone is heard by One's radio (an advert or DM), send `where NAME` to Two | Two names One as where they were heard, with the place if they share one |
 | [ ] | you | the morning after the F9 deploy: `sync` on One and on Two | each shows "full sync MM-DD" and every peer ok (One and Two count from their last audit at the upgrade, then renew monthly) |
-| [ ] | you | when Zero is set up: follow docs/rebuild-a-bot.md path C, then `sync` on Zero | "full sync from ... started", then "full sync MM-DD"; spot checks the same as on One |
+| [x] | assistant | when Zero is set up: follow docs/rebuild-a-bot.md path C, then `sync` on Zero | done 2026-12-11: joined the group, full sync from One in a minute; `group_digest.py` the same as One's in every area |
+| [ ] | you | Zero by LXMF from Sideband: `ping`, then `sync` and `rooms` | it answers (its address is new: add it in Sideband from its announce); `sync` shows "full sync 12-11" |
+| [ ] | you | phone **off Wi-Fi**: open Zero's public address (`zero.` on your domain) and sign in | Home says RoboCore-Zero; your usual password; the code comes over LXMF/mesh from Zero (Zero has no radio: LXMF only for now) |
+| [ ] | you | Zero's owner address (`zero-admin.`) | Cloudflare's emailed code first, then the bot's sign-in; the Owner pages open |
+| [ ] | you | after the room fix deploy: `group_digest.py` on One, Two and Zero (ask the assistant) | all three identical; One and Two no longer differ in "rooms" |
 | [ ] | you | `allow NAME` on One, then `user NAME` on Two | Two shows them allowed (people are group-wide) |
 | [ ] | you | `group owner add RadioManAlpha` on One, then `group` on Two | "Group owners: RadioManAlpha" on both |
 | [ ] | you | `sync audit` to One, then `sync` | `Audit with Two started...`, then `... Audits: Two ok MM-DD HH:MM.` (no data areas yet: digests only) |

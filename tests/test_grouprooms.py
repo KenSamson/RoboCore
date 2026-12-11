@@ -263,6 +263,14 @@ ok(any(a == CAROL for a, _, _ in members_of("Two", "lxtest")), "the audit's room
    members_of("Two", "lxtest"))
 ok(any(k.startswith("room_post:") for k, *_ in ST["One"].proposed()), "the merge covers rooms and posts")
 
+# --- a record that arrives overwrites all of the shared value (on air 2026-12-11: joined_at kept, copies never agreed) ---
+rid2 = rooms.row(DBS["Two"], "lxtest")["id"]
+DBS["Two"].state.execute("UPDATE room_members SET joined_at = joined_at + 5000 WHERE room_id = ? AND user_id = ?", (rid2, uid("Two", ALICE)))
+DBS["Two"].state.execute("DELETE FROM setting_dirty")
+k = f"room_member:lxtest {ALICE}"
+DBS["One"].state.execute("INSERT INTO setting_dirty (key) VALUES (?) ON CONFLICT DO NOTHING", (k,)); tick(5)
+ok(ST["One"].value(k) == ST["Two"].value(k), "a member record from One overwrites Two's copy, joined time too", (ST["One"].value(k), ST["Two"].value(k)))
+
 # ===== F7: web accounts are the group's =====
 EVE = "e4" * 32
 heard("One", EVE, "Eve", T[0])
@@ -322,6 +330,13 @@ DBS["Two"].state.execute("DELETE FROM group_heard"); DBS["Two"].state.execute("D
 AU["One"].start(FED["One"].peer("Two")["id"]); tick(5, 30)
 ok(DBS["Two"].state.execute("SELECT count(*) FROM fed_heard WHERE user_id IN (?, ?)", (uid("Two", DAVE), uid("Two", FRED))).fetchone()[0] == 2,
    "lost on Two: the audit brings who-heard-whom back", [l for l in LOG[-6:] if "audit" in l])
+
+tick(400)
+keys = {k for t in NAMES for (k,) in DBS[t].state.execute("SELECT key FROM setting_versions")}
+odd = [k for k in sorted(keys) if GS.is_group_key(k) and ST["One"].value(k) != ST["Two"].value(k)]
+ok(not odd, "every shared key reads the same on both bots at the end", odd[:3])
+bad = [n for n in AU["One"].areas if AU["One"].entries(n) != AU["Two"].entries(n)]
+ok(not bad, "...and every audit area matches (keys, versions, content)", bad)
 
 print(f"\n{sum(res)}/{len(res)} passed")
 sys.exit(0 if all(res) else 1)

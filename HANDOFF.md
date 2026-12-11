@@ -1,6 +1,6 @@
 # RoboCore — handoff (state as of 2026-12-09, ~15:35 CST)
 
-**Version 1.0.0** released 2026-12-11 (tag `v1.0.0`; B3 federation as one system done). Next: Zero set-up, web on all three Pis, Cloudflare on Zero too (backlog).
+**Version 1.0.0** released 2026-12-11 (tag `v1.0.0`; B3 federation as one system done). **RoboCore-Zero** set up 2026-12-11: third bot of the group (Pi 5, no radio yet, LXMF only), web pages, and on the internet through its own Cloudflare tunnel (One's stays). Two's web pages wait for one owner sudo command (backlog). `group_digest.py` on each bot shows whether the group's copies agree.
 
 Start here when picking the project up in a new session. It says what
 exists, where it runs, how to work on it safely, what's verified, and
@@ -72,7 +72,7 @@ Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
 **Test without airtime first: `python tests/run_tests.py`** (regression
-tier, 1133 cases, about 2 min; `--full` = all 1154; `--changed` = only the suites for what changed (git), about 2½ min: before
+tier, 1136 cases, about 2 min; `--full` = all 1157; `--changed` = only the suites for what changed (git), about 2½ min: before
 schema/federation changes, releases, or when the owner asks; tiers in
 `tests/tier.py` and the testing guide; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
@@ -370,7 +370,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 1154 cases in 22 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 1157 cases in 22 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs

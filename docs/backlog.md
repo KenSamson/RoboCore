@@ -86,22 +86,35 @@ owner can veto a group setting on their own bot.
   and the Zero set-up, or before.
 
 - **Set up Zero; main web pages on Zero; web on all three Pis** (owner,
-  2026-12-11; talk it through after v1.0.0). Zero is a Pi 5 (16 GB,
-  NVMe, Trixie, user `radiomanalpha`, 192.168.216.82), chosen for its
-  RAM and disk; re-imaged 2026-12-11, nothing set up yet.
-  - Set Zero up as RoboCore (per new-pi-setup.md; bot of the group or web
-    only: decide then; it joins by a full sync first).
-  - The web service (`robocore-web`, `systemd/install_web.sh`) on **all
-    three** Pis (One has it; Two and Zero need it). With F7 the same
-    logins work on every bot's pages.
-  - Cloudflare (owner, 2026-12-11): the free plan allows several tunnels
-    and hostnames, so **One keeps its hostname and Zero gets its own**,
-    both live (a second tunnel with its own token on Zero). Only once Zero
-    is built and running; Two stays home-network only. If that ever
-    can't be done, switch the one hostname to Zero then, not before.
-  - cloudflare-setup.md changed from "only One" to Zero; CLAUDE.md,
-    HANDOFF, system-overview; owner-tests rows (sign in on each bot's
-    pages; the public address reaches Zero).
+  2026-12-11) — **mostly done 2026-12-11** (assistant, owner out walking,
+  go-ahead given): Zero set up per new-pi-setup.md as a bot of the group
+  (no radio yet: LXMF only), joined RoboCore-Fed0 and full-synced from One
+  in a minute; web pages on Zero; its own Cloudflare tunnel with the two
+  names `zero.` and `zero-admin.` (Access: the same `owners` policy as One).
+  One's tunnel and names unchanged; both live. Left:
+  - **Two's web pages**: the code is there; needs the owner's sudo once:
+    `sudo bash ~/RoboCore/systemd/install_web.sh` on Two (home network only).
+  - Zero's radio (when there is one), and an off-Pi copy of Zero's
+    backups (with the Mega item, or Zero <-> Two).
+  - Owner tests (owner-tests.md): sign in on Zero's pages from outside;
+    `zero-admin.` with Cloudflare's code; who's the "main" address to
+    hand out.
+  - Remove Zero's full sudo file when the owner says (One and Two have
+    only the narrow rules).
+
+- **Logs in RAM on the SD-card Pis** (owner, 2026-12-11: "a small ramdisk
+  ... to prevent the flash from getting worn out"; to think about). One
+  and Two run on microSD; Zero is on NVMe and doesn't need it. What
+  writes: `logs/*.log` (listener, lxmf, web, messages), the persistent
+  journal (capped 200 MB, made persistent on purpose so a crash's last
+  minutes survive a reboot), and SQLite (the DBs; WAL). Options: (a)
+  `log2ram` or a tmpfs for `logs/` synced to the card every hour and at
+  shutdown (loses at most an hour of log on a power cut); (b) journald
+  `Storage=volatile` again (loses the crash trail we wanted); (c)
+  fewer writes: drop `messages.log` (the DB has it all), lower log
+  levels. SQLite stays on the card (it is the data). Check first how much
+  is written per day (`/proc/diskstats` or `iostat` over a day) before
+  choosing; a good card writing a few MB a day lasts years.
 
 ## Deferred (owner said "later")
 

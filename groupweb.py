@@ -53,7 +53,7 @@ class GroupWeb:
                          " state, locked_until) VALUES (?, ?, ?, ?, COALESCE(?, unixepoch()), ?, ?, ?)"
                          " ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, pw_hash = excluded.pw_hash,"
                          " pw_set_at = excluded.pw_set_at, invited_by = excluded.invited_by, state = excluded.state,"
-                         " locked_until = excluded.locked_until",
+                         " locked_until = excluded.locked_until, created_at = excluded.created_at",
                          (uid, name, v.get("pw_hash"), v.get("pw_set_at"), v.get("created_at"), v.get("invited_by"),
                           state, v.get("locked_until")))
         return True

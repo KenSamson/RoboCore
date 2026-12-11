@@ -396,3 +396,17 @@ queued outbox sent at once.
   change log (SYNC hold). Owner-started audits always run. Federation
   message ids now sort in the order they were made. Runbook:
   [rebuild-a-bot.md](rebuild-a-bot.md). B3 is done; next: v1.0.0.
+
+- **2026-12-11, Zero joins (first real path C).** Peered both ways over
+  SSH; Zero joined RoboCore-Fed0 from One's HELLO, asked One for a full
+  sync at once (no audits before it, change log held), done in about a
+  minute: heard 1, people 4, profiles 11, room posts 14, room reads 2,
+  rooms 3, settings 47, STATREPs 5, web accounts 1. Comparing all three
+  then showed **One and Two had disagreed on room members for a day**:
+  an incoming member record kept the local `joined_at` (part of the
+  shared value), so each audit "repaired" it and nothing changed. Same
+  gap for a room's `created_at` (kept the earlier) and a web account's
+  `created_at`. Fixed: a record that arrives is written whole. New
+  checks in test_grouprooms: every shared key reads the same on both bots
+  and every audit area matches. New tool `group_digest.py` (one line per
+  area; must be the same on every bot).
