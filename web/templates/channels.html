@@ -9,6 +9,13 @@
     <button class="link small">⏺️ record from now on</button>{% endif %}
 </form>
 {% endmacro %}
+{% macro web_post_form(name, on) %}
+<form method="post" action="{{ url_for('set_web_post') }}" class="record">
+  <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="name" value="{{ name }}">
+  <input type="hidden" name="on" value="{{ 0 if on else 1 }}">
+  <button class="link small">{{ 'turn off' if on else '🌐 allow web posts' }}</button>
+</form>
+{% endmacro %}
 {% block body %}
 <section class="card">
   <h1>💬 Channels and rooms</h1>
@@ -19,7 +26,7 @@
 <section class="card">
   <h2>📻 Channels</h2>
   <table class="list">
-    <tr><th>Channel</th><th>Kind</th><th>Members</th><th>Recorded</th><th>Posts</th><th>Last heard</th></tr>
+    <tr><th>Channel</th><th>Kind</th><th>Members</th><th>Recorded</th><th>Web posts</th><th>Posts</th><th>Last heard</th></tr>
     {% for c in d.channels %}
     <tr class="{{ '' if c.active else 'retired' }}">
       <td><b>{{ c.name }}</b>{% if c.slot is not none %} <span class="muted small">slot {{ c.slot }}</span>{% endif %}
@@ -28,6 +35,7 @@
       <td class="small">{% for via, n in c.members.items() %}{{ n }} {{ via }}{{ ', ' if not loop.last }}{% else %}–{% endfor %}</td>
       <td>{% if c.recorded %}<a href="{{ url_for('chat_history', what='channel', name=c.name) }}">📜 {{ c.n_recorded }} recorded</a>{% else %}🔒 not recorded{% endif %}
         {{ record_form('channel', c.name, c.recorded) }}</td>
+      <td class="small">{{ '🌐 on' if c.web_post else 'off' }}{% if c.slot is not none %}{{ web_post_form(c.name, c.web_post) }}{% endif %}</td>
       <td class="num">{{ c.posts }}</td><td class="small">{{ ago(c.heard) }}</td>
     </tr>
     {% else %}<tr><td class="muted">No channels.</td></tr>{% endfor %}

@@ -54,11 +54,12 @@ import statrep  # noqa: E402
 import webadmin  # noqa: E402
 import webstats  # noqa: E402
 import webauth  # noqa: E402
+import webtalk  # noqa: E402
 from federation import Federation  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
 from robodb import RoboDB, mask_codes  # noqa: E402
 
-NEED_VERSION = 12                      # state DB schema with the web tables
+NEED_VERSION = 13                      # state DB schema with the web tables (13: web_actions)
 SESSION_COOKIE, TRUST_COOKIE = "rc_session", "rc_trust"
 PENDING_S = 10 * 60                    # password OK, waiting for the code
 # next to the data folder: ~/RoboCore/logs on the Pi; a test's own scratch folder in tests
@@ -626,6 +627,63 @@ def create_app() -> Flask:
             flash(webstats.set_recorded(g.db, f.get("what", ""), f.get("name", ""), on, f"{s['name']} (web)"), "good")
         return redirect(url_for("channels"))
 
+    @app.post("/channels/web_post")
+    def set_web_post():
+        """Owners: may people post to this channel from the web (spec 22.13.3)?"""
+        s = need_owner()
+        name = request.form.get("name", "").strip()
+        row = g.db.state.execute("SELECT name FROM channels WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+        if not row:
+            abort(404)
+        name, on = row[0], request.form.get("on") == "1"
+        g.db.set(f"channel:{name}", "web_post", "yes" if on else "no", f"{s['name']} (web)")
+        weblog(f"{s['name']} turned web posts {'on' if on else 'off'} for channel {name}")
+        flash(f"Web posts to {name}: {'on' if on else 'off'}.", "good")
+        return redirect(url_for("channels"))
+
+    # ---------- talk from the web (spec 22.13) ----------
+
+    def need_talker() -> dict:
+        s = need_sign_in()
+        if s["role"] not in ("owner", "user"):
+            abort(403)
+        return s
+
+    @app.get("/talk")
+    def talk():
+        s = need_talker()
+        return render_template("talk.html", s=s, rooms=webtalk.my_rooms(g.db, s["user_id"], s["role"]))
+
+    @app.route("/talk/room/<name>", methods=["GET", "POST"])
+    def talk_room(name: str):
+        s = need_talker()
+        v = webtalk.room_view(g.db, name, s["user_id"], s["role"])
+        if v is None:
+            abort(404)
+        text = ""
+        if request.method == "POST":
+            text = request.form.get("text", "")
+            per_hour = g.db.get_int("web", "room_posts_per_hour", 60)
+            if webtalk.posts_this_hour(g.db, s["user_id"], "room") >= per_hour:
+                flash(f"That's {per_hour} room posts from the web this hour; try again later.", "bad")
+            else:
+                rid, why = webtalk.request(g.db, s["user_id"], "room", v["name"], text)
+                a = webtalk.wait(g.db, rid) if rid else None
+                if a is None:
+                    flash(why, "bad")
+                elif a["state"] == "done":
+                    weblog(f"{s['name']} posted to room {v['name']} from the web")
+                    flash("✓ " + (a["result"] or "Posted."), "good")
+                    return redirect(url_for("talk_room", name=v["name"]))
+                elif a["state"] in ("queued", "running"):
+                    flash("Queued: the bot is busy and will post it shortly.", "good")
+                    return redirect(url_for("talk_room", name=v["name"]))
+                else:
+                    flash(a["result"] or "Not posted.", "bad")
+            v = webtalk.room_view(g.db, name, s["user_id"], s["role"])
+        return render_template("talk_room.html", s=s, v=v, text=text,
+                               max_parts=g.db.get_int(f"room:{v['name']}", "max_parts", 4))
+
     @app.get("/channels/<what>/<path:name>")
     def chat_history(what: str, name: str):
         """Recorded traffic of a logged channel or room (owners). Unlogged ones
@@ -719,10 +777,10 @@ def lan_ok(ip: str | None) -> bool:
 AUDIENCE = {
     "public": {"static", "home", "board", "statrep_form"},
     "members": {"login", "login_code", "setup", "reset", "me", "profile", "statrep_same", "statrep_history",
-                "me_password", "signout_all", "logout"},
+                "me_password", "signout_all", "logout", "talk", "talk_room"},
     "detail": {"matrix", "reports_in", "expect", "enter_for", "review", "link_web"},
     "owner": {"call_change", "delete_web", "people", "person", "person_role", "person_tag", "person_web",
-              "fields", "owner", "seen", "traffic", "channels", "set_recorded", "chat_history", "system",
+              "fields", "owner", "seen", "traffic", "channels", "set_recorded", "set_web_post", "chat_history", "system",
               "settings", "audit"},
 }
 

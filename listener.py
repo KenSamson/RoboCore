@@ -2169,7 +2169,7 @@ async def run_web_action(mc: MeshCore | None, a: dict) -> tuple[str, str]:
     gap = db.get_int("web", "chan_post_gap_s", 60)
     mine = webtalk.sent_by(db, p["id"], now - 3600)
     if len(mine) >= per_hour:
-        return "refused", f"That's {per_hour} channel posts this hour; try again in {(mine[-1] + 3600 - now) // 60 + 1} min."
+        return "refused", f"That's {per_hour} channel posts this hour; try again in {(mine[-1] + 3600 - now + 59) // 60} min."
     if mine and now - mine[0] < gap:
         return "refused", f"Wait {gap - (now - mine[0])} s between channel posts."
     last = webtalk.last_on(db, chan)

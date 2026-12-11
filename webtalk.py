@@ -92,3 +92,51 @@ def last_on(db, channel: str) -> int | None:
     row = db.state.execute("SELECT max(done_at) FROM web_actions WHERE kind = 'channel' AND state = 'done'"
                            " AND target = ? COLLATE NOCASE", (channel,)).fetchone()
     return row[0] if row else None
+
+
+# ---------- what the web pages show (T2) ----------
+
+def my_rooms(db, uid: int, role: str) -> list[dict]:
+    """Rooms on this bot I can post to (owners: every open room), plus the
+    shared rooms from peer bots; each with its newest post time."""
+    rows = db.state.execute(
+        "SELECT r.id, r.name, r.read_only, m.role, (SELECT max(ts) FROM room_posts p WHERE p.room_id = r.id),"
+        " (SELECT count(*) FROM room_members x WHERE x.room_id = r.id AND x.left_at IS NULL)"
+        " FROM rooms r LEFT JOIN room_members m ON m.room_id = r.id AND m.user_id = ? AND m.left_at IS NULL"
+        " WHERE r.home_bot_id IS NULL AND r.closed_at IS NULL ORDER BY r.name", (uid,)).fetchall()
+    out = [{"name": n, "read_only": bool(ro), "my_role": mr, "last": last, "members": cnt, "here": True}
+           for _id, n, ro, mr, last, cnt in rows if mr or role == "owner"]
+    try:
+        far = db.state.execute(
+            "SELECT r.name, b.tag FROM rooms r JOIN bots b ON b.id = r.home_bot_id"
+            " WHERE r.closed_at IS NULL AND b.trust = 'peer' ORDER BY r.name").fetchall()
+    except Exception:
+        far = []
+    out += [{"name": f"{n}@{t}", "read_only": False, "my_role": None, "last": None, "members": None, "here": False}
+            for n, t in far]
+    return out
+
+
+def room_view(db, name: str, uid: int, role: str, limit: int = 50) -> dict | None:
+    """A room's page: None if no such room. Posts only for its members, the
+    same ones `last` gives over the mesh (ban and `playback no` apply)."""
+    import rooms
+    r = rooms.row(db, name)
+    if r is None:
+        far = [x for x in my_rooms(db, uid, role) if not x["here"] and x["name"].lower() == name.lower()]
+        if not far:
+            return None
+        return {"name": far[0]["name"], "here": False, "posts": [], "why": None, "my_role": None,
+                "read_only": False, "total": 0}
+    member = rooms.is_in(db, r["id"], uid)
+    why = None if member else f"You're not in {r['name']}: its posts show here for members. Over the mesh: join {r['name']}"
+    if member:
+        why = rooms.may_play(db, r, uid, "user" if role != "owner" else "owner")
+    posts, total = ([], 0) if why else rooms.playback_rows(db, r, None, limit)
+    return {"name": r["name"], "here": True, "posts": [{"ts": ts, "who": w, "text": t} for ts, w, t in posts],
+            "total": total, "why": why, "my_role": member, "read_only": bool(r["read_only"])}
+
+
+def posts_this_hour(db, uid: int, kind: str) -> int:
+    return db.state.execute("SELECT count(*) FROM web_actions WHERE user_id = ? AND kind = ? AND created_at >= ?",
+                            (uid, kind, int(time.time()) - 3600)).fetchone()[0]

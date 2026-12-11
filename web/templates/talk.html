@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Talk{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>💬 Talk</h1>
+  <p class="muted">Post to a room from here, the same as <code>&gt;room text</code> over the mesh. Members get it
+    as <code>[room] {{ s.name }} (web): text</code>.{% if s.role == 'owner' %} As an owner you see every open room.{% endif %}
+    Joining and leaving rooms is still done over the mesh (<code>rooms</code>, <code>join NAME</code>).</p>
+</section>
+<section class="card">
+  <h2>🚪 Rooms</h2>
+  <table class="list">
+    <tr><th>Room</th><th>Members</th><th>Newest post</th></tr>
+    {% for r in rooms %}
+    <tr>
+      <td><a href="{{ url_for('talk_room', name=r.name) }}"><b>{{ r.name }}</b></a>
+        {% if not r.here %}<span class="badge">🔗 on another bot</span>{% endif %}
+        {% if r.read_only %}<span class="badge">read only</span>{% endif %}
+        {% if r.here and not r.my_role %}<span class="badge">not a member</span>{% elif r.my_role == 'reader' %}<span class="badge">reader</span>{% endif %}</td>
+      <td class="num">{{ r.members if r.members is not none else '' }}</td>
+      <td class="small">{{ ago(r.last) if r.last else '' }}</td>
+    </tr>
+    {% else %}<tr><td class="muted">You aren't in any room yet. Over the mesh: <code>rooms</code>, then <code>join NAME</code>.</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

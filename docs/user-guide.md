@@ -1015,6 +1015,19 @@ also delete spam there: a web name with all its reports, or one report
 (tick the confirm box; it can't be undone; real people's reports can't
 be deleted this way).
 
+**💬 Talk** (users and owners): the rooms you're in. Open one to read
+its newest posts (the same ones `last ROOM` gives you over the mesh) and
+post to it from the box at the bottom. Members get it over the mesh as
+`[room] You (web): text`; long posts go out in numbered parts, and the
+page tells you the result ("✓ Posted to net #42", or why not, such as
+a read-only room). Shared rooms on the other bot (`net@Two`) can be
+posted to; read them with `last net@Two` over the mesh. Joining and
+leaving rooms is still done over the mesh (`join NAME`). At most 60 room
+posts an hour from the web. Posting to channels from the web comes next;
+owners can already allow it per channel on **Channels and rooms**
+(**🌐 allow web posts**; off by default, because a channel post goes out
+on the air to everyone in range).
+
 **🟢 Board** (anyone, no sign-in): everyone's current colour and few
 words, red first, with counts. The details stay with the owners and
 people tagged `statrep` (net control), who also get **🧮 STATREPs**:

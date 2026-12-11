@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ v.name }}{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head">
+    <h1>🚪 {{ v.name }}</h1>
+    <a class="btn ghost small" href="{{ url_for('talk') }}">💬 Talk</a>
+  </div>
+  {% if not v.here %}
+    <p class="muted">This room lives on another bot. Posting from here works; its posts aren't kept on this bot,
+      so read them over the mesh: <code>last {{ v.name }}</code>.</p>
+  {% elif v.why %}
+    <p class="muted">{{ v.why }}</p>
+  {% else %}
+    <p class="muted">The newest {{ v.posts|length }} of {{ v.total }} post(s), oldest first: what <code>last {{ v.name }}</code> gives over the mesh.</p>
+  {% endif %}
+</section>
+{% if v.posts %}
+<section class="card">
+  {% for p in v.posts %}
+  <div class="msg in">
+    <div class="muted small"><b>{{ p.who }}</b> · {{ when(p.ts) }}</div>
+    <div>{{ p.text }}</div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+<section class="card">
+  {% if v.my_role == 'reader' %}
+    <p class="muted">You can read {{ v.name }} but not post.</p>
+  {% elif v.read_only and s.role != 'owner' and v.my_role != 'owner' %}
+    <p class="muted">{{ v.name }} is read-only: only its owners post.</p>
+  {% else %}
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label for="text">Post to {{ v.name }}</label>
+    <textarea id="text" name="text" rows="3" maxlength="1000" required>{{ text }}</textarea>
+    <p class="muted small">Goes out as <code>[{{ v.name.split('@')[0] }}] {{ s.name }} (web): ...</code>. About 110 bytes fit in one
+      mesh message; longer posts go out in numbered parts (at most {{ max_parts }}).</p>
+    <button class="btn">📤 Post</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

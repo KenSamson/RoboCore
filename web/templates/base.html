@@ -17,6 +17,7 @@
     <a href="{{ url_for('board') }}">🟢 Board</a>
     {% if s or g.sess %}
       <a href="{{ url_for('statrep_form') }}">📝 STATREP</a>
+      {% if (s or g.sess).role in ('owner', 'user') %}<a href="{{ url_for('talk') }}">💬 Talk</a>{% endif %}
       {% if can_detail() and admin_link('matrix') %}<a href="{{ admin_link('matrix') }}">🧮 STATREPs</a>{% endif %}
       {% if (s or g.sess).role == 'owner' and admin_link('owner') %}<a href="{{ admin_link('owner') }}">🛠️ Owner</a>{% endif %}
       <a href="{{ url_for('me') }}">👤 {{ (s or g.sess).name }}</a>

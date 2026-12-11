@@ -229,7 +229,8 @@ def channels_rooms(db, days: int = 30) -> dict:
                       "members": dict(members), "logged": _cfg(db, f"channel:{name}", "logged", "yes"),
                       "description": _cfg(db, f"channel:{name}", "description", ""),
                       "posts": chan_n.get(name, 0), "recorded": is_recorded(db, "channel", name),
-                      "n_recorded": recorded_count(db, "channel", name)})
+                      "n_recorded": recorded_count(db, "channel", name),
+                      "web_post": str(db.chan(name, "web_post", "no")).strip().lower() in YES})
     rooms = []
     for rid, name, home, pw, inv, ro, closed in db.state.execute(
             "SELECT r.id, r.name, (SELECT COALESCE(name, tag) FROM bots WHERE id = r.home_bot_id), r.pw_hash IS NOT NULL,"

@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (767 cases in
+**Test without airtime first: `python tests/run_tests.py`** (788 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -280,8 +280,10 @@ Backups of the old configs: `~/.reticulum/config.bak-2026-12-10-x5`.
 ## 7y. Action item (owner, 2026-12-10): post to rooms and channels from the web
 
 **T1 built 2026-12-10** (schema v13 `web_actions`, `webtalk.py`, the
-listener runs them; `tests/test_webtalk.py`); nothing on the web pages yet
-(T2: Talk and room pages, the owners' per-channel `web_post` switch).
+listener runs them; `tests/test_webtalk.py`); **T2 built 2026-12-10**: **💬 Talk** and
+room pages (read as `last`, post box), owners' per-channel
+**🌐 allow web posts** switch. Next: T3 (channel pages: post box with the
+limits, reading as `last`).
 **Designed 2026-12-10: spec §22.13** (the web queues a request in
 `web_actions`, the listener runs it through the mesh code paths; channels
 off per channel by default, airtime limits; owner's answers recorded in §22.13.5;
@@ -338,7 +340,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 767 cases in 13 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 788 cases in 13 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs

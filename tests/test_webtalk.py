@@ -8,7 +8,9 @@ import os, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("ROBOCORE_DATA", tempfile.mkdtemp(prefix="robocore-test-"))
-import asyncio, types, io, contextlib, time
+os.environ["ROBOCORE_SECRETS"] = tempfile.mkdtemp(prefix="robocore-secrets-")
+import asyncio, types, io, contextlib, time, re
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 from meshcore import EventType
 import listener as L
 import webauth, webtalk
@@ -182,6 +184,90 @@ async def main():
     db.state.execute("UPDATE web_actions SET created_at = created_at - 90000 WHERE id = ?", (rid,))
     ok(webtalk.tidy(db) == 1 and webtalk.get(db, rid) is None, "rows older than a day are deleted")
     w = webtalk.wait(db, 999999, timeout=0.1); ok(w is None, "wait on an unknown id: None")
+    await pages(bob, carol, eve)
     task.cancel()
     print(f"\n{sum(res)}/{len(res)} passed")
+async def pages(bob, carol, eve):
+    """T2: the Talk pages through Flask's test client, with the listener
+    running web requests in the background (as on the Pi)."""
+    try:
+        import flask  # noqa: F401
+    except ImportError:
+        print("NOTE flask isn't installed here: page tests skipped (pip install -r requirements.txt)")
+        return
+    from web.app import app
+    app.config["TESTING"] = True
+    async def runner():
+        while True:
+            with contextlib.redirect_stdout(LOGBUF):
+                await L.web_actions_step(mc)
+            await asyncio.sleep(0.05)
+    bg = asyncio.create_task(runner())
+    def client(u):
+        c = app.test_client(); c.set_cookie("rc_session", webauth.start_session(db, u)[0]); return c
+    async def get(c, url): return await asyncio.to_thread(lambda: c.get(url))
+    async def post(c, url, data):
+        page = (await get(c, url)).get_data(as_text=True)
+        m = re.search(r'name="csrf" value="([^"]+)"', page)
+        return await asyncio.to_thread(lambda: c.post(url, data={**data, "csrf": m.group(1) if m else ""}, follow_redirects=True))
+    owner = db.state.execute("SELECT id FROM users WHERE pubkey = ?", (KEYS["Owner"],)).fetchone()[0]; account(owner)
+    cb, cc, ce, co = client(bob), client(carol), client(eve), client(owner)
+    anon = app.test_client()
+    ok((await get(anon, "/talk")).status_code == 302, "Talk without signing in: sent to sign in")
+    db.set_role(KEYS["Eve"], "Eve", "guest", "t")
+    ok((await get(ce, "/talk")).status_code == 403, "a guest with a web account: no Talk")
+    db.set_role(KEYS["Eve"], "Eve", "user", "t")
+    body = (await get(cb, "/talk")).get_data(as_text=True)
+    ok("💬 Talk" in body and "/talk/room/lobby" in body, "Talk lists my room, and the nav has Talk", body[-400:])
+    body = (await get(ce, "/talk")).get_data(as_text=True)
+    ok("/talk/room/lobby" not in body and "aren't in any room" in body, "someone in no room: told how to join", body[-300:])
+    await dm("Owner", "radd back"); await dm("Bob", "join back")
+    await web(bob, "room", "back", "a back-room secret"); await dm("Owner", "leave back")
+    body = (await get(co, "/talk")).get_data(as_text=True)
+    ok("/talk/room/back" in body and "not a member" in body, "owners see every open room, marked if not a member")
+    body = (await get(cb, "/talk/room/lobby")).get_data(as_text=True)
+    ok("hello from the web" in body and "Bob (web)" in body and "<textarea" in body, "a member sees the posts (as last) and a post box")
+    body = (await get(co, "/talk/room/back")).get_data(as_text=True)
+    ok("back-room secret" not in body and "<textarea" in body, "an owner who isn't a member: no posts shown, may still post")
+    ok((await get(cb, "/talk/room/nosuch")).status_code == 404, "unknown room: 404")
+    mark = len(R.sent)
+    r = await post(cb, "/talk/room/lobby", {"text": "posted <b>from</b> a browser"})
+    body = r.get_data(as_text=True)
+    await settle()
+    ok("✓ Posted to lobby #" in body, "posting: the result is shown", body[:600])
+    ok("[lobby] Bob (web): posted <b>from</b> a browser" in got("Carol", mark), "members get it over the mesh", R.sent[mark:])
+    ok("&lt;b&gt;from&lt;/b&gt;" in body and "<b>from</b> a browser" not in body, "the text is escaped on the page")
+    r = await asyncio.to_thread(lambda: cb.post("/talk/room/lobby", data={"text": "no token"}))
+    ok(r.status_code == 400, "a post without its CSRF token is refused")
+    await dm("Owner", "member add lobby Eve reader")
+    body = (await get(ce, "/talk/room/lobby")).get_data(as_text=True)
+    ok("can read lobby but not post" in body and "<textarea" not in body, "a reader: posts, no box")
+    cap = webtalk.posts_this_hour(db, carol, "room") + 1
+    db.set("web", "room_posts_per_hour", str(cap), "t")
+    r = await post(cc, "/talk/room/lobby", {"text": "one too many?"})
+    ok("room posts from the web this hour" not in r.get_data(as_text=True), "under the web hourly cap: fine")
+    r = await post(cc, "/talk/room/lobby", {"text": "two"})
+    ok(f"{cap} room posts from the web this hour" in r.get_data(as_text=True), "over [web] room_posts_per_hour: refused")
+    db.set("web", "room_posts_per_hour", "60", "t")
+    await dm("Owner", "rset lobby readonly on")
+    r = await post(cc, "/talk/room/lobby", {"text": "keep me"})
+    b = r.get_data(as_text=True)
+    ok("read-only" in b, "a refusal is shown", b[:500])
+    await dm("Owner", "rset lobby readonly off")
+    r = await post(cc, "/talk/room/lobby", {"text": "keep me"})
+    # owners' switch on Channels and rooms
+    db.set("channel:#test", "web_post", "no", "t")
+    body = (await get(co, "/channels")).get_data(as_text=True)
+    ok("allow web posts" in body, "Channels and rooms: an 'allow web posts' switch per channel")
+    page = (await get(co, "/channels")).get_data(as_text=True)
+    tok = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = await asyncio.to_thread(lambda: co.post("/channels/web_post", data={"csrf": tok, "name": "#TEST", "on": "1"}, follow_redirects=True))
+    ok("Web posts to #test: on" in r.get_data(as_text=True) and db.chan("#test", "web_post") == "yes", "an owner turns web posts on")
+    aud = db.logdb.execute("SELECT count(*) FROM events WHERE text LIKE '%web_post%'").fetchone()[0]
+    ok(aud >= 1, "the change is in the audit log", aud)
+    r = await asyncio.to_thread(lambda: cb.post("/channels/web_post", data={"csrf": tok, "name": "#test", "on": "0"}))
+    ok(r.status_code in (400, 403) and db.chan("#test", "web_post") == "yes", "a user can't switch it")
+    r = await asyncio.to_thread(lambda: co.post("/channels/web_post", data={"csrf": tok, "name": "nochan", "on": "1"}))
+    ok(r.status_code == 404, "unknown channel: 404")
+    bg.cancel()
 asyncio.run(main())
