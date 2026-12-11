@@ -42,6 +42,20 @@ def _max_marks(a, b) -> dict:
     return out
 
 
+RANK = {"reader": 0, "member": 1, "owner": 2}
+
+
+def _higher_role(mine: dict, theirs: dict) -> dict:
+    """`group merge` joining two copies of a room: a person keeps the higher
+    role they had in either (owner > member > reader); still in if in either."""
+    out = dict(mine)
+    if RANK.get(theirs.get("role"), 1) > RANK.get(mine.get("role"), 1):
+        out["role"] = theirs.get("role")
+    if mine.get("left_at") and not theirs.get("left_at"):
+        out["left_at"] = None
+    return out
+
+
 def _gid(gid: str) -> tuple[str, int]:
     o, _, n = (gid or "").rpartition(":")
     try:
@@ -59,7 +73,8 @@ class GroupRooms:
         gs.register("room", G.Kind("rooms", self._room_value, self._room_write, self._room_proposed,
                                    noun="room", show=lambda v: "(room settings)"))
         gs.register("room_member", G.Kind("rooms", self._member_value, self._member_write, self._member_proposed,
-                                          noun="room member", show=lambda v: f"{v.get('role')}" + (" (left)" if v.get("left_at") else "")))
+                                          noun="room member", show=lambda v: f"{v.get('role')}" + (" (left)" if v.get("left_at") else ""),
+                                          resolve=_higher_role))
         gs.register("room_ban", G.Kind("rooms", self._ban_value, self._ban_write, self._ban_proposed, noun="room ban",
                                        show=lambda v: "lifted" if v.get("lifted_at") else "banned"))
         gs.register("room_post", G.Kind("room posts", self._post_value, self._post_write, self._post_proposed,

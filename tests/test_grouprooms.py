@@ -120,6 +120,8 @@ heard("Two", BOB, "Bob", T[0] - 100)
 print("  ", rooms.create(DBS["One"], "lxtest", uid("One", ALICE), "Alice", []))
 rooms.join(DBS["One"], uid("One", CAROL), "user", "lxtest", None)
 print("  ", rooms.create(DBS["Two"], "lxtest", uid("Two", BOB), "Bob", []))
+heard("Two", ALICE, "Alice", T[0] - 100)
+T[0] += 5; rooms.join(DBS["Two"], uid("Two", ALICE), "user", "lxtest", None)   # later, as a plain member (as on air)
 T[0] += 1; post("One", ALICE, "Alice", "lxtest", "one: first")
 T[0] += 1; post("Two", BOB, "Bob", "lxtest", "two: first")
 DBS["One"].state.execute("UPDATE room_posts SET ts = ?", (int(T[0]) - 30,))   # One's post is older
@@ -128,6 +130,11 @@ ok(len(texts("One", "lxtest")) == 1 and len(texts("Two", "lxtest")) == 1, "apart
 gid1 = DBS["One"].state.execute("SELECT gid FROM room_posts").fetchone()[0]
 ok(gid1 == SY["One"].origin() + ":1", "a post's group id is <origin>:<number>", gid1)
 
+# as on air (2026-12-11): these rooms are older than the v25 triggers, so nothing of them is waiting to be
+# shared; `group merge` is what joins them (a bot that makes rooms apart *after* v25 shares them on joining,
+# last change wins: a known limit, spec 23.5)
+for t in NAMES:
+    DBS[t].state.execute("DELETE FROM setting_dirty WHERE key LIKE 'room%'")
 # --- into one group; the proxies of M4 go ---
 for a, b in (("One", "Two"), ("Two", "One")):
     FED[a].add_peer(b, ADDR[b], "owner")
@@ -146,12 +153,17 @@ ok("Group Fed0 has every room" in FR["One"].set_federate("lxtest", "yes", "owner
    "rset ROOM federate in a group says it's only for peers outside", FR["One"].set_federate("lxtest", "yes", "owner"))
 
 # --- the merge joins the two lxtest rooms ---
+PP["One"].merge_dry_run(lambda t: None); pump(10)
 r = PP["One"].merge(); print('  ', r); pump(30); tick(61, 10)
 ok(texts("One", "lxtest") == texts("Two", "lxtest") == ["one: first", "two: first"],
    "after group merge both bots' lxtest has both posts, in time order", (texts("One", "lxtest"), texts("Two", "lxtest")))
 ok(members_of("One", "lxtest") == members_of("Two", "lxtest") and len(members_of("One", "lxtest")) == 3,
    "...and all the members (Alice, Carol, Bob)", (members_of("One", "lxtest"), members_of("Two", "lxtest")))
 ok(DBS["Two"].state.execute("SELECT 1 FROM room_posts WHERE gid = ?", (gid1,)).fetchone(), "posts keep their group id on the other bot")
+ok((ALICE, "owner", False) in members_of("One", "lxtest") and (ALICE, "owner", False) in members_of("Two", "lxtest")
+   and (BOB, "owner", False) in members_of("One", "lxtest"),
+   "the merge keeps each person's higher room role (Alice owned One's lxtest, joined Two's later as a member)",
+   (members_of("One", "lxtest"), members_of("Two", "lxtest")))
 
 # --- one bot delivers: the one that heard the person last ---
 told_heard("One", "Two", BOB, T[0] - 50); told_heard("Two", "One", CAROL, T[0] - 50); told_heard("Two", "One", ALICE, T[0] - 50)

@@ -53,7 +53,10 @@ class Kind:
     write it, its audit area, and how it merges. merge(local, incoming) ->
     the content to keep; None = last change wins (the default)."""
     def __init__(self, area: str, value, write, proposed=None, merge=None, settle_s: int = 0,
-                 noun: str = "", show=None):
+                 noun: str = "", show=None, resolve=None):
+        # resolve(mine, theirs) -> the value to keep when `group merge` joins two
+        # copies (e.g. the higher room role); None = the later change wins
+        self.resolve = resolve
         self.area, self.value, self.write, self.proposed = area, value, write, proposed
         self.merge, self.settle_s, self.noun, self.show = merge, settle_s, noun or area.rstrip("s"), show
 
@@ -104,6 +107,7 @@ class GroupSettings:
         self.settle_s = STATREP_SETTLE_S
         self.faudit = None
         self.kinds: dict[str, Kind] = {}
+        self._theirs: dict = {}   # the peer's values from the last merge dry run (resolve at merge time)
         self._quiet: dict[str, tuple] = {}
         fsync.on_apply("setting.set", self._apply_change)
         if faudit is not None:
@@ -394,10 +398,19 @@ class GroupSettings:
 
     def bootstrap(self) -> int:
         n, mine = 0, self.fsync.origin()
-        for key, at, o, _ in self.proposed():
+        resolved = []
+        for key, at, o, val in self.proposed():
             if o == mine and self._ver(key) is None:
                 self._version(key, at, o)
                 n += 1
+            kk = self.kinds.get(key.partition(":")[0])
+            if kk is not None and kk.resolve is not None and key in self._theirs and val and self._theirs[key]:
+                keep = kk.resolve(val, self._theirs[key])
+                if keep != val or keep != self._theirs[key]:
+                    resolved.append((key, keep, keep != val))
+        for key, keep, changed in resolved:   # both had it: keep the better of the two, as a change made now (it wins)
+            if (not changed or self._write(key, keep)) and self._share(key):
+                self.log(f"   {area_of(key)}: {key} kept from both sides at the merge")
         self.sql.execute("DELETE FROM setting_dirty")  # what they'd say is in the versions now
         return n
 
@@ -411,6 +424,7 @@ class GroupSettings:
             except (TypeError, ValueError, IndexError):
                 continue
         differ, only, lines = 0, 0, []
+        self._theirs = {k: v[3] for k, v in them.items()}
 
         def show(v):
             if isinstance(v, dict) and set(v) == {"v"}:

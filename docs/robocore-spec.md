@@ -1833,7 +1833,10 @@ deliveries; a bot that becomes someone's deliverer sends what's unread in
 the group once it's 10 minutes old (small duplicates possible right after
 a move); posts older than the room's `ttl_days` aren't taken or audited
 (that's how far back a new bot gets). Who heard whom is still HEARD
-(fed_heard) until F8. `[room:NAME]` settings are group settings now.*
+(fed_heard) until F8. `[room:NAME]` settings are group settings now. `group merge` joining two copies of a room keeps each person's higher
+role (owner > member > reader); known limit: rooms a bot makes while running
+apart *after* v25 are shared the moment it joins (last change wins), so a
+role clash there isn't resolved that way.*
 
 - Every room is group-wide; any bot accepts posts for any room and
   delivers to the people it serves.
