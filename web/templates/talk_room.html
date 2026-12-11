@@ -25,6 +25,24 @@
   {% endfor %}
 </section>
 {% endif %}
+{% macro join_form() %}
+<form method="post" action="{{ url_for('talk_member', name=v.name, op='join') }}">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  {% if v.password and s.role != 'owner' %}<label for="pw">{{ v.name }}'s password</label>
+  <input id="pw" name="password" type="password" autocomplete="off" required>
+  {% elif not v.here %}<label for="pw">Password, if the room has one</label>
+  <input id="pw" name="password" type="password" autocomplete="off">{% endif %}
+  <button class="btn">➕ Join {{ v.name }}</button>
+</form>
+{% endmacro %}
+{% if v.here and not v.my_role %}
+<section class="card">
+  {% if v.invite_only and s.role != 'owner' %}<p class="muted">{{ v.name }} is invite-only: ask its owner to add you.</p>
+  {% else %}<p>Join {{ v.name }} to get its posts on your radio or Sideband, read them here and post.
+    You'll be caught up on what you missed if you were in it before.</p>{{ join_form() }}{% endif %}
+</section>
+{% endif %}
+{% if v.my_role or not v.here or s.role == 'owner' %}
 <section class="card">
   {% if v.my_role == 'reader' %}
     <p class="muted">You can read {{ v.name }} but not post.</p>
@@ -42,4 +60,17 @@
   </form>
   {% endif %}
 </section>
+{% endif %}
+{% if v.my_role or not v.here %}
+<section class="card">
+  {% if not v.here %}<p class="muted small">Membership of {{ v.name }} is kept on its home bot.</p>
+  <div class="card-head">{{ join_form() }}{% endif %}
+  <form method="post" action="{{ url_for('talk_member', name=v.name, op='leave') }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label class="check small"><input type="checkbox" name="sure" value="1"> I'm sure</label>
+    <button class="btn ghost small">🚪 Leave {{ v.name }}</button>
+  </form>
+  {% if not v.here %}</div>{% endif %}
+</section>
+{% endif %}
 {% endblock %}

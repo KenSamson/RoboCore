@@ -1024,8 +1024,11 @@ a read-only room). You don't get your own post on your radio or
 Sideband, the same as over the mesh: it goes only to the other members. Shared rooms on the other bot (`net@Two`) can be
 posted to; their page shows the last 50 posts this bot passed on to you
 (for more: `last net@Two` over the mesh). Joining and
-leaving rooms is still done over the mesh (`join NAME`). At most 60 room
-posts an hour from the web.
+leaving work on the web too: **➕ Other rooms** on Talk lists the rooms
+you're not in; open one and **Join** (with its password if it has one;
+invite-only rooms need their owner). **🚪 Leave** is at the bottom of a
+room's page. Joining again catches you up, as over the mesh. At most 60
+room posts an hour from the web.
 
 **Channels** are on Talk too: open one to read its newest lines (what
 `last` gives you over the mesh; private channels only if you're a

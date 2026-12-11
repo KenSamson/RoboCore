@@ -59,7 +59,7 @@ from federation import Federation  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
 from robodb import RoboDB, mask_codes  # noqa: E402
 
-NEED_VERSION = 15                      # state DB schema with the web tables (13: web_actions, 15: reads)
+NEED_VERSION = 16                      # state DB schema with the web tables (13: web_actions, 15: reads, 16: join/leave)
 SESSION_COOKIE, TRUST_COOKIE = "rc_session", "rc_trust"
 PENDING_S = 10 * 60                    # password OK, waiting for the code
 # next to the data folder: ~/RoboCore/logs on the Pi; a test's own scratch folder in tests
@@ -653,7 +653,33 @@ def create_app() -> Flask:
     def talk():
         s = need_talker()
         return render_template("talk.html", s=s, rooms=webtalk.my_rooms(g.db, s["user_id"], s["role"]),
-                               chans=webtalk.channels_for(g.db, s["user_id"], s["role"]))
+                               chans=webtalk.channels_for(g.db, s["user_id"], s["role"]),
+                               others=webtalk.other_rooms(g.db, s["user_id"]) if s["role"] != "owner" else [])
+
+    @app.post("/talk/room/<name>/<op>")
+    def talk_member(name: str, op: str):
+        """Join or leave a room from the web: the listener runs it as `join` /
+        `leave` over the mesh would (passwords, invite-only, bans, catch-up)."""
+        s = need_talker()
+        if op not in ("join", "leave"):
+            abort(404)
+        if rooms.row(g.db, name) is None and not any(
+                x["name"].lower() == name.lower() for x in webtalk.my_rooms(g.db, s["user_id"], s["role"])):
+            abort(404)
+        if op == "leave" and not request.form.get("sure"):
+            flash("Tick the box to leave.", "bad")
+            return redirect(url_for("talk_room", name=name))
+        rid, why = webtalk.request(g.db, s["user_id"], op, name, request.form.get("password", ""))
+        a = webtalk.wait(g.db, rid) if rid else None
+        if a is None:
+            flash(why, "bad")
+        elif a["state"] in ("queued", "running"):
+            flash("Queued: the bot is busy and will do it shortly.", "good")
+        else:
+            flash(("✓ " if a["state"] == "done" else "") + (a["result"] or ""), "good" if a["state"] == "done" else "bad")
+            if a["state"] == "done":
+                weblog(f"{s['name']} {'joined' if op == 'join' else 'left'} room {name} from the web")
+        return redirect(url_for("talk_room", name=name) if op == "join" or "@" in name else url_for("talk"))
 
     @app.route("/talk/channel/<path:name>", methods=["GET", "POST"])
     def talk_channel(name: str):
@@ -812,7 +838,7 @@ def lan_ok(ip: str | None) -> bool:
 AUDIENCE = {
     "public": {"static", "home", "board", "statrep_form"},
     "members": {"login", "login_code", "setup", "reset", "me", "profile", "statrep_same", "statrep_history",
-                "me_password", "signout_all", "logout", "talk", "talk_room", "talk_channel"},
+                "me_password", "signout_all", "logout", "talk", "talk_room", "talk_channel", "talk_member"},
     "detail": {"matrix", "reports_in", "expect", "enter_for", "review", "link_web"},
     "owner": {"call_change", "delete_web", "people", "person", "person_role", "person_tag", "person_web",
               "fields", "owner", "seen", "traffic", "channels", "set_recorded", "set_web_post", "chat_history", "system",

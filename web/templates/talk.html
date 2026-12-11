@@ -5,7 +5,7 @@
   <h1>💬 Talk</h1>
   <p class="muted">Read and post to rooms and channels from here. A room post is the same as <code>&gt;room text</code> over the mesh. Members get it
     as <code>[room] {{ s.name }} (web): text</code>.{% if s.role == 'owner' %} As an owner you see every open room.{% endif %}
-    Joining and leaving rooms is still done over the mesh (<code>rooms</code>, <code>join NAME</code>).</p>
+    You can join and leave rooms here too.</p>
 </section>
 <section class="card">
   <h2>📻 Channels</h2>
@@ -33,7 +33,23 @@
       <td class="num">{{ r.members if r.members is not none else '' }}</td>
       <td class="small">{{ ago(r.last) if r.last else '' }}</td>
     </tr>
-    {% else %}<tr><td class="muted">You aren't in any room yet. Over the mesh: <code>rooms</code>, then <code>join NAME</code>.</td></tr>{% endfor %}
+    {% else %}<tr><td class="muted">You aren't in any room yet.{% if others %} Join one below.{% endif %}</td></tr>{% endfor %}
   </table>
 </section>
+{% if others %}
+<section class="card">
+  <h2>➕ Other rooms</h2>
+  <table class="list">
+    <tr><th>Room</th><th>Members</th><th></th></tr>
+    {% for r in others %}
+    <tr><td><a href="{{ url_for('talk_room', name=r.name) }}"><b>{{ r.name }}</b></a>
+        {% if r.password %}<span class="badge">🔑 password</span>{% endif %}
+        {% if r.invite_only %}<span class="badge">invite only</span>{% endif %}</td>
+      <td class="num">{{ r.members }}</td>
+      <td>{% if r.invite_only %}<span class="muted small">ask its owner</span>
+        {% else %}<a class="btn small" href="{{ url_for('talk_room', name=r.name) }}">Join…</a>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
 {% endblock %}

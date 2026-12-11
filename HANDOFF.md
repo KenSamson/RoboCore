@@ -69,7 +69,7 @@ ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local 'systemctl is-active ro
 Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
-**Test without airtime first: `python tests/run_tests.py`** (810 cases in
+**Test without airtime first: `python tests/run_tests.py`** (823 cases in
 7 suites, about 2 min; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
 a throwaway `ROBOCORE_DATA`, with no hardware and no real data, on the PC or
@@ -291,8 +291,12 @@ pages (read as `last`, through the listener: schema v15 lets
 box where an owner allowed web posts). **Verified live 2026-12-10**: the
 owner posted to a room (Sideband got it) and to #test from the web (web
 posts turned on for #test; heard on the owner's phone in the channel).
-Left: T4 (join / leave from the
-web; full shared-room history from the home bot).
+**T4 built 2026-12-10**: join / leave
+rooms from the web (schema v16: `web_actions.kind` checked in code; the
+listener runs `rooms.join` / `rooms.leave` or forwards to a shared room's
+home bot; passwords blanked after the run). The full shared-room history
+from the home bot was dropped by the owner's choice: the 50-post copy,
+and `last net@Two` over the mesh for more. Talk from the web is complete.
 **Designed 2026-12-10: spec §22.13** (the web queues a request in
 `web_actions`, the listener runs it through the mesh code paths; channels
 off per channel by default, airtime limits; owner's answers recorded in §22.13.5;
@@ -349,7 +353,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 810 cases in 13 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 823 cases in 13 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs

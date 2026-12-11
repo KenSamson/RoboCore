@@ -2149,6 +2149,25 @@ async def run_web_action(mc: MeshCore | None, a: dict) -> tuple[str, str]:
     if not key:
         return "refused", "The bot doesn't know your radio or Sideband yet (send it a message first)."
     author = f"{p['name']} (web)"
+    if a["kind"] in ("join", "leave"):  # rooms only; channels are joined over the mesh
+        r, rr = _room(a["target"]), None if _room(a["target"]) else froom.remote(a["target"])
+        if rr is not None:
+            froom.forward(rr, a["kind"], key, p["name"], **({"pw": a["text"] or None} if a["kind"] == "join" else {}))
+            if a["kind"] == "leave":
+                db.state.execute("UPDATE users SET current_room_id = NULL WHERE id = ? AND current_room_id = ?",
+                                 (p["id"], rr["id"]))
+            return "done", (f"Asked {rr['tag']} to add you to {rr['label']}; its answer comes to you over the mesh."
+                            if a["kind"] == "join" else f"Asked {rr['tag']} to take you out of {rr['label']}.")
+        if r is None:
+            return "refused", f"No room {a['target'][:20]}."
+        if a["kind"] == "leave":
+            reply = rooms.leave(db, p["id"], r["name"])
+            return ("done" if reply.startswith("You left") else "refused"), reply
+        reply, since = rooms.join(db, p["id"], role, r["name"], a["text"] or None)
+        ok = reply.startswith("You're in")
+        if ok:
+            reply = reply.split(" Post:")[0] + "." + queue_catchup(r, p["id"], since)
+        return ("done" if ok else "refused"), reply
     if a["kind"] == "room":
         reply, ok = room_post(key, p["id"], author, role, a["target"], a["text"])
         reply = "\n".join(reply) if isinstance(reply, list) else reply

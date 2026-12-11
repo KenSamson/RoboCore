@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import time
 
-KINDS = ("room", "channel", "read")
+KINDS = ("room", "channel", "read", "join", "leave")
 MAX_TEXT = 1000                      # rooms split long posts into parts; channels refuse > 130 bytes
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
@@ -26,10 +26,15 @@ def request(db, uid: int, kind: str, target: str, text: str) -> tuple[int | None
     if kind not in KINDS:
         return None, "Unknown kind."
     target = (target or "").strip()[:40]
-    text = "last" if kind == "read" else clean(text)
+    if kind in ("read", "leave"):
+        text = kind
+    elif kind == "join":
+        text = (text or "").strip()[:64]  # a room password or nothing; blanked once run
+    else:
+        text = clean(text)
     if not target:
         return None, f"Which {kind}?"
-    if not text:
+    if not text and kind != "join":
         return None, "Nothing to post."
     if len(text) > MAX_TEXT:
         return None, f"Too long ({len(text)} characters; at most {MAX_TEXT})."
@@ -65,8 +70,10 @@ def take(db, limit: int = 5) -> list[dict]:
 
 
 def finish(db, rid: int, state: str, result: str, full: bool = False) -> None:
-    """full: keep the whole result (channel lines for a read), else 500 chars."""
-    db.state.execute("UPDATE web_actions SET state = ?, result = ?, done_at = unixepoch() WHERE id = ?",
+    """full: keep the whole result (channel lines for a read), else 500 chars.
+    A join's password is blanked here."""
+    db.state.execute("UPDATE web_actions SET state = ?, result = ?, done_at = unixepoch(),"
+                     " text = CASE WHEN kind = 'join' THEN '' ELSE text END WHERE id = ?",
                      (state, result or "" if full else (result or "")[:500], rid))
 
 
@@ -166,7 +173,8 @@ def room_view(db, name: str, uid: int, role: str, limit: int = 50) -> dict | Non
         why = rooms.may_play(db, r, uid, "user" if role != "owner" else "owner")
     posts, total = ([], 0) if why else rooms.playback_rows(db, r, None, limit)
     return {"name": r["name"], "here": True, "posts": [{"ts": ts, "who": w, "text": t} for ts, w, t in posts],
-            "total": total, "why": why, "my_role": member, "read_only": bool(r["read_only"])}
+            "total": total, "why": why, "my_role": member, "read_only": bool(r["read_only"]),
+            "password": bool(r["pw_hash"]), "invite_only": bool(r["invite_only"])}
 
 
 def posts_this_hour(db, uid: int, kind: str) -> int:
@@ -193,3 +201,14 @@ def shared_view(db, label: str, uid: int, limit: int = 50) -> dict:
     v["posts"] = [{"ts": ts, "who": w, "text": t} for ts, w, t in rows]
     v["total"] = len(rows)
     return v
+
+
+def other_rooms(db, uid: int) -> list[dict]:
+    """Open rooms on this bot I'm not in (to join), with what joining needs."""
+    return [{"name": n, "password": bool(pw), "invite_only": bool(inv), "members": cnt}
+            for n, pw, inv, cnt in db.state.execute(
+                "SELECT r.name, r.pw_hash IS NOT NULL, r.invite_only,"
+                " (SELECT count(*) FROM room_members x WHERE x.room_id = r.id AND x.left_at IS NULL)"
+                " FROM rooms r WHERE r.home_bot_id IS NULL AND r.closed_at IS NULL AND NOT EXISTS"
+                " (SELECT 1 FROM room_members m WHERE m.room_id = r.id AND m.user_id = ? AND m.left_at IS NULL)"
+                " ORDER BY r.name", (uid,))]
