@@ -50,6 +50,9 @@ def is_group_key(key: str) -> bool:
     kind, _, rest = key.partition(":")
     if kind in TABLES:
         return bool(rest)
+    if kind == "user_info":   # a person's profile field (F4): user_info:<addr> <field>
+        addr, _, field = rest.partition(" ")
+        return bool(addr) and bool(field)
     if kind == "config":
         topic, _, field = rest.rpartition(".")
         return bool(topic) and is_group(topic, field)
@@ -63,7 +66,8 @@ class GroupSettings:
         self.cols: dict[str, list[str]] = {}
         fsync.on_apply("setting.set", self._apply_change)
         if faudit is not None:
-            faudit.add_area(fedaudit.Area("settings", self._rows, self._get, self._put))
+            faudit.add_area(fedaudit.Area("settings", lambda: self._rows(False), self._get, self._put))
+            faudit.add_area(fedaudit.Area("profiles", lambda: self._rows(True), self._get, self._put))
         fed.step_hooks.append(self.step)
 
     @property
@@ -89,6 +93,11 @@ class GroupSettings:
             cols = self._columns(kind)
             row = self.sql.execute(f"SELECT {', '.join(cols)} FROM {kind} WHERE field = ?", (rest,)).fetchone()
             return dict(zip(cols, row)) if row else None
+        if kind == "user_info":
+            addr, _, field = rest.partition(" ")
+            row = self.sql.execute("SELECT i.value, i.visibility FROM user_info i JOIN users u ON u.id = i.user_id"
+                                   " WHERE u.addr = ? AND i.field = ?", (addr, field)).fetchone()
+            return {"value": row[0], "vis": row[1]} if row else None
         return None
 
     def _write(self, key: str, content) -> bool:
@@ -112,6 +121,20 @@ class GroupSettings:
                         return False
                     self.sql.execute(f"INSERT OR REPLACE INTO {kind} ({', '.join(cols)}) VALUES"
                                      f" ({', '.join('?' * len(cols))})", [content[c] for c in cols])
+            elif kind == "user_info":
+                addr, _, field = rest.partition(" ")
+                if content is None:
+                    self.sql.execute("DELETE FROM user_info WHERE field = ? AND user_id ="
+                                     " (SELECT id FROM users WHERE addr = ?)", (field, addr))
+                else:
+                    uid = self.fed.user_id(addr)  # someone new to this bot: made (a guest)
+                    vis = content.get("vis") if content.get("vis") in ("private", "local", "shared") else "local"
+                    if uid is None:
+                        return False
+                    self.sql.execute("INSERT INTO user_info (user_id, field, value, visibility, updated_at)"
+                                     " VALUES (?, ?, ?, ?, unixepoch()) ON CONFLICT(user_id, field) DO UPDATE SET"
+                                     " value = excluded.value, visibility = excluded.visibility,"
+                                     " updated_at = excluded.updated_at", (uid, field, str(content.get("value", "")), vis))
             else:
                 return False
         except Exception as exc:
@@ -153,7 +176,7 @@ class GroupSettings:
             return False  # tried again next step
         self._version(key, at, self.fsync.origin())
         self.sql.execute("DELETE FROM setting_dirty WHERE key = ?", (key,))
-        self.log(f"   settings: {key} shared with the group")
+        self.log(f"   {'profile' if key.startswith('user_info:') else 'settings'}: {key} shared with the group")
         return True
 
     def _apply_change(self, c: dict) -> None:
@@ -172,9 +195,9 @@ class GroupSettings:
 
     # ---------- audit area ----------
 
-    def _rows(self):
+    def _rows(self, profiles: bool):
         for key, at, origin in self.sql.execute("SELECT key, at, origin FROM setting_versions").fetchall():
-            if is_group_key(key):
+            if is_group_key(key) and key.startswith("user_info:") == profiles:
                 yield key, [at, origin], {"v": self.value(key)}
 
     def _get(self, key: str):
@@ -204,6 +227,11 @@ class GroupSettings:
                 key = f"{t}:{f.lower()}"
                 if key not in have:
                     out.append([key, 0, mine, self.value(key)])
+        for addr, f, at in self.sql.execute("SELECT u.addr, i.field, i.updated_at FROM user_info i JOIN users u"
+                                            " ON u.id = i.user_id WHERE u.addr IS NOT NULL").fetchall():
+            key = f"user_info:{addr} {f.lower()}"
+            if key not in have:
+                out.append([key, int(at or 0), mine, self.value(key)])
         return out
 
     def bootstrap(self) -> int:
@@ -227,7 +255,11 @@ class GroupSettings:
         differ, only, lines = 0, 0, []
 
         def show(v):
-            return repr(v.get("v")) if isinstance(v, dict) and set(v) == {"v"} else ("(a question/field row)" if v else "none")
+            if isinstance(v, dict) and set(v) == {"v"}:
+                return repr(v.get("v"))
+            if isinstance(v, dict) and "vis" in v:
+                return f"{v.get('value')!r} ({v.get('vis')})"
+            return "(a question/field row)" if v else "none"
         for k in sorted(set(mine) | set(them)):
             m, t = mine.get(k), them.get(k)
             if m and t:
@@ -235,16 +267,16 @@ class GroupSettings:
                     continue
                 differ += 1
                 if not max(m[1], t[1]):
-                    lines.append(f"setting {k}: differs ({me} and {tag} rows never changed by a command):"
+                    lines.append(f"{'profile' if k.startswith('user_info:') else 'setting'} {k}: differs ({me} and {tag} rows never changed by a command):"
                                  f" one of the two is kept on both; check it after")
                     continue
                 win = m if (m[1], m[2]) >= (t[1], t[2]) else t
-                lines.append(f"setting {k}: {me} {show(m[3])}, {tag} {show(t[3])} -> {show(win[3])}"
+                lines.append(f"{'profile' if k.startswith('user_info:') else 'setting'} {k}: {me} {show(m[3])}, {tag} {show(t[3])} -> {show(win[3])}"
                              f" (changed later on {me if win is m else tag})")
             elif t:
                 only += 1
-                lines.append(f"setting {k}: only on {tag} ({show(t[3])}) -> {me} gets it")
+                lines.append(f"{'profile' if k.startswith('user_info:') else 'setting'} {k}: only on {tag} ({show(t[3])}) -> {me} gets it")
             elif m:
                 only += 1
-                lines.append(f"setting {k}: only on {me} ({show(m[3])}) -> {tag} gets it")
+                lines.append(f"{'profile' if k.startswith('user_info:') else 'setting'} {k}: only on {me} ({show(m[3])}) -> {tag} gets it")
         return differ, only, lines

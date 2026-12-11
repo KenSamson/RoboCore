@@ -1241,6 +1241,8 @@ antenna), `note`. The owner can add more. A conversation:
 ```
 You:  set call KA0XYZ
 Bot:  Saved call: KA0XYZ - anyone here can see it (whois). vis call private to hide it.
+
+(When the bot is in a federation group your profile is on every bot of it, and the reply says "anyone in group NAME can see it". `private` fields stay between you and the owners, on every bot.)
 You:  set loc Lawrence KS
 You:  vis loc private
 Bot:  loc is now private.

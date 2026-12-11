@@ -28,7 +28,7 @@ SCHEMA_DIR = HERE / "db"
 DATABASES = {
     "robocore.db": {
         "app_id": 0x52424353,
-        "migrations": {1: ["state_schema.sql"], 2: ["state_v2.sql"], 3: ["state_v3.sql"], 4: ["state_v4.sql"], 5: ["state_v5.sql"], 6: ["state_v6.sql"], 7: ["state_v7.sql"], 8: ["state_v8.sql"], 9: ["state_v9.sql"], 10: ["state_v10.sql"], 11: ["state_v11.sql"], 12: ["state_v12.sql"], 13: ["state_v13.sql"], 14: ["state_v14.sql"], 15: ["state_v15.sql"], 16: ["state_v16.sql"], 17: ["state_v17.sql"], 18: ["state_v18.sql"], 19: ["state_v19.sql"], 20: ["state_v20.sql"], 21: ["state_v21.sql"], 22: ["state_v22.sql"]},
+        "migrations": {1: ["state_schema.sql"], 2: ["state_v2.sql"], 3: ["state_v3.sql"], 4: ["state_v4.sql"], 5: ["state_v5.sql"], 6: ["state_v6.sql"], 7: ["state_v7.sql"], 8: ["state_v8.sql"], 9: ["state_v9.sql"], 10: ["state_v10.sql"], 11: ["state_v11.sql"], 12: ["state_v12.sql"], 13: ["state_v13.sql"], 14: ["state_v14.sql"], 15: ["state_v15.sql"], 16: ["state_v16.sql"], 17: ["state_v17.sql"], 18: ["state_v18.sql"], 19: ["state_v19.sql"], 20: ["state_v20.sql"], 21: ["state_v21.sql"], 22: ["state_v22.sql"], 23: ["state_v23.sql"]},
         "seed": ["seed_config.sql"],
     },
     "robocore-log.db": {

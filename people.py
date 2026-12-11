@@ -286,7 +286,7 @@ class People:
         if self.settings is not None:
             sd, so, sl = self.settings.compare(me, tag, their_settings or [])
             lines += sl
-            text += f" Settings: {sd} differ, {so} on one side only."
+            text += f" Settings and profiles: {sd} differ, {so} on one side only."
         text += " Send group merge yes to do it."
         return text, lines
 

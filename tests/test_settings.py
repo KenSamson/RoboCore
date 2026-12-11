@@ -92,7 +92,7 @@ DBS["Three"].set("users", "open_signup", "yes", "owner")
 FED["Three"].set_group("Fed0x", "o3")  # another group for now: nothing flows
 PP["One"].merge_dry_run(REPORT.append); pump(10)
 rep = (Path(base) / "logs" / "merge-report.txt").read_text(encoding="utf-8")
-ok("Settings:" in REPORT[-1], "the merge dry run reports settings too", REPORT[-1])
+ok("Settings and profiles:" in REPORT[-1], "the merge dry run reports settings too", REPORT[-1])
 ok("setting statrep_fields:overall: differs" in rep or "statrep_fields:overall" not in rep,
    "a question changed by hand on one side: listed (one is kept)", rep)
 PP["One"].merge(); pump(30)
@@ -148,6 +148,38 @@ for _ in range(12):
     tick(61, 4)
 ok(FED["Three"].group()[0] == "Fed0" and cfg("Three", "statrep", "guests")[0] == "no" and ask("Three", "overall") == "Overall: all good?",
    "new bot Three joins: gets the group's settings and questions", (cfg("Three", "statrep", "guests"), ask("Three", "overall")))
+
+# ===== F4: profiles (user_info) are the group's too =====
+import profiles
+BOB = "b0" * 32
+def info(tag, addr):
+    return sorted((f, v, vis) for f, v, vis in DBS[tag].state.execute(
+        "SELECT i.field, i.value, i.visibility FROM user_info i JOIN users u ON u.id = i.user_id WHERE u.addr = ?", (addr,)))
+def buid(tag):
+    DBS[tag].user_heard(BOB, "Bob")
+    return DBS[tag].state.execute("SELECT id FROM users WHERE addr = ?", (BOB,)).fetchone()[0]
+field = DBS["One"].state.execute("SELECT field FROM profile_fields WHERE mesh = 1 AND type = 'text' ORDER BY sort LIMIT 1").fetchone()[0]
+tick(10)
+r = profiles.set_field(DBS["One"], buid("One"), field, "KA0TST", "Bob"); pump()
+ok((field, "KA0TST", "local") in info("Two", BOB) and (field, "KA0TST", "local") in info("Three", BOB),
+   "set FIELD on One: Two and Three have it (Bob new to them: made there)", (r, info("Two", BOB)))
+ok("anyone in group Fed0 can see it" in r, "the reply says who sees it: anyone in the group", r)
+tick(10); profiles.visibility(DBS["Two"], buid("Two"), field, "private"); pump()
+ok((field, "KA0TST", "private") in info("One", BOB), "vis private on Two: private on One too")
+tick(10); profiles.set_field(DBS["Two"], buid("Two"), field, "KA0NEW", "Bob"); pump()
+ok((field, "KA0NEW", "private") in info("One", BOB), "changed on Two: One has the new value (visibility kept)", info("One", BOB))
+tick(10); profiles.clear(DBS["One"], buid("One"), field, "Bob"); pump()
+ok(info("Two", BOB) == [] and info("Three", BOB) == [], "clear on One: gone everywhere")
+tick(10); profiles.set_field(DBS["Three"], buid("Three"), field, "KA0ABC", "Bob"); pump(); tick(10)
+profiles.forget(DBS["Two"], buid("Two"), True, "Bob"); pump()
+ok(info("One", BOB) == [] and info("Three", BOB) == [], "forget me on Two: the profile is gone on every bot")
+tick(10); profiles.set_field(DBS["One"], buid("One"), field, "KA0ONE", "Bob"); pump()
+DBS["Three"].state.execute("DELETE FROM user_info")   # as if Three never got it (no value, no version):
+DBS["Three"].state.execute("DELETE FROM setting_dirty")
+DBS["Three"].state.execute("DELETE FROM setting_versions WHERE key LIKE 'user_info:%'")
+tick(400); AU["Three"].start(FED["Three"].peer("One")["id"]); pump(30)
+ok((field, "KA0ONE", "local") in info("Three", BOB), "the audit's profiles area brings a lost field back", info("Three", BOB))
+ok(any(k.startswith("user_info:") for k, *_ in ST["One"].proposed()), "the merge covers profiles too")
 
 print(f"\n{sum(res)}/{len(res)} passed")
 sys.exit(0 if all(res) else 1)

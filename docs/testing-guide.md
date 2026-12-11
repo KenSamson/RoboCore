@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 1063 cases with simulated radios and throwaway databases; **regression** tier by default (1060 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 1071 cases with simulated radios and throwaway databases; **regression** tier by default (1068 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -26,8 +26,8 @@ The cases come in two tiers (owner's ask, 2026-12-11):
 
 | Tier | Command | What runs | When |
 |---|---|---|---|
-| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 1060 cases, ~2 min on the PC | before every small deploy |
-| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 1063 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
+| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 1068 cases, ~2 min on the PC | before every small deploy |
+| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 1071 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
 
 Full-only right now: test_engine sections 3-4 (a stale reply dropped on
 resume, a late ACK unparking someone, send errors walking the retry
@@ -112,7 +112,7 @@ ok   test_engine      32/32  (16s)  1 section(s) full only
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-1059/1060 cases passed in 20 suites (regression, 128s); FAILED: test_rooms
+1067/1068 cases passed in 20 suites (regression, 128s); FAILED: test_rooms
 Not run (full only): 1 section(s). python tests/run_tests.py --full runs everything.
 ```
 
@@ -121,8 +121,8 @@ Not run (full only): 1 section(s). python tests/run_tests.py --full runs everyth
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
 - The total line says which tier ran and how long it took. All good =
-  `1060/1060 cases passed in 20 suites (regression, ...)`, or with `--full`
-  `1063/1063 cases passed in 20 suites (full, ...)` (the counts grow as
+  `1068/1068 cases passed in 20 suites (regression, ...)`, or with `--full`
+  `1071/1071 cases passed in 20 suites (full, ...)` (the counts grow as
   tests are added; they're in [HANDOFF.md](../HANDOFF.md)). After a
   regression run, the next line says what was left for `--full`.
 
@@ -159,7 +159,7 @@ something fails.
 | `test_members` | 38 | channel members, bans, passwords |
 | `test_profiles` | 38 | `me`, `set`, `whois`, sharing; field types (grid, number, choice, multi), web-only fields refused over the mesh, private-by-default fields |
 | `test_sync` | 27 | never a bot's own changes sent back to it; the replication core (backlog B3 F1), three bots on a fake wire: nothing goes without a federation group, then it all does; a change reaches every peer, applied once (also when sent twice); an unknown kind kept and passed on, applied once the bot learns it; refused while the clock isn't synced; a bot off for 10 days catches up all 40 changes in order, in batches; the per-peer byte budget per minute; One-Three cut: One's change reaches Three through Two; out of order: `high` waits for the gap; a trimmed log: "needs a full sync" logged, nothing half-sent; a bot in another group gets nothing; the `sync` status |
-| `test_settings` | 22 | group settings (backlog B3 F3), bots on a fake wire: which settings are the group's and which a bot's own; before a group a change waits (marked); changing a marked setting again still saves; once in a group they're shared; the merge dry run reports settings, then both agree (questions too); after it, changes travel however they're made (a command, sqlite by hand): STATREP settings, questions added/changed/deleted, room defaults, profile fields; a bot's own settings stay; both changed: the later wins, also when the peer's arrives before ours was sent; clock not synced: waits, then goes; the audit's settings area; a new bot gets the group's settings |
+| `test_settings` | 30 | group settings and profiles (backlog B3 F3, F4), bots on a fake wire: which settings are the group's and which a bot's own; before a group a change waits (marked); changing a marked setting again still saves; once in a group they're shared; the merge dry run reports settings, then both agree (questions too); after it, changes travel however they're made (a command, sqlite by hand): STATREP settings, questions added/changed/deleted, room defaults, profile fields; a bot's own settings stay; both changed: the later wins, also when the peer's arrives before ours was sent; clock not synced: waits, then goes; the audit's settings area; a new bot gets the group's settings; profiles (F4): set FIELD on One reaches every bot (the person made where new), the reply says anyone in the group sees it, visibility and new values travel, clear and forget me remove it everywhere, the audit's profiles area brings back a field a bot never got, the merge covers profiles |
 | `test_stats` | 16 | usage counters (log DB v3): `stats_daily` by day/kind/transport/name, the command word on command events (`(text)` for free text, never arguments), unlogged channels counted, LXMF commands, the v3 backfill of older events |
 | `test_statrep` | 64 | STATREP: who sees where (never the exact spot over the mesh), `me` with the current STATREP, `st`/`ok`, the step-by-step conversation (required two, `stop`, `-`, `back`, timeout, guests, rooms), `same`, by number, `statreps`/`statrep NAME`/`missing`, tags, the owner's STATREP call and its reminders |
 | `test_relay` | 30 | `@name` relays, `re`, receipts, away notes, splitting long relays into parts, the hourly limit |

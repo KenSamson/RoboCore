@@ -306,6 +306,7 @@ Built 2026-12-10; only the suites have tried them.
 | [x] | you | `group merge yes` to One (after reading the report) | "Merging: ..."; then `sync`: Audits Two ok/repaired; `users` on Two lists One's people |
 | [x] | you | `group merge` to One again (after the update) | report ends "Settings: N differ, M on one side only"; I read `logs/merge-report.txt` with you, then `group merge yes` |
 | [ ] | you | web Settings on One: change `[statrep] current_days`; then `statreps` on Two (or I check Two's config) | marked 🌐 group; Two has the new value within seconds |
+| [ ] | you | `set FIELD VALUE` (e.g. `set city Testville`) to One, then `me` or `whois RadioManAlpha` to Two | reply on One: "anyone in group RoboCore-Fed0 can see it"; Two shows the field within seconds |
 | [ ] | you | `allow NAME` on One, then `user NAME` on Two | Two shows them allowed (people are group-wide) |
 | [ ] | you | `group owner add RadioManAlpha` on One, then `group` on Two | "Group owners: RadioManAlpha" on both |
 | [ ] | you | `sync audit` to One, then `sync` | `Audit with Two started...`, then `... Audits: Two ok MM-DD HH:MM.` (no data areas yet: digests only) |

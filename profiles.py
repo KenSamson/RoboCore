@@ -19,7 +19,9 @@ email, address, medical needs and emergency contact are web only). A
 field an owner adds to the old `[user-fields]` config topic still works as
 plain text (max `[users] info_max_len`). Visibility: private = the person and
 the owner; local (default, `[users] default_visibility`) = anyone on this
-bot; shared = also peer bots, once those exist.
+bot; shared = also peer bots, once those exist. In a federation group a
+profile is the group's (F4, groupsettings.py: on every bot of it), so
+local and shared both mean anyone in the group; private stays private.
 
 Every function returns reply text; nothing here sends anything. All take
 `db` (RoboDB) and work with `users.id`.
@@ -247,8 +249,10 @@ def set_field(db, uid: int, field: str, value: str, by: str, mesh: bool = True) 
     _log(db, uid, f"{field} = {value}" + (f" (was {old[0]})" if old else ""), by)
     cur = db.state.execute("SELECT visibility FROM user_info WHERE user_id = ? AND field = ?",
                            (uid, field)).fetchone()[0]
-    who = {"private": "only you and the owner see it", "local": "anyone here can see it (whois)",
-           "shared": "anyone here and on peer bots can see it"}[cur]
+    group = (db.get("federation", "group") or "").strip()
+    who = {"private": "only you and the owner see it",
+           "local": f"anyone in group {group} can see it (whois)" if group else "anyone here can see it (whois)",
+           "shared": f"anyone in group {group} can see it" if group else "anyone here and on peer bots can see it"}[cur]
     return f"Saved {field}: {value} - {who}. vis {field} private to hide it."
 
 

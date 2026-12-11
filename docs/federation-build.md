@@ -351,3 +351,9 @@ queued outbox sent at once.
   change (caught by the suites). A pending local change is recorded before
   a peer's change to the same key is compared (else the peer's write
   erased it). Settings are part of `group merge` (dry run + yes).
+- **2026-12-11 Profiles group-wide built** (backlog B3 F4): schema v23
+  adds triggers on `user_info` that mark `user_info:<addr> <field>`;
+  `groupsettings.py` shares them like settings (content = value and
+  visibility), audit area "profiles", included in `group merge`. People
+  without an address aren't shared. Visibility: in a group local and
+  shared mean the whole group; the `set` reply says so.

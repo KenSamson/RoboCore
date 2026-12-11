@@ -1784,6 +1784,11 @@ an unsynced clock.
 
 ### 23.4 People, owners, profiles, STATREPs
 
+*Profiles built 2026-12-11 (step F4, schema v23, through `groupsettings.py`):
+every `user_info` field (value and visibility) is the group's, last change wins;
+in a group `local` and `shared` both mean anyone in the group (there's no
+"this bot" for a profile any more), `private` = the person and owners.*
+
 *People and group owners built 2026-12-11 (step F2, `people.py`,
 schema v21). Pi-only commands (a group owner can't): reboot, advert,
 channels, join, leave, verify, addchan, delchan, chanpw, info, describe,
