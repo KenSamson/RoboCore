@@ -258,6 +258,26 @@ FRA.fanout(plan, ann_a, "Ann"); pump()
 mid = state(B, "SELECT m.id FROM messages m WHERE m.room_seq = ? AND m.room_id = ?", plan["seq"], rr["id"])
 ok(mid and state(B, "SELECT origin_bot_id FROM messages WHERE id = ?", mid[0][0])[0][0] == pb["id"],
    "on Two the post is a message of the proxy room (from One)", mid)
+# a copy of the shared room on Two, for the web pages (newest 50)
+import webtalk
+dan_b = state(B, "SELECT id FROM users WHERE pubkey = ?", K["Dan"])[0][0]
+copy = state(B, "SELECT seq, author_label, text FROM room_posts WHERE room_id = ? ORDER BY seq", rr["id"])
+ok(("Ann", "hello all") in [(w, t) for _, w, t in copy] and ("Ann", "missed 2") in [(w, t) for _, w, t in copy]
+   and copy[-1][2] == "summary test", "Two keeps a copy of lobby@One's posts it passed on (new and catch-up)", copy)
+ok(not any(t.startswith("lobby@One:") or "end of lobby" in t for _, _, t in copy), "playback replies aren't kept as posts")
+ok(state(B, "SELECT last_seq FROM shared_seen WHERE room_id = ? AND user_id = ?", rr["id"], dan_b)[0][0] == plan["seq"],
+   "Two notes the newest post Dan was sent")
+v = webtalk.shared_view(B, "lobby@One", dan_b)
+ok(v["posts"] and v["posts"][-1]["text"] == "summary test" and v["posts"][-1]["who"] == "Ann" and not v["why"],
+   "the web shows Dan the copy", v["posts"][-2:])
+eve_b = FB.user_id("e" * 64, "Eve")
+v = webtalk.shared_view(B, "lobby@One", eve_b)
+ok(not v["posts"] and "lives on One" in v["why"], "someone Two never passed a post to sees none of it", v)
+FRB.keep_copy(rr["id"], "lobby", [(1000 + i, f"[lobby] Ann: bulk {i}") for i in range(60)], [(K["Dan"], "Dan")])
+nkept = state(B, "SELECT count(*), min(seq) FROM room_posts WHERE room_id = ?", rr["id"])[0]
+ok(nkept == (50, 1010), "only the newest 50 are kept", nkept)
+v = webtalk.shared_view(B, "lobby@ONE", dan_b)
+ok(len(v["posts"]) == 50 and v["posts"][-1]["text"] == "bulk 59", "and the web shows those 50", len(v["posts"]))
 B.state.execute("UPDATE deliveries SET state = 'parked' WHERE message_id = ?", (mid[0][0],))
 EB._room_progress({"room_id": rr["id"], "message_id": mid[0][0]}); pump()
 ok(f"lobby #{plan['seq']} via Two: 0/1 delivered (Dan held)" in queued(A, K["Ann"]),

@@ -19,6 +19,7 @@ from delivery import fit
 
 YES = ("yes", "on", "1", "true")
 WIRE_MAX = 158  # a label "@Tag" may take a reply past max_reply; still under the radio's ~160 bytes
+SHARED_KEEP = 50  # newest posts of a shared room kept on a visiting bot (spec 22.13; [federation] shared_room_keep)
 
 
 def qualify(text: str, room: str, tag: str) -> str:
@@ -268,6 +269,11 @@ class FedRooms:
         # posts come as "[room] Name: text"; here they show as [room@Home]
         label = f"[{room}@{bot['tag']}] "
         relabel = lambda t: fit(label + t[len(room) + 3:], WIRE_MAX) if t.startswith(f"[{room}] ") else t
+        if proxy:
+            try:
+                self.keep_copy(proxy[0], room, m.get("posts") or [], to)
+            except Exception as exc:
+                self.log(f"   federation: {room}: couldn't keep a copy: {exc}")
         if m.get("report") and proxy:
             # new posts: kept as room messages of the proxy room, so the engine
             # tells room_done() when they've all settled (-> ROOM_RESULT home)
@@ -281,6 +287,32 @@ class FedRooms:
             for key, name in to:
                 n += bool(self.engine.enqueue_many(key, name, posts, "room", origin_bot_id=bot["id"]))
         self.log(f"   federation: {room} post(s) from {bot['tag']}: queued to {n} here")
+
+    def keep_copy(self, proxy_id: int, room: str, posts: list, to: list) -> None:
+        """Keep the newest SHARED_KEEP posts of a shared room here (for the web
+        pages), and note for each person here the newest one they were sent."""
+        keep = self.db.get_int("federation", "shared_room_keep", SHARED_KEEP)
+        head = f"[{room}] "
+        top = None
+        for seq, text in posts:
+            text = str(text)
+            body = text[len(head):] if text.startswith(head) else text
+            who, sep, said = body.partition(": ")
+            who, said = (who, said) if sep else ("?", body)
+            self.sql.execute("INSERT OR REPLACE INTO room_posts (room_id, seq, author_label, text)"
+                             " VALUES (?, ?, ?, ?)", (proxy_id, int(seq), who[:60], said))
+            top = int(seq) if top is None else max(top, int(seq))
+        if top is None:
+            return
+        self.sql.execute("DELETE FROM room_posts WHERE room_id = ? AND seq NOT IN (SELECT seq FROM room_posts"
+                         " WHERE room_id = ? ORDER BY seq DESC LIMIT ?)", (proxy_id, proxy_id, keep))
+        for key, name in to:
+            uid = self.engine.user_id(key, name)
+            if uid:
+                self.sql.execute("INSERT INTO shared_seen (room_id, user_id, last_seq) VALUES (?, ?, ?)"
+                                 " ON CONFLICT(room_id, user_id) DO UPDATE SET"
+                                 " last_seq = MAX(last_seq, excluded.last_seq), at = unixepoch()",
+                                 (proxy_id, uid, top))
 
     def room_done(self, message_id: str) -> bool:
         """Engine callback, peer side: all copies of a post from a home bot

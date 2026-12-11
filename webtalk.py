@@ -126,8 +126,7 @@ def room_view(db, name: str, uid: int, role: str, limit: int = 50) -> dict | Non
         far = [x for x in my_rooms(db, uid, role) if not x["here"] and x["name"].lower() == name.lower()]
         if not far:
             return None
-        return {"name": far[0]["name"], "here": False, "posts": [], "why": None, "my_role": None,
-                "read_only": False, "total": 0}
+        return shared_view(db, far[0]["name"], uid, limit)
     member = rooms.is_in(db, r["id"], uid)
     why = None if member else f"You're not in {r['name']}: its posts show here for members. Over the mesh: join {r['name']}"
     if member:
@@ -140,3 +139,24 @@ def room_view(db, name: str, uid: int, role: str, limit: int = 50) -> dict | Non
 def posts_this_hour(db, uid: int, kind: str) -> int:
     return db.state.execute("SELECT count(*) FROM web_actions WHERE user_id = ? AND kind = ? AND created_at >= ?",
                             (uid, kind, int(time.time()) - 3600)).fetchone()[0]
+
+
+def shared_view(db, label: str, uid: int, limit: int = 50) -> dict:
+    """A room on a peer bot ('net@Two'): the copy kept here (newest 50), up
+    to the newest post this person was sent here; nothing for anyone else."""
+    room, _, tag = label.partition("@")
+    proxy = db.state.execute("SELECT r.id FROM rooms r JOIN bots b ON b.id = r.home_bot_id"
+                             " WHERE r.name = ? COLLATE NOCASE AND b.tag = ? COLLATE NOCASE AND r.closed_at IS NULL",
+                             (room, tag)).fetchone()
+    seen = proxy and db.state.execute("SELECT last_seq FROM shared_seen WHERE room_id = ? AND user_id = ?",
+                                      (proxy[0], uid)).fetchone()
+    v = {"name": label, "here": False, "posts": [], "why": None, "my_role": None, "read_only": False, "total": 0}
+    if not seen:
+        v["why"] = (f"This room lives on {tag}. Its posts show here once this bot has passed some on to you;"
+                    f" over the mesh: last {label}")
+        return v
+    rows = db.state.execute("SELECT ts, author_label, text FROM room_posts WHERE room_id = ? AND seq <= ?"
+                            " ORDER BY seq DESC LIMIT ?", (proxy[0], seen[0], limit)).fetchall()[::-1]
+    v["posts"] = [{"ts": ts, "who": w, "text": t} for ts, w, t in rows]
+    v["total"] = len(rows)
+    return v
