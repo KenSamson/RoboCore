@@ -60,7 +60,7 @@ from federation import Federation  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
 from robodb import RoboDB, mask_codes  # noqa: E402
 
-NEED_VERSION = 17                      # state DB schema the web needs (13 web_actions, 15 reads, 16 join/leave, 17 positions)
+NEED_VERSION = 18                      # state DB schema the web needs (13 web_actions, 15 reads, 16 join/leave, 17 positions, 18 groups)
 SESSION_COOKIE, TRUST_COOKIE = "rc_session", "rc_trust"
 PENDING_S = 10 * 60                    # password OK, waiting for the code
 # next to the data folder: ~/RoboCore/logs on the Pi; a test's own scratch folder in tests
@@ -786,6 +786,19 @@ def create_app() -> Flask:
         s = need_owner()
         return render_template("system.html", s=s, chk=webstats.system(), q=webstats.queue(g.db))
 
+    @app.post("/system/group")
+    def system_group():
+        """Owner: this bot's federation group (same rules as the mesh `group` command)."""
+        s = need_owner()
+        fed = Federation(g.db, weblog)
+        by = f"{s['name']} (web)"
+        text = fed.leave_group(by) if request.form.get("action") == "leave" else \
+            fed.set_group(request.form.get("group", ""), by)
+        good = text.startswith(("Group ", "Left group"))
+        weblog(f"{s['name']} group: {text}")
+        flash(text, "good" if good else "bad")
+        return redirect(url_for("system") + "#group")
+
     @app.route("/settings", methods=["GET", "POST"])
     def settings():
         s = need_owner()
@@ -864,7 +877,7 @@ AUDIENCE = {
     "detail": {"matrix", "reports_in", "expect", "enter_for", "review", "link_web"},
     "owner": {"call_change", "delete_web", "people", "person", "person_role", "person_tag", "person_web", "person_locate",
               "fields", "owner", "seen", "traffic", "channels", "set_recorded", "set_web_post", "chat_history", "system",
-              "settings", "audit"},
+              "system_group", "settings", "audit"},
 }
 
 

@@ -374,6 +374,14 @@ CMDS = {
                  [("contacts", "Contacts 92/160, 10 kept free. Next to go: RptrX (repeater, 30d quiet), ...")], ""),
 
     # ---------- owner: federation
+    "group": (G_OFED, "group  |  group set NAME  |  group leave",
+              "This bot's federation group: a name people see plus a random id the bots compare. "
+              "A bot with no group joins its peer's group by itself when they peer; a bot in another group is "
+              "refused at both ends (only HELLOs pass) and both owners are told why. "
+              "<font face='Courier'>group set</font> starts a group (its peers with no group join it); "
+              "changing or leaving is refused while the bot has peers. Also on the web System page.",
+              [("group", "Group RoboCore-Fed0 (id 3f9a1c2e). Peers: Two ok."),
+               ("group set Other", "This bot is in group RoboCore-Fed0 with peers Two. peer del them first, then group set Other.")], ""),
     "peers": (G_OFED, "peers", "The other RoboCore bots: up or DOWN, last seen, anything waiting for them.",
               [("peers", "Peers: Two up (seen 1m ago)")], ""),
     "peer": (G_OFED, "peer add TAG ADDRESS  |  peer del TAG  |  peer places TAG on|off",
@@ -452,6 +460,7 @@ SHORT = {
     'queue': 'DMs waiting, and who is parked',
     'unpark': "Send a parked person's messages now",
     'contacts': "The radio's contact list",
+    'group': 'Federation group: show, start, leave',
     'peers': 'The other RoboCores: up or down',
     'peer': 'Add or remove another RoboCore; share places',
 }

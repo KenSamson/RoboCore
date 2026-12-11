@@ -30,11 +30,21 @@ on a tie. A `DM` carries the text(s) as they'll be delivered; the peer
 queues them in its own engine with messages.origin_bot_id set, and its
 held/delivered notes come back as a `DM` of kind 'receipt'.
 
+Groups (owner's ask 2026-12-11; docs/backlog.md B1): each bot belongs to
+at most one federation group, [federation] group (a name people see)
+and group_id (random, made by the bot that started the group). HELLO
+carries both. Same id: fine. A bot with no group joins its peer's group
+by itself. Another group: refused at both ends (bots.group_state
+'refused'): only HELLOs pass, owners are told. A bot's group can't be
+changed while it has peers (`group set` says which to remove first).
+
 Handlers for message types are registered with on(type, fn(bot, msg)).
 """
 from __future__ import annotations
 
 import json
+import re
+import secrets
 import socket
 import time
 import uuid
@@ -47,6 +57,7 @@ SEEN_KEEP_S = 14 * 86400
 SENT_KEEP_S = 2 * 86400
 BATCH = 10                             # most messages handed to lxmf_bot per peer at once
 HEARD_EVERY_S = 1800                   # tell peers about the same person at most this often
+GROUP_RE = re.compile(r"[A-Za-z0-9_-]{1,20}")
 SHARED_ROLES = ("user", "admin", "blocked", "guest")
 
 
@@ -75,6 +86,7 @@ class Federation:
         self.hello_hooks: list = []  # fn(bot) when a peer says hello (fedrooms offers its rooms)
         self.on("PING", self._ping)
         self.on("PONG", lambda bot, m: None)
+        self.notify = None  # fn(text): tell this bot's owners (set by the listener)
 
     # ---------- settings and peers ----------
 
@@ -105,9 +117,10 @@ class Federation:
     def peers(self, all_trust: bool = False) -> list[dict]:
         if self.sql is None:
             return []
-        q = ("SELECT id, tag, lxmf_hash, name, trust, version, last_seen FROM bots WHERE is_self = 0"
-             + ("" if all_trust else " AND trust = 'peer'") + " ORDER BY tag")
-        cols = ("id", "tag", "lxmf_hash", "name", "trust", "version", "last_seen")
+        q = ("SELECT id, tag, lxmf_hash, name, trust, version, last_seen, fed_group, fed_group_id, group_state"
+             " FROM bots WHERE is_self = 0" + ("" if all_trust else " AND trust = 'peer'") + " ORDER BY tag")
+        cols = ("id", "tag", "lxmf_hash", "name", "trust", "version", "last_seen", "fed_group", "fed_group_id",
+                "group_state")
         return [dict(zip(cols, r)) for r in self.sql.execute(q)]
 
     def peer(self, tag_or_hash: str) -> dict | None:
@@ -141,7 +154,7 @@ class Federation:
         self.db.event("fed", "sys", peer_name=tag, peer_key=a[:12], text=f"peer add {tag}",
                       transport="lxmf", info={"by": by})
         self.log(f"   federation: peer {tag} <{a}> added by {by}")
-        self.send(bid, "HELLO", name=socket.gethostname(), version=VERSION)
+        self.say_hello(bid)
         return (f"Peer {tag} added. Hello sent; it must add this bot too "
                 f"(peer add {self.tag()} <this bot's LXMF address>).")
 
@@ -167,9 +180,112 @@ class Federation:
             q = self.sql.execute("SELECT count(*) FROM fed_out WHERE bot_id = ? AND state IN"
                                  " ('queued', 'sending')", (p["id"],)).fetchone()[0]
             seen = (f"seen {_ago(now - p['last_seen'])} ago" if p["last_seen"] else "never seen")
-            out.append(f"{p['tag']}: {'up' if self.is_up(p, now) else 'DOWN'}, {seen}"
+            refused = p["group_state"] == "refused"
+            out.append(f"{p['tag']}: " + (f"REFUSED (group {p['fed_group']})" if refused else
+                                          ('up' if self.is_up(p, now) else 'DOWN')) + f", {seen}"
                        + (f", {q} queued" if q else ""))
-        return [f"This bot is {self.tag()}. Peers: " + "; ".join(out)]
+        g = self.group()[0]
+        return [f"This bot is {self.tag()}" + (f" (group {g})" if g else "") + ". Peers: " + "; ".join(out)]
+
+    # ---------- groups (backlog B1) ----------
+
+    def group(self) -> tuple[str, str]:
+        """(name, id) of this bot's federation group; ('', '') = none yet."""
+        return ((self.db.get("federation", "group") or "").strip(),
+                (self.db.get("federation", "group_id") or "").strip())
+
+    def say_hello(self, bot_id: int, reply: bool = False) -> None:
+        g, gid = self.group()
+        body = dict(name=socket.gethostname(), version=VERSION, group=g, group_id=gid)
+        if reply:
+            body["reply"] = 1
+        self.send(bot_id, "HELLO", **body)
+
+    def _tell(self, text: str) -> None:
+        if self.notify:
+            try:
+                self.notify(text)
+            except Exception as exc:
+                self.log(f"federation: owner note failed: {exc}")
+
+    def group_text(self) -> str:
+        g, gid = self.group()
+        if not g:
+            return ("This bot is in no federation group yet. group set NAME starts one; "
+                    "or it joins its peer's group by itself.")
+        ps = self.peers()
+        st = ", ".join(f"{p['tag']} " + {"ok": "ok", "none": "joining", "refused": f"REFUSED ({p['fed_group']})"}
+                       .get(p["group_state"], "not heard yet") for p in ps)
+        return f"Group {g} (id {gid[:8]}). " + (f"Peers: {st}." if ps else "No peers yet.")
+
+    def set_group(self, name: str, by: str) -> str:
+        """Owner: start a group (or join none). Refused while there are peers,
+        unless this bot has no group yet (then its peers join it)."""
+        name = (name or "").strip()
+        if not GROUP_RE.fullmatch(name):
+            return "A group name is 1-20 letters, digits, - or _ (e.g. RoboCore-Fed0)."
+        g, gid = self.group()
+        ps = self.peers()
+        if g and name.lower() == g.lower():
+            return f"Already in group {g}."
+        if g and ps:
+            return (f"This bot is in group {g} with peers {', '.join(p['tag'] for p in ps)}. "
+                    f"peer del them first, then group set {name}.")
+        theirs = next((p for p in ps if p["fed_group_id"]), None)
+        if theirs:
+            return f"{theirs['tag']} is in group {theirs['fed_group']}; this bot joins it by itself."
+        self.db.set("federation", "group", name, by)
+        self.db.set("federation", "group_id", secrets.token_hex(16), by)
+        self.db.event("fed", "sys", text=f"group set {name}", transport="lxmf", info={"by": by})
+        self.log(f"   federation: group {name} started by {by}")
+        for p in ps:
+            self.say_hello(p["id"])
+        return f"Group {name} started." + (f" Peers {', '.join(p['tag'] for p in ps)} join it." if ps else "")
+
+    def leave_group(self, by: str) -> str:
+        g, _ = self.group()
+        if not g:
+            return "Not in a group."
+        ps = self.peers()
+        if ps:
+            return f"This bot has peers ({', '.join(p['tag'] for p in ps)}): peer del them first."
+        self.db.set("federation", "group", "", by)
+        self.db.set("federation", "group_id", "", by)
+        self.db.event("fed", "sys", text=f"group leave {g}", transport="lxmf", info={"by": by})
+        return f"Left group {g}."
+
+    def _group_check(self, bot: dict, msg: dict) -> bool:
+        """A peer's HELLO: compare groups; join theirs if this bot has none.
+        False = another group (refused)."""
+        sg = str(msg.get("group") or "")[:20]
+        sid = str(msg.get("group_id") or "")[:32]
+        g, gid = self.group()
+        if not sid:
+            state = "none"
+        elif sid == gid:
+            state = "ok"
+        elif not gid and GROUP_RE.fullmatch(sg):
+            self.db.set("federation", "group", sg, f"peer {bot['tag']}")
+            self.db.set("federation", "group_id", sid, f"peer {bot['tag']}")
+            self.db.event("fed", "sys", peer_name=bot["tag"], text=f"joined group {sg}", transport="lxmf")
+            self.log(f"   federation: joined group {sg} (from {bot['tag']})")
+            self._tell(f"This bot joined federation group {sg} (peered with {bot['tag']}).")
+            for p in self.peers():  # incl. the one it joined through, so it marks us 'ok' too
+                self.say_hello(p["id"])
+            state = "ok"
+        else:
+            state = "refused"
+        prev = self.sql.execute("SELECT group_state FROM bots WHERE id = ?", (bot["id"],)).fetchone()[0]
+        self.sql.execute("UPDATE bots SET fed_group = ?, fed_group_id = ?, group_state = ? WHERE id = ?",
+                         (sg or None, sid or None, state, bot["id"]))
+        if state == "refused" and prev != "refused":
+            why = f"Peer {bot['tag']} is in group {sg}; this bot is in group {g}"
+            self.log(f"   federation: {why}: refused")
+            self.db.event("fed", "sys", peer_name=bot["tag"], text=f"refused: group {sg}", transport="lxmf")
+            self._tell(f"{why}. Nothing is shared with it. peer del {bot['tag']}, or move one bot to the other group.")
+        elif prev == "refused" and state != "refused":
+            self.log(f"   federation: peer {bot['tag']} now in group {sg or '(none)'}: accepted")
+        return state != "refused"
 
     # ---------- sending ----------
 
@@ -177,6 +293,9 @@ class Federation:
         """Queue one message to a peer; returns its id."""
         if self.sql is None:
             return None
+        if type_ != "HELLO" and self.sql.execute("SELECT 1 FROM bots WHERE id = ? AND group_state = 'refused'",
+                                                 (bot_id,)).fetchone():
+            return None  # another federation group: only HELLOs go
         mid = uuid.uuid4().hex
         msg = {"v": VERSION, "id": mid, "ts": int(time.time()), "from": self.tag(), "t": type_, **body}
         self.sql.execute("INSERT INTO fed_out (id, bot_id, type, body) VALUES (?, ?, ?, ?)",
@@ -203,7 +322,8 @@ class Federation:
             ps = self.peers()
             if ps and not self.hello_sent:
                 self.hello_sent = True
-                self.broadcast("HELLO", name=socket.gethostname(), version=VERSION)
+                for p in ps:
+                    self.say_hello(p["id"])
             for p in ps:
                 self._heartbeat(p, now)
                 self._send_due(p, now)
@@ -241,6 +361,10 @@ class Federation:
                                        " ON CONFLICT(id) DO NOTHING", (mid, bot["id"])).rowcount == 0:
             return  # seen before
         t = msg.get("t")
+        if t != "HELLO" and bot.get("group_state") == "refused":
+            if t not in ("PING", "PONG"):
+                self.log(f"   federation: {t} from {bot['tag']} ignored (group {bot.get('fed_group')})")
+            return
         if t not in ("PING", "PONG"):
             self.log(f"   federation: {t} from {bot['tag']}")
         fn = self.handlers.get(t)
@@ -315,8 +439,11 @@ class Federation:
                          (str(msg.get("name") or "")[:40], str(msg.get("version") or ""), bot["id"]))
         if msg.get("from") and msg["from"] != bot["tag"]:
             self.log(f"   federation: peer {bot['tag']} calls itself {msg['from']}")
+        same = self._group_check(bot, msg)
         if not msg.get("reply"):
-            self.send(bot["id"], "HELLO", name=socket.gethostname(), version=VERSION, reply=1)
+            self.say_hello(bot["id"], reply=True)
+        if not same:
+            return  # another group: nothing else
         self.send_roles(bot["id"])  # a (re)started peer gets everyone's role
         for fn in self.hello_hooks:
             fn(bot)

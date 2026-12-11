@@ -30,10 +30,25 @@
     <p>{% for name, n in q.parked %}<span class="chip">{{ name }} ({{ n }} waiting)</span> {% endfor %}</p>{% endif %}
 </section>
 <section class="card">
-  <h2>🔗 Peer bots</h2>
+  <h2 id="group">🔗 Federation group and peer bots</h2>
+  <p>{% if q.group %}This bot is in group <b>{{ q.group }}</b> <span class="small muted">(id {{ q.group_id }})</span>.
+     {% else %}This bot is in no federation group yet.{% endif %}
+     <span class="small muted">A bot joins a group by peering with a member; a bot in another group is refused.</span></p>
+  {% if not (q.group and q.has_peers) %}
+  <form method="post" action="{{ url_for('system_group') }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input name="group" maxlength="20" pattern="[A-Za-z0-9_-]{1,20}" placeholder="group name" required>
+    <button class="btn">{{ 'Change group' if q.group else 'Start group' }}</button>
+  </form>
+  {% if q.group %}<form method="post" action="{{ url_for('system_group') }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf() }}"><button class="btn ghost" name="action" value="leave">Leave group</button>
+  </form>{% endif %}
+  {% else %}<p class="small muted">To change the group, remove the peers first (peer del TAG).</p>{% endif %}
   <table class="list">
-    {% for tag, name, trust, seen, ver in q.peers %}
-    <tr><td><b>{{ tag }}</b> {{ name }}</td><td>{{ trust }}</td><td class="small">seen {{ ago(seen) }}</td><td class="small muted">{{ ver or '' }}</td></tr>
+    {% for tag, name, trust, seen, ver, grp, gst in q.peers %}
+    <tr><td><b>{{ tag }}</b> {{ name }}</td><td>{{ trust }}</td>
+      <td>{% if gst == 'ok' %}✅ {{ grp }}{% elif gst == 'refused' %}⛔ refused: group {{ grp }}{% elif gst == 'none' %}joining{% else %}<span class="muted">group not heard yet</span>{% endif %}</td>
+      <td class="small">seen {{ ago(seen) }}</td><td class="small muted">{{ ver or '' }}</td></tr>
     {% else %}<tr><td class="muted">No peers.</td></tr>{% endfor %}
   </table>
 </section>

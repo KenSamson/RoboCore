@@ -18,11 +18,12 @@ ADDR = {"One": "aa" * 16, "Two": "bb" * 16}
 DBS = {"One": A, "Two": B}
 offline = set()
 n = 0
+FEDS = [FA, FB]
 def wire():
-    """lxmf_bot on both sides: hand 'fed' out rows to the other bot (or fail them)."""
+    """lxmf_bot on every side: hand 'fed' out rows to the bot they're for (or fail them)."""
     global n
     moved = 0
-    for me, other in (("One", "Two"), ("Two", "One")):
+    for me in list(DBS):
         for row in Q.take_out(DBS[me].state):
             if row["kind"] != "fed":
                 continue
@@ -35,8 +36,9 @@ def wire():
     return moved
 def pump(rounds=6):
     for _ in range(rounds):
-        FA.step(); FB.step(); wire()
-    FA.step(); FB.step()
+        for f in FEDS: f.step()
+        wire()
+    for f in FEDS: f.step()
 res = []
 def ok(c, m, g=""): print(("PASS " if c else "FAIL ") + m + (f"\n     {g!r}" if g != "" else "")); res.append(bool(c))
 def state(db, sql, *a): return db.state.execute(sql, a).fetchall()
@@ -330,6 +332,55 @@ ok(FA.share_places(pa), "the per-peer setting wins over [federation] share_place
 A.unset("peer:two", "share_places", "t")
 ok(not FA.share_places(pa), "without one, [federation] share_places decides")
 A.set("federation", "share_places", "yes", "t")
+# --- federation groups (owner's ask 2026-12-11; backlog B1) ---
+NOTES = {"One": [], "Two": [], "Three": []}
+FA.notify = NOTES["One"].append; FB.notify = NOTES["Two"].append
+ok(FA.peer("Two")["group_state"] == "none" and FB.peer("One")["group_state"] == "none"
+   and "no federation group yet" in FA.group_text(), "no groups yet: peers marked 'none', still working", FA.group_text())
+ok("1-20 letters" in FA.set_group("bad name!", "owner") and "1-20 letters" in FA.set_group("x" * 21, "owner"),
+   "group name rules")
+r = FA.set_group("Fed0", "owner"); pump()
+gA, gB = FA.group(), FB.group()
+ok(r == "Group Fed0 started. Peers Two join it." and gB == gA and gA[0] == "Fed0" and len(gA[1]) == 32,
+   "group set on One with a peer: Two joins it by itself (same name and random id)", (r, gA, gB))
+ok(FA.peer("Two")["group_state"] == "ok" and FB.peer("One")["group_state"] == "ok", "both ends: ok")
+ok(any("joined federation group Fed0" in t for t in NOTES["Two"]) and not NOTES["One"], "Two's owners told it joined", NOTES)
+ok(B.get("federation", "group") == "Fed0" and "joined group Fed0" in " ".join(LOG), "kept in Two's settings, logged")
+ok(FA.group_text().startswith("Group Fed0 (id ") and "Two ok" in FA.group_text(), "group: name, id, peers ok", FA.group_text())
+ok(FA.set_group("fed0", "o") == "Already in group Fed0.", "same name (any case): already")
+r = FB.set_group("Other", "owner2")
+ok("peer del them first" in r and "One" in r and FB.group()[0] == "Fed0", "change refused while peered, names the peers", r)
+ok("peer del them first" in FB.leave_group("owner2"), "leave refused while peered")
+ok("(group Fed0)" in FA.listing()[0], "peers says the group", FA.listing())
+# a third bot in another group
+C, FC = mk("c", "Three"); ADDR["Three"] = "cc" * 16; DBS["Three"] = C; FEDS.append(FC); FC.notify = NOTES["Three"].append
+ok(FC.set_group("Other", "owner3") == "Group Other started.", "Three starts group Other (no peers)")
+FA.add_peer("Three", ADDR["Three"], "owner"); FC.add_peer("One", ADDR["One"], "owner3"); pump()
+p3, p1 = FA.peer("Three"), FC.peer("One")
+ok(p3["group_state"] == "refused" and p1["group_state"] == "refused" and p3["fed_group"] == "Other",
+   "another group: refused at both ends", (p3["group_state"], p1["group_state"]))
+ok(any("Peer Three is in group Other; this bot is in group Fed0" in t for t in NOTES["One"])
+   and any("Peer One is in group Fed0; this bot is in group Other" in t for t in NOTES["Three"]),
+   "both owners told why", NOTES)
+ok(FA.group() == gA and FC.group()[0] == "Other", "nobody changed group")
+_t3 = {t for (t,) in state(A, "SELECT DISTINCT type FROM fed_out WHERE bot_id = ?", p3["id"])}
+ok(_t3 <= {"HELLO", "PING"},
+   "only HELLO (and a PING sent before its group was known) went to a bot in another group: no roles, rooms, places", _t3)
+ok(FA.send(p3["id"], "TEST", x=9) is None, "send() to it: dropped")
+got3 = []; FA.on("TEST", lambda bot, m: got3.append(m["x"]))
+C.state.execute("UPDATE bots SET group_state = NULL WHERE id = ?", (p1["id"],))  # as if Three sent anyway
+FC.send(p1["id"], "TEST", x=8); pump()
+ok(not got3 and any("TEST from Three ignored (group Other)" in l for l in LOG), "...and what it sends is ignored", LOG[-2:])
+ok("Three: REFUSED (group Other)" in FA.listing()[0] and "Three REFUSED (Other)" in FA.group_text(), "peers / group show it", FA.listing())
+n_notes = len(NOTES["One"]); FC.say_hello(p1["id"]); pump()
+ok(len(NOTES["One"]) == n_notes, "told once, not on every hello")
+# Three leaves its group (after removing its peer), peers again: joins Fed0
+FC.del_peer("One", "owner3")
+ok(FC.leave_group("owner3") == "Left group Other." and FC.group() == ("", ""), "leave once no peers")
+FC.add_peer("One", ADDR["One"], "owner3"); pump()
+ok(FC.group() == gA and FA.peer("Three")["group_state"] == "ok" and FC.peer("One")["group_state"] == "ok",
+   "a bot with no group peers with a member: joins, accepted both ends", (FC.group(), FA.peer("Three")["group_state"]))
+FA.del_peer("Three", "owner"); FC.del_peer("One", "owner3")
 # --- expiry, peer del ---
 offline.add("Two")
 FA.send(pa["id"], "TEST", x=3); pump()

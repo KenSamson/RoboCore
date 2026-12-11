@@ -258,6 +258,7 @@ name.
 | `block NAME` | the bot ignores NAME |
 | `users` | who is allowed (`*` = has their own list) and who is blocked |
 | `where NAME` | NAME's last known place: lat/long, grid, how far and which way from you (`from your phone: 3.7 km away at 205 degrees`; it says whether the place came from their *radio*, *radio advert*, *phone* or *via One*, and whether the distance is from *your phone* or *your radio*, from true north as on a map; a hand compass differs by the local declination) and from the bot; then the bot asks their radio for a live position (their radio must allow telemetry for the bot); works from Sideband too; kept on their web page |
+| `group` / `group set NAME` / `group leave` | the bot's federation group (e.g. RoboCore-Fed0). A bot joins its peer's group by itself; a bot in another group is refused at both ends and you're told why. Changing or leaving needs the peers removed first. Also on the web: System |
 | `peer places TAG on|off` | whether positions go to (and come from) that peer bot with its HEARD reports; on by default, so `where NAME` works on whichever bot you ask |
 | `airtime` | the radio's transmit time in the last 10 minutes against its budget (60 s), and who it went to |
 | `airtime NAME 40` / `airtime NAME default` | NAME's own budget for what's sent to them (seconds per 10 minutes; 0 = no limit), or back to the default (20 s) |

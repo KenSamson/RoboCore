@@ -297,4 +297,15 @@ queued outbox sent at once.
   - Still not done: channel links (Phase 5); a person reached by two
     bots' radios at the same time isn't de-duplicated beyond "most
     recently heard wins".
-
+- **2026-12-11 Federation groups built** (owner's ask; backlog B1): schema
+  v18 (`bots.fed_group`, `fed_group_id`, `group_state`); `[federation]
+  group` + `group_id` (random 32 hex). HELLO carries both. Decided with
+  the owner: name + random id (the id is what's compared); a bot with no
+  group joins its peer's group automatically (both `peer add`s are the
+  consent) and greets all its peers again; another group: refused at both
+  ends (`send()` drops all but HELLO, inbound ignored but HELLO), both
+  owners told once (`fed.notify`, the listener's `tell_owners`); changing
+  or leaving refused while peered; a first `group set` with peers is
+  allowed (they join). Mesh/LXMF `group`, web System form. Tests:
+  test_federation 110 (a third bot), test_web 268. One and Two:
+  RoboCore-Fed0.

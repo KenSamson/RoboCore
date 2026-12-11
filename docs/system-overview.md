@@ -188,6 +188,14 @@ heard; no bot floods for someone who isn't near it. LXMF people are
 reached over the internet, so the bot that has the message sends it
 itself.
 
+**Federation group.** The bots that peer form one named group
+(RoboCore-Fed0 for One and Two), with a random id they compare on every
+HELLO. A new bot with no group joins the group of the bot it peers with;
+a bot already in another group is refused at both ends (its owners and
+ours are told), so two separate federations can't be joined by
+accident. The owner sees and sets the group with `group` or on the web
+System page.
+
 ### 4b. When someone moves between bots
 
 Which bot's radio sends to a MeshCore person is decided per message, by

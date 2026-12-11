@@ -386,9 +386,12 @@ def queue(db) -> dict:
     parked = db.state.execute("SELECT u.name, count(d.id) FROM users u LEFT JOIN deliveries d ON d.recipient_id = u.id"
                               " AND d.state IN ('queued', 'parked') WHERE u.parked = 1 GROUP BY u.id"
                               " ORDER BY u.name").fetchall()
-    peers = db.state.execute("SELECT tag, COALESCE(name, ''), trust, last_seen, version FROM bots"
-                             " WHERE is_self = 0 ORDER BY tag").fetchall()
-    return {"states": states, "parked": parked, "peers": peers}
+    peers = db.state.execute("SELECT tag, COALESCE(name, ''), trust, last_seen, version, COALESCE(fed_group, ''),"
+                             " COALESCE(group_state, '') FROM bots WHERE is_self = 0 ORDER BY tag").fetchall()
+    group = (db.get("federation", "group") or "").strip()
+    gid = (db.get("federation", "group_id") or "").strip()
+    return {"states": states, "parked": parked, "peers": peers, "group": group, "group_id": gid[:8],
+            "has_peers": any(p[2] == "peer" for p in peers)}
 
 
 # ---------------------------------------------------------------- Settings

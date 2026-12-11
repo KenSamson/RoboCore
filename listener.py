@@ -205,6 +205,7 @@ engine = DeliveryEngine(db, log, msglog)  # every DM goes through its queue
 fed = federation.Federation(db, log)      # other RoboCores over LXMF (docs/federation-build.md)
 db.on_role = fed.role_changed             # roles follow people to every peer bot
 fed.engine = engine
+fed.notify = lambda text: tell_owners(text)  # group news (joined, refused)
 froom = fedrooms.FedRooms(db, fed, engine, log, MAX_REPLY)  # federated rooms (M4)
 
 
@@ -773,7 +774,7 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "perms": "perms name cmd,cmd", "user": "user name",
     "setinfo": "setinfo name field value", "unpark": "unpark name",
     "contacts": "contacts [tidy|drop|add|keep name]",
-    "peer": "peer add TAG addr | del TAG",
+    "peer": "peer add TAG addr | del TAG", "group": "group [set NAME|leave]",
     "st": "st g|y|r a few words", "statrep": "statrep [same|me|NAME|call]",
     "statreps": "statreps [all|missing]", "tag": "tag name TAG", "untag": "untag name TAG",
     "web": "web [reset]", "webinvite": "webinvite name", "webcode": "webcode name",
@@ -2008,6 +2009,33 @@ async def cmd_peer(mc: MeshCore, msg: dict) -> str:
     return "peer add TAG <LXMF address> | peer del TAG | peer places TAG on|off. peers lists them."
 
 
+async def cmd_group(mc: MeshCore, msg: dict) -> str:
+    """group | group set NAME | group leave  (owner): this bot's federation
+    group (backlog B1). Joining a group happens by peering with a member."""
+    a = (msg.get("text") or "").split()[1:]
+    by = msg.get("_sender_name", "?")
+    if db.state is None:
+        return "No database."
+    if not a:
+        return fed.group_text()
+    if len(a) == 2 and a[0].lower() == "set":
+        return fed.set_group(a[1], by)
+    if len(a) == 1 and a[0].lower() == "leave":
+        return fed.leave_group(by)
+    return "group | group set NAME | group leave. A bot joins a group by peering with a member."
+
+
+def tell_owners(text: str) -> None:
+    """A note to every owner: MeshCore owners over the radio, LXMF owners
+    over Reticulum (federation group news, ...)."""
+    for k in sorted(owner_keys()):  # key prefixes: the full key is in users
+        row = db.state.execute("SELECT pubkey, name FROM users WHERE pubkey LIKE ?", (k.lower() + "%",)).fetchone() \
+            if db.state is not None else None
+        if row:
+            engine.enqueue(row[0], row[1], text[:MAX_REPLY], "report")
+    tell_lxmf_owners(text)
+
+
 async def cmd_unpark(mc: MeshCore, msg: dict) -> str:
     """unpark NAME: resume a parked person's messages now."""
     parts = (msg.get("text") or "").split(maxsplit=1)
@@ -2159,6 +2187,7 @@ COMMANDS = {
     "webinvite": cmd_webinvite,
     "webcode": cmd_webcode,
     "peer": cmd_peer,
+    "group": cmd_group,
     "help": cmd_help,
 }
 
@@ -2182,10 +2211,10 @@ LXMF_COMMANDS = {
     "last", "days", "stop", "post", "use", "mute", "join", "leave",
     "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
     "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags",
-    "web", "webinvite", "webcode", "where",
+    "web", "webinvite", "webcode", "where", "group",
 }
 # ... and of those, the ones that don't need the radio connected
-RADIO_FREE = {"where", "ping", "temp", "help", "rooms", "who", "whois", "fields",
+RADIO_FREE = {"group", "where", "ping", "temp", "help", "rooms", "who", "whois", "fields",
               "users", "describe", "queue", "members", "bans", "user", "rset",
               "rpw", "radd", "rdel", "chanpw", "setinfo",
               "last", "days", "stop", "post", "use", "mute", "join", "leave",

@@ -10,67 +10,6 @@ points to them.
 
 ---
 
-## B1. Federation groups (named) — asked 2026-12-11
-
-**Why:** every bot should know which federation it belongs to. A bot
-that already belongs to one group must not be able to join another.
-The owner expects to use the group name for more later (shared rooms,
-STATREPs and places per group, web pages, naming like `Bob@group`).
-
-**Decided with the owner, 2026-12-11**
-
-- **Name + random id.** The group has a name people see and a random id
-  the first bot makes. The handshake compares the id, so two groups
-  that pick the same name stay apart. A bot joins by peering with a
-  member, never by typing the name alone.
-- **Joining is automatic.** A bot with no group that peers with a
-  member (both owners have done `peer add`, which is the consent) takes
-  the group's name and id, logs it and tells its owner.
-- **Changing group is refused while the bot has peers**; the answer
-  names the peers to `peer del` first. Setting a group on a bot that
-  has none yet is allowed with peers: its peers that have no group
-  join it as above (this is how One and Two start).
-- **One and Two's group name:** the owner will give it (pending). It
-  goes in the bots' settings, not in git.
-- Old peers with no group in their HELLO (before the update): One and
-  Two get the update together, so no grace period is needed; a peer
-  with no group is treated like a new bot (it joins).
-
-**What to build**
-
-1. **Data.** Each bot has one group name, e.g. `[federation] group`
-   (settable, logged). Empty = not in a group yet. Rules for the name:
-   1-20 letters, digits, `-` or `_`, compared without case. Plus the
-   random group id (decided above).
-2. **Handshake.** HELLO (and its answer) carries the sender's group
-   (name + id).
-   - Both bots in the same group: peering goes ahead as now.
-   - The new bot has no group yet: it joins the other's group (it takes
-     the name and id), logs it and tells its owner (decided: automatic).
-   - Different groups: refused at both ends. Each owner is told why
-     ("Three is in group X; this bot is in group Y"), and it's logged.
-     Nothing is shared: no HEARD, rooms, places, roles.
-   - A peer with no group in its HELLO (not updated, or new): treated
-     like a new bot (decided: no grace period).
-3. **Changing group.** Refused while the bot has peers, naming them
-   (decided). Setting a first group with peers is allowed.
-4. **Owner pages (web).** Show the group on the federation/peers page,
-   with each peer's group and whether it matches. Owners can set it
-   there (same rules as the mesh command; logged with who did it).
-5. **Mesh/LXMF command.** e.g. `group` (show) and `group set NAME`
-   (owner). Add to the command reference PDF.
-6. **Tests** (test_federation): same group peers; empty group joins;
-   different groups refused at both ends with the right notes; old peer
-   with no group; group change with peers refused; web set logged;
-   the name rules.
-7. **Docs:** federation-build.md (design + log), system-overview §4b,
-   user-guide (owners), HANDOFF settings, owner-tests rows (two bots on
-   air, then a third bot set to a different group should be refused).
-8. **On air:** set One and Two to the same group name; check they stay
-   peered after both have the update.
-
----
-
 ## Keep in mind
 
 - **Other kinds of radio** (owner, 2026-12-11): a future bot may have an
@@ -108,6 +47,12 @@ STATREPs and places per group, web pages, naming like `Bob@group`).
 - **Spec §22** web screens/profiles not yet built: see the spec.
 
 ## Done
+
+- **B1. Federation groups** (asked and built 2026-12-11): schema v18,
+  `group` command, web System, HELLO check, tests (test_federation 110,
+  test_web 268). Decisions: name + random id; automatic join; no change
+  while peered; One and Two in **RoboCore-Fed0**. Next uses of the group
+  (owner): per-group sharing, `Bob@group` names; see federation-build.md.
 
 - **B2. Test tiers** (asked 2026-12-11, built 2026-12-11): `tests/tier.py`;
   `run_tests.py` runs the regression tier by default, `--full` for

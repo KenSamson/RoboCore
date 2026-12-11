@@ -495,6 +495,25 @@ async def main():
        and chk["sections"][0]["tiles"][1] == {"state": "problem", "text": "rnsd is failed", "fix": "sudo systemctl restart rnsd"}
        and chk["total"].startswith("1 problem"), "system: check_live.sh output as tiles", chk)
     ok("Delivery queue" in clo.get("/system").get_data(as_text=True), "system page: queue and peers")
+    # federation group on System (backlog B1): shown, set, logged
+    sp = clo.get("/system").get_data(as_text=True)
+    ok("no federation group yet" in sp and "Start group" in sp, "system: no group yet, a form to start one")
+    r = clo.post("/system/group", data={"group": "bad name!", "csrf": csrf_of(sp)}, follow_redirects=True)
+    ok("1-20 letters" in r.get_data(as_text=True) and not db.get("federation", "group"), "system: bad group name refused")
+    r = clo.post("/system/group", data={"group": "Fed0", "csrf": csrf_of(sp)}, follow_redirects=True)
+    sp = r.get_data(as_text=True)
+    ok("Group Fed0 started." in sp and "in group <b>Fed0</b>" in sp and len(db.get("federation", "group_id") or "") == 32,
+       "system: group started from the web (name + random id)")
+    ok(db.state.execute("SELECT updated_by FROM config WHERE topic = 'federation' AND field = 'group'").fetchone()[0].endswith("(web)"),
+       "...logged with who did it")
+    sp = clo.get("/system").get_data(as_text=True)
+    ok("remove the peers first" in sp and "Leave group" not in sp, "system: with peers, no change/leave form, says why")
+    r = clo.post("/system/group", data={"action": "leave", "csrf": csrf_of(sp)}, follow_redirects=True)
+    ok("peer del them first" in r.get_data(as_text=True) and db.get("federation", "group") == "Fed0",
+       "system: leave refused while there are peers (same rule as the mesh command)")
+    db.set("federation", "group", "", "t"); db.set("federation", "group_id", "", "t")
+    _r = cl.post("/system/group", data={"group": "X", "csrf": csrf_of(cl.get("/me").get_data(as_text=True))})
+    ok(_r.status_code in (302, 400, 403, 404) and not db.get("federation", "group"), "system group: owners only", _r.status_code)
     page = clo.get("/settings").get_data(as_text=True)
     ok("[statrep]" in page and "allowed_senders" in page and "🔒" in page, "settings: by topic, owners locked")
     r = clo.post("/settings", data={"csrf": csrf_of(page), "topic": "statrep", "field": "current_days", "value": "5"})
