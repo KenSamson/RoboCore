@@ -1490,7 +1490,7 @@ new-pi-setup.md when it happens.
 
 X1 is safe to deploy before X2: with `[web] tunnel` = no nothing changes.
 
-### 22.13 Talk from the web: posting to rooms and channels (design, not built)
+### 22.13 Talk from the web: posting to rooms and channels (T1 built 2026-12-10; pages not yet)
 
 The owner's ask (2026-12-10): let people put messages in rooms and
 channels from the web. Signed-in users and owners only; from outside
@@ -1598,7 +1598,7 @@ be recalled, and it uses airtime. So it's more guarded than rooms.
 
 | Step | Delivers |
 |---|---|
-| T1 | `web_actions` (schema v13), the listener runs room and channel requests through the mesh code paths, limits, results; tests with a fake radio |
+| T1 | **built 2026-12-10**: `web_actions` (schema v13), `webtalk.py` (request / wait / take / finish / recover / tidy; shared by both processes), the listener's `run_web_action` (rooms via `room_post`, the same function `>room text` uses; channels with the limits) checked every second in the LXMF loop; `tests/test_webtalk.py` (36) |
 | T2 | pages: Talk (my rooms), a room's page (history as `last`, post box), result display; owners: per-channel `web_post` switch on Channels and rooms |
 | T3 | channel pages: post box with the limits shown, recorded history |
 | T4 (later) | join / leave from the web; history of shared rooms from their home bot |

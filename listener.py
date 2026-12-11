@@ -96,6 +96,7 @@ import playback
 import profiles
 import statrep
 import webauth
+import webtalk
 from delivery import DeliveryEngine, fit
 from robodb import YES, RoboDB, channel_kind, mask_codes, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -1286,28 +1287,34 @@ async def cmd_post(mc: MeshCore, msg: dict) -> str | list[str]:
         name, body = (parts[0] if parts else ""), (parts[1] if len(parts) > 1 else "")
     else:
         name, body = msg.get("_room", ""), text
+    key, sname = sender_key(mc, msg)
+    if not key:
+        return "Rooms need your full contact (send an advert)."
+    uid = sender_uid(mc, msg) if not froom.remote(name) or _room(name) else None
+    reply, _ok = room_post(key, uid, msg.get("_sender_name", sname), msg.get("_role", "user"), name, body)
+    return reply
+
+
+def room_post(key: str, uid: int | None, author: str, role: str, name: str, body: str) -> tuple[str | list, bool]:
+    """Post to a room here, or hand it to the room's home bot: (reply, ok).
+    The mesh (>room text) and the web (spec 22.13) both come through here."""
     rr = froom.remote(name) if not _room(name) else None
     if rr is not None:  # a room on another bot: its home stores and sends it
-        key, sname = sender_key(mc, msg)
-        if not key:
-            return "Rooms need your full contact (send an advert)."
         if not body.strip():
-            return f"Nothing to post. >{rr['label']} your text"
-        froom.forward(rr, "post", key, sname, text=body)
-        return []
-    uid = sender_uid(mc, msg)
+            return f"Nothing to post. >{rr['label']} your text", False
+        froom.forward(rr, "post", key, author, text=body)
+        return [], True
     if uid is None:
-        return "Rooms need the database and your full contact (send an advert)."
-    err, plan = rooms.post(db, uid, msg.get("_sender_name", "?"), msg.get("_role", "user"),
-                           name, body, MAX_REPLY)
+        return "Rooms need the database and your full contact (send an advert).", False
+    err, plan = rooms.post(db, uid, author, role, name, body, MAX_REPLY)
     if err:
-        return err
-    n = froom.fanout(plan, uid, msg.get("_sender_name", "?"))  # parts in order; peers for far members
+        return err, False
+    n = froom.fanout(plan, uid, author)  # parts in order; peers for far members
     parts = f" in {len(plan['posts'])} parts" if len(plan["posts"]) > 1 else ""
-    log(f"   {plan['room']} #{plan['seq']} from {msg.get('_sender_name')}{parts}: queued to {n}")
+    log(f"   {plan['room']} #{plan['seq']} from {author}{parts}: queued to {n}")
     if not plan["recipients"]:
-        return f"{plan['room']} #{plan['seq']}{parts} kept; nobody else is in {plan['room']} yet."
-    return []  # the radio's ACK is the receipt; a summary follows if someone's held
+        return f"{plan['room']} #{plan['seq']}{parts} kept; nobody else is in {plan['room']} yet.", True
+    return [], True  # the radio's ACK is the receipt; a summary follows if someone's held
 
 
 async def cmd_rooms(mc: MeshCore, msg: dict) -> str | list[str]:
@@ -2103,16 +2110,113 @@ async def handle_lxmf(mc: MeshCore | None, row: dict) -> str | None:
     return (reply + "\n" + nudge) if reply and nudge else reply
 
 
+# ---------- talk from the web (spec 22.13) ----------
+# The web pages queue posts in web_actions; this runs each one as if the
+# person had sent it over the mesh and writes back the reply.
+
+def _web_person(uid: int) -> dict | None:
+    cur = db.state.execute("SELECT id, name, kind, pubkey, lxmf_hash FROM users WHERE id = ?", (uid,))
+    row = cur.fetchone()
+    return dict(zip([c[0] for c in cur.description], row)) if row else None
+
+
+def _chan_slot(name: str) -> tuple[int | None, str]:
+    """(radio slot, name as the radio has it) for a channel, or (None, name)."""
+    return next(((i, n) for i, n in _channels.items() if n.lower() == (name or "").strip().lower()),
+                (None, name))
+
+
+async def run_web_action(mc: MeshCore | None, a: dict) -> tuple[str, str]:
+    """One web request: (state, reply). state: done / refused / failed."""
+    p = _web_person(a["user_id"])
+    acct = webauth.account(db, a["user_id"]) if p else None
+    if p is None or not acct or acct["state"] != "active":
+        return "refused", "No web account."
+    role = webauth.role(db, p["id"])
+    if role not in ("owner", "user"):
+        return "refused", "Posting from the web is for users (ask an owner: allow)."
+    key = p["pubkey"] if p["kind"] == "meshcore" else (LXMF_PREFIX + (p["lxmf_hash"] or "") if p["lxmf_hash"] else "")
+    if not key:
+        return "refused", "The bot doesn't know your radio or Sideband yet (send it a message first)."
+    author = f"{p['name']} (web)"
+    if a["kind"] == "room":
+        reply, ok = room_post(key, p["id"], author, role, a["target"], a["text"])
+        reply = "\n".join(reply) if isinstance(reply, list) else reply
+        if ok:
+            r = _room(a["target"])
+            if r and not reply:
+                seq = db.state.execute("SELECT next_seq - 1 FROM rooms WHERE id = ?", (r["id"],)).fetchone()[0]
+                reply = f"Posted to {r['name']} #{seq}."
+            return "done", reply or f"Sent to {a['target']} (its home bot posts it)."
+        return "refused", reply
+    # a channel: a radio broadcast, so more guarded than a room
+    idx, chan = _chan_slot(a["target"])
+    if idx is None:
+        return "refused", f"The bot isn't in a channel called {a['target'][:20]}."
+    if str(db.chan(chan, "web_post", "no")).strip().lower() not in YES:
+        return "refused", f"Posting to {chan} from the web is off (an owner can turn it on)."
+    kind = db.state.execute("SELECT kind FROM channels WHERE name = ? COLLATE NOCASE", (chan,)).fetchone()
+    if kind and kind[0] == "private" and role != "owner" and not db.state.execute(
+            "SELECT 1 FROM channel_members m JOIN channels c ON c.id = m.channel_id"
+            " WHERE m.user_id = ? AND c.name = ? COLLATE NOCASE", (p["id"], chan)).fetchone():
+        return "refused", f"{chan} is private: only its members post."
+    text = f"{author}: {a['text']}"
+    if len(text.encode("utf-8")) > CHAN_MAX:
+        room = CHAN_MAX - len(f"{author}: ".encode("utf-8"))
+        return "refused", f"Too long for a channel: {len(a['text'].encode('utf-8'))} bytes, at most {room}."
+    now = int(time.time())
+    per_hour = db.get_int("web", "chan_posts_per_hour", 10)
+    gap = db.get_int("web", "chan_post_gap_s", 60)
+    mine = webtalk.sent_by(db, p["id"], now - 3600)
+    if len(mine) >= per_hour:
+        return "refused", f"That's {per_hour} channel posts this hour; try again in {(mine[-1] + 3600 - now) // 60 + 1} min."
+    if mine and now - mine[0] < gap:
+        return "refused", f"Wait {gap - (now - mine[0])} s between channel posts."
+    last = webtalk.last_on(db, chan)
+    cgap = db.chan_int(chan, "web_gap_s", 20)
+    if last and now - last < cgap:
+        return "refused", f"{chan} had a web post just now; try again in {cgap - (now - last)} s."
+    if mc is None:
+        return "failed", "The radio isn't connected right now; try again later."
+    r = await mc.commands.send_chan_msg(idx, text)
+    failed = r.type == EventType.ERROR
+    log(f"-> [{chan}] {redact(text)!r} (web, {p['name']})" + (f"  (send failed: {r.payload})" if failed else ""))
+    logged = db.chan_logged(chan)
+    msglog("OUT", "chan", chan, "", text if logged else "",
+           f"FAILED {r.payload}" if failed else f"sent (web, by {p['name']})",
+           channel=chan, peer_name=p["name"], db_text=text if logged else None)
+    if failed:
+        return "failed", "The radio couldn't send it; try again."
+    return "done", f"Sent to {chan}."
+
+
+async def web_actions_step(mc: MeshCore | None) -> None:
+    for a in webtalk.take(db):
+        try:
+            state, reply = await run_web_action(mc, a)
+        except Exception as exc:
+            log(f"web action {a['id']} error: {exc}")
+            state, reply = "failed", "Something went wrong (see listener.log)."
+        webtalk.finish(db, a["id"], state, reply)
+        log(f"   web {a['kind']} {a['target'][:20]} by user {a['user_id']}: {state} {reply[:80]!r}")
+
+
 async def lxmf_loop() -> None:
     """Answer LXMF messages from the queue (every second; settings every minute)."""
     last_settings = time.monotonic()
     last_web_tidy = 0.0
+    if db.state is not None:
+        try:
+            webtalk.recover(db)  # web posts left half-done by a restart run again
+        except Exception as exc:
+            log(f"web actions recover error: {exc}")
     while True:
         try:
             if time.monotonic() - last_web_tidy > 300 and db.state is not None:
                 last_web_tidy = time.monotonic()
                 try:
                     webauth.tidy(db)  # old codes, sessions; code DMs blanked after a day
+                    webtalk.tidy(db)  # web posts older than a day (they're in the log)
                 except Exception as exc:
                     log(f"web tidy error: {exc}")
             if time.monotonic() - last_settings > 60:
@@ -2121,6 +2225,8 @@ async def lxmf_loop() -> None:
                     load_settings()
             engine.lxmf_step()  # LXMF deliveries: results, then the next ones
             fed.step()          # other RoboCores: inbound, results, heartbeat, outbox
+            if db.state is not None:
+                await web_actions_step(_mc)  # posts people asked for on the web
             for row in lxmfq.take_in(db.state) if db.state is not None else []:
                 try:
                     reply = await handle_lxmf(_mc, row)

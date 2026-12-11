@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 731 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 767 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -75,14 +75,14 @@ ok   test_engine      21/21  (35s)
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-730/731 cases passed in 12 suites; FAILED: test_rooms
+766/767 cases passed in 13 suites; FAILED: test_rooms
 ```
 
 - `ok` = every case in that suite passed. `FAIL` lists each failing case
   by name, with what it got on the next line.
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
-- The last line is the total. All good = `731/731 cases passed in 12 suites`
+- The last line is the total. All good = `767/767 cases passed in 13 suites`
   (the count grows as tests are added; it's in [HANDOFF.md](../HANDOFF.md)).
 
 ### Saving the outcome to a file
@@ -118,6 +118,7 @@ something fails.
 | `test_rooms` | 51 | rooms: join, post, catch-up, mute, read-only, invite, passwords, summaries, splitting long posts |
 | `test_lxmf` | 65 | Sideband/LXMF: commands, the queue between the bots, direct-only sends, parking and resuming on announce |
 | `test_web` | 261 | web accounts and pages (W3-W7, X1): from outside through a tunnel (no Sign in / STATREP links where they'd be refused; loopback + `CF-Connecting-IP` is outside only with `[web] tunnel` on; a LAN visitor's forged header is ignored; every page has an audience; off / public / members; owner pages only on the admin host; anonymous STATREPs from outside off by default, with a daily cap; wrong passwords from outside limited per address and name without locking the account at home; 7-day trust; Secure cookies and HSTS; Settings can't open the tunnel); recorded channel/room history for owners (only logged ones; never RAM-only channel text or unlogged room catch-up posts; search), recording on/off (needs "they've been told", from now on, audited); owners delete web spam (confirm box, web names only, logged); STATREPs without signing in (a known name, callsign or username is asked to sign in and nothing is saved, without saying whose it is; a new name is saved web/not verified, reused, on the board, not on Reports in or mesh lookups; 6 an hour per device; owners link a web name to a person); owner pages of W7 (owners only; Seen: people by advert/DM/Sideband, never DMed, repeaters apart; Traffic: per-day counts, Sideband↔radio relays, SVG charts with no JavaScript; Channels and rooms; System: check_live.sh output as tiles; Settings: change one, owners locked, logged; Audit: who changed what, filter, no codes); owner pages (the board for anyone; matrix, Reports in, enter for someone, review only for owners and the `statrep` tag; matrix filters, CSV, print; open/end a STATREP call; not expected; People, Person, roles from the web told to peer bots, welcome DM, block signs out, owners unchanged; tags; web account invite/reset/off; Fields: reword, retire, limits, logged); STATREP on the web (the required two, bad choices, answers kept when not saved, saved via web with where-from, replaces a mesh conversation, history with every answer, start from the last, same as last time, an open STATREP call shown and thanked); the profile page (every field by section, who sees each, checkboxes and choices, a bad field shown again while the rest save, web-only fields allowed on the web but not over the mesh, private values never logged, sharing), Me with the profile and current STATREP; `webinvite` / `web` / `web reset` / `webcode`, setup from an invite (and what it says for an unknown name, no invitation, a wrong code), passwords (scrypt, rules, lockout after 5), codes (once, 5 tries, expiry, voided by a newer one), trusted browsers, sessions (12 h idle, blocked people out), reset signs out everywhere, codes never in a log and blanked in the queue, the pages through Flask's test client (LAN only, CSRF, cookies, sign-in with a code, a trusted browser, setup, reset). Needs `flask` (in requirements.txt); without it the page cases are skipped with a NOTE |
+| `test_webtalk` | 36 | talk from the web, the listener side (spec 22.13, T1): web requests run as mesh posts; room posts marked `(web)` to members, stored as the person's own, played back by `last`, with a number in the reply; the mesh's own refusals (not a member, unknown room, ban, read-only); guests, blocked people and disabled web accounts refused; long posts in numbered parts; channels off until `[channel:X] web_post yes`, the right slot in any case, `Name (web): text` on air, 130 bytes with the name, per-channel gap, per-person gap and hourly cap, private channels for members only, Sideband people may post, no radio / radio refuses = failed, logged as an out event, one-time codes never in the log; queue: running back to queued after a restart, rows deleted after a day |
 | `test_federation` | 73 | two bots side by side: peering, heartbeat, roles, who-heard-whom, relays through the other bot, handover of waiting messages, shared rooms (join, post, mute, catch-up, `last`, admin, summaries), expiry |
 
 Times: about 2 minutes on the PC and on a Pi Zero 2 W. `test_engine`,
