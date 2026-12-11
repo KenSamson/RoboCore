@@ -162,11 +162,12 @@ class FedSync:
         if left <= 0:
             return
         theirs = self.peer_vec[bid]
+        own = (self.sql.execute("SELECT origin_id FROM bots WHERE id = ?", (bid,)).fetchone() or [None])[0]
         batch, size = [], 0
         for o, high in self.vec().items():
             have = theirs.get(o, 0)
-            if high <= have:
-                continue
+            if high <= have or o == own:
+                continue  # it has them, or they're its own changes (never send a bot its own back)
             low = self.sql.execute("SELECT min(seq) FROM changes WHERE origin = ?", (o,)).fetchone()[0]
             if low is None or low > have + 1:
                 self._too_far_behind(p, o, have, low)

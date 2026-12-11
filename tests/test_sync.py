@@ -175,6 +175,15 @@ SY["One"].record("test.note", "secret", {"n": 1}); pump()
 ok(not any(t_ == "Four" and ty in ("CHANGES", "SYNC") for f_, t_, ty, b in sent_bytes[mark:]) and GOT["Four"] == [],
    "a bot in another group: no SYNC, no CHANGES")
 
+# --- never a bot's own changes sent back to it ---
+echo = []
+for t in DBS:
+    for (body,) in q(t, "SELECT body FROM fed_out WHERE type = 'CHANGES'"):
+        to = q(t, "SELECT b.tag FROM fed_out f JOIN bots b ON b.id = f.bot_id WHERE f.body = ?", body)[0][0]
+        if to in SY:
+            echo += [(t, to) for c in json.loads(body)["changes"] if c[0] == SY[to].origin()]
+ok(echo == [], "no bot was ever sent its own changes back", echo[:3])
+
 # --- status for the owner ---
 st = SY["One"].status_text()
 ok(st.startswith("Changes held: ") and "One #" in st and "Two #" in st and "Peers:" in st, "sync: what's held and who lacks what", st)
