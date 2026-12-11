@@ -396,14 +396,43 @@ class FedAudit:
     def _first_audits(self) -> None:
         """A peer of this group never audited with (a bot that just joined, or
         a bot after the people merge): audit it now, so it gets what the
-        change log doesn't carry. The lower origin id starts it."""
+        change log doesn't carry. A bot that has nothing of the group yet asks
+        one peer (the lowest origin) for a full sync itself; the others leave
+        it to that. Otherwise the lower origin id starts a plain audit."""
         mine = self.fsync.origin()
+        peers = []
         for p in self.fsync._peers():
             theirs = (self.sql.execute("SELECT origin_id FROM bots WHERE id = ?", (p["id"],)).fetchone() or [None])[0]
-            if (not theirs or mine > theirs or self.busy(p["id"]) or p["id"] not in self.fsync.peer_vec
+            if theirs and p["id"] in self.fsync.peer_vec:
+                peers.append((theirs, p))
+        if not peers:
+            return
+        if self._new_here(mine, peers):
+            if self.runs or any(self.now() - r["started"] < 3600 for r in self.done_full):
+                return  # one full sync at a time; the plain first audits follow it
+            theirs, p = min(peers, key=lambda x: x[0])
+            if not self.sql.execute("SELECT 1 FROM sync_audits WHERE bot_id = ? AND area = ''", (p["id"],)).fetchone():
+                self.log(f"   audit: new in the group: asking {p['tag']} for a full sync")
+                self.start(p["id"], full=True)
+            return
+        for theirs, p in peers:
+            if (mine > theirs or self.busy(p["id"]) or self._peer_new(mine, p["id"])
                     or self.sql.execute("SELECT 1 FROM sync_audits WHERE bot_id = ? AND area = ''", (p["id"],)).fetchone()):
                 continue
             self.start(p["id"])
+
+    def _new_here(self, mine: str, peers: list) -> bool:
+        """Nothing from any other bot of the group yet, while they have changes."""
+        vec = self.fsync.vec()
+        if any(n for o, n in vec.items() if o != mine):
+            return False
+        return any(n for _, p in peers for o, n in self.fsync.peer_vec[p["id"]].items() if o != mine)
+
+    def _peer_new(self, mine: str, bid: int) -> bool:
+        """That peer has nothing from the group but its own changes: it asks for a full sync itself."""
+        pv = self.fsync.peer_vec.get(bid) or {}
+        theirs = (self.sql.execute("SELECT origin_id FROM bots WHERE id = ?", (bid,)).fetchone() or [None])[0]
+        return not any(n for o, n in pv.items() if o != theirs) and any(n for o, n in self.fsync.vec().items() if o != theirs)
 
     def _nightly(self, now: float) -> None:
         hour = self.fed.setting("audit_hour", 4, 0, 23)

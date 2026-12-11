@@ -105,6 +105,7 @@ import places
 import people
 import groupsettings
 import grouprooms
+import groupweb
 from delivery import DeliveryEngine, fit
 from robodb import YES, RoboDB, channel_kind, mask_codes, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -221,6 +222,7 @@ db.on_person = lambda addr, f, v, by: folk.changed(addr, f, v, by)
 gset = groupsettings.GroupSettings(db, fed, fsync, faudit, log)  # group-wide settings (F3)
 folk.settings = gset
 grooms = grouprooms.GroupRooms(db, fed, fsync, gset, engine, log)  # rooms group-wide (F6)
+gweb = groupweb.GroupWeb(db, fed, gset, log)  # web accounts group-wide (F7)
 
 
 def load_settings() -> None:

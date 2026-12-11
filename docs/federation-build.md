@@ -376,3 +376,12 @@ queued outbox sent at once.
   cleanup waited 10 min and ran before the group handshake (now every
   minute); ties in time were ordered by each bot's own number (now by
   group id). Kept on purpose: each bot's own `#N`; HEARD until F8.
+- **2026-12-11 Web accounts group-wide built** (backlog B3 F7): schema
+  v26, `groupweb.py`, a kind on the group layer. Found on the way (test_audit
+  failed about 1 run in 4): a brand-new bot joining got plain first audits
+  from peers with a lower origin id instead of a full sync, so its change
+  log marks stayed behind and the nightly audits overlapped. Now a bot
+  with nothing from the group asks one peer for a full sync itself, and
+  peers leave plain first audits until it has one (owner: "a new bot
+  should come up to speed before trying to do a generic sync"). Matters
+  for RoboCore-Zero joining.

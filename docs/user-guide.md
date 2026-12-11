@@ -1247,6 +1247,8 @@ Bot:  Saved call: KA0XYZ - anyone here can see it (whois). vis call private to h
 (In a federation group STATREPs are shared too: one filed on any bot shows on every bot's `statreps`, `statrep NAME` and web pages, about half a minute later. Each bot numbers reports its own way, so `#N` can differ between bots.)
 
 (Rooms too: in a federation group every room is on every bot, with its posts, members, password, bans and settings. Post or join on whichever bot you reach; the bot that heard you last delivers to you, and what you've read on one bot isn't sent again by another. Each bot numbers posts its own way, so `#N` can differ.)
+
+(And your web account: in a federation group the same username and password work on every bot's web pages, and a password change on one works on all. A browser new to a bot's pages still asks for a code there.)
 You:  set loc Lawrence KS
 You:  vis loc private
 Bot:  loc is now private.

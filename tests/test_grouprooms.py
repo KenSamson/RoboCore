@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 base = os.environ.get("ROBOCORE_DATA") or tempfile.mkdtemp(prefix="robocore-test-")
 os.environ["ROBOCORE_CLOCK"] = "synced"
-import robodb, federation, fedsync, fedaudit, people, groupsettings as GS, grouprooms, rooms, members, fedrooms
+import robodb, federation, fedsync, fedaudit, people, groupsettings as GS, grouprooms, groupweb, webauth, rooms, members, fedrooms
 import lxmfq as Q
 from delivery import DeliveryEngine
 
@@ -37,6 +37,7 @@ def mk(tag):
     e = DeliveryEngine(d, lg, lambda *a, **k: None)
     r = grouprooms.GroupRooms(d, f, s, g, e, log=lg); r.now = lambda: T[0]
     fr = fedrooms.FedRooms(d, f, e, log=lg)
+    groupweb.GroupWeb(d, f, g, log=lg)
     DBS[tag], FED[tag], SY[tag], AU[tag], PP[tag], ST[tag], GR[tag], EN[tag], FR[tag] = d, f, s, a, p, g, r, e, fr
 
 
@@ -260,6 +261,33 @@ tick(400); AU["Two"].start(FED["Two"].peer("One")["id"]); pump(30)
 ok(any(a == CAROL for a, _, _ in members_of("Two", "lxtest")), "the audit's rooms area brings a lost membership back",
    members_of("Two", "lxtest"))
 ok(any(k.startswith("room_post:") for k, *_ in ST["One"].proposed()), "the merge covers rooms and posts")
+
+# ===== F7: web accounts are the group's =====
+EVE = "e4" * 32
+heard("One", EVE, "Eve", T[0])
+webauth.invite(DBS["One"], uid("One", EVE), "Alice"); tick(5)
+ok(webauth.account(DBS["Two"], uid("Two", EVE)) and webauth.account(DBS["Two"], uid("Two", EVE))["state"] == "invited",
+   "webinvite on One: Eve's invitation is on Two too")
+DBS["One"].state.execute("UPDATE web_accounts SET username = 'eve', pw_hash = ?, pw_set_at = ?, state = 'active' WHERE user_id = ?",
+                         (webauth.hash_pw("correct horse 1"), int(T[0]), uid("One", EVE)))   # as setup() does
+tick(5)
+u2, why = webauth.login(DBS["Two"], "eve", "correct horse 1")
+ok(u2 == uid("Two", EVE), "Eve set her password on One's pages: she signs in on Two's with it", why)
+print("  ", webauth.change_pw(DBS["Two"], uid("Two", EVE), "correct horse 1", "battery staple 22", "battery staple 22")); tick(5)
+ok(webauth.login(DBS["One"], "eve", "battery staple 22")[0] == uid("One", EVE) and webauth.login(DBS["One"], "eve", "correct horse 1")[0] is None,
+   "she changes it on Two: the new one works on One, the old one doesn't")
+for _ in range(webauth.LOCK_FAILS):
+    webauth.login(DBS["One"], "eve", "wrong")
+tick(5)
+ok("Too many" in webauth.login(DBS["Two"], "eve", "battery staple 22")[1], "locked after wrong passwords on One: locked on Two too")
+DBS["Two"].state.execute("UPDATE web_accounts SET locked_until = NULL WHERE user_id = ?", (uid("Two", EVE),)); tick(5)
+webauth.disable(DBS["One"], uid("One", EVE), "Alice"); tick(5)
+ok(webauth.login(DBS["Two"], "eve", "battery staple 22")[0] is None, "disabled on One: can't sign in on Two")
+tok, _ = webauth.start_session(DBS["One"], uid("One", EVE)); tick(5)
+ok(webauth.session(DBS["Two"], tok) is None, "sessions stay on the site they were made on")
+diff, only, lines = ST["One"].compare("One", "Two", [[k, 0, "x", {"username": "eve", "pw_hash": "scrypt$x", "state": "active"}]
+                                                    for k in ["web_account:" + EVE]])
+ok(not any("scrypt" in l for l in lines) and any("eve" in l for l in lines), "the merge report shows the username, never the hash", lines)
 
 print(f"\n{sum(res)}/{len(res)} passed")
 sys.exit(0 if all(res) else 1)

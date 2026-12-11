@@ -1861,6 +1861,9 @@ role clash there isn't resolved that way.*
 
 ### 23.6 Web accounts
 
+*Built 2026-12-11 (step F7, schema v26, `groupweb.py` on the group layer).
+The wrong-password count stays per site (the lock it leads to is shared).*
+
 The account row replicates (username, password hash, state, lock,
 invited by). Passwords stay hashed (never sent or logged in clear); a
 password change or lock on any bot reaches all of them. Sessions,

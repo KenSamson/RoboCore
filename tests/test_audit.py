@@ -171,6 +171,9 @@ ok(notes("Four") == notes("One") and len(notes("Four")) > 90, "new bot Four: eve
 ok(SY["Four"].vec() == SY["One"].vec(), "...and the change log carries on from there")
 fulls = [l for l in LOG if l.startswith("Four: ") and "full sync from" in l and "started" in l]
 ok(len(fulls) == 1, "one full sync, not one per peer", fulls)
+first_full = next((i for i, l in enumerate(LOG) if l.startswith("Four: ") and "full sync from" in l), len(LOG))
+early = [l for l in LOG[:first_full] if ("audit with Four started" in l) or (l.startswith("Four: ") and "audit with" in l and "started" in l)]
+ok(not early, "the new bot comes up to speed by a full sync first, whatever its origin id: no plain audit before it", early)
 
 # --- ADVANCE nobody asked for is ignored ---
 v = SY["Three"].vec()

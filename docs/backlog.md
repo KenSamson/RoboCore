@@ -34,7 +34,7 @@ rest can be reordered.
 | **F4** | **Profiles** — **built 2026-12-11**: schema v23 triggers on `user_info` (value + visibility per field) through `groupsettings.py`; last change wins; audit area "profiles"; in `group merge`; `forget me` and `clear` remove it everywhere; in a group local/shared = anyone in the group, private stays private (owner to confirm). `profile_fields` came with F3. | test_settings +8 (30). On air: `set FIELD` on One, `whois` on Two |
 | **F5** | **STATREPs** — **built 2026-12-11**: schema v24 (`statreps.gid` = origin:number, triggers), through `groupsettings.py`: a filed report travels whole (once quiet 20 s), last change wins; `statreps`, `statrep NAME`, web matrix and reports see everyone's; expected reporters travel; web-only reports by name; deleting spam deletes everywhere; question sessions and reminders stay local; `statrep call` was already a group setting (F3); audit area "statreps"; in `group merge`. Each bot shows its own #N. | test_settings +11 (41). On air: file on Two from Sideband, `statrep RadioManAlpha_p` on One |
 | **F6** | **Rooms, group-wide** — **built 2026-12-11**: schema v25, `grouprooms.py` on the group layer: rooms, members, bans, posts (gid origin:number, time order), read positions (per-origin furthest, merged by max), `[room:NAME]` settings; one bot delivers (heard last; else the posting bot); catch-up after a move; M4 proxies removed in a group, ROOM_* kept for peers outside it; `group merge` joins same-name rooms. | test_grouprooms 30. On air: `group merge` (joins the two lxtest rooms), post via One and via Two, read on One then `last lxtest` on Two; load check still to do (F9) |
-| **F7** | **Web accounts:** account row replicates (hash, state, lock); sessions/trusted/codes stay per site. | log in on One's pages and on Two's with the same password; a password change on one works on the other |
+| **F7** | **Web accounts** — **built 2026-12-11**: schema v26, `groupweb.py`: username, password hash, state, lock, invited_by travel (last change wins); sessions, trusted browsers, codes, fails and last login stay per site; hash never shown or logged. Also fixed: a new bot comes up to speed by a full sync first, whatever its origin id (fedaudit `_first_audits`). | test_grouprooms +7 (38), test_audit +1. On air (needs robocore-web on Two): log in on One's pages and on Two's with the same password; change it on one, use it on the other |
 | **F8** | **Heard and places onto the layer;** retire HEARD; `share_places` becomes a group setting (with the per-peer switch kept if still wanted). | `where` on Two after an advert heard by One |
 | **F9** | **Load and docs:** simulate 100 people and a busy week (bytes per day, catch-up of a new bot, time on a Pi Zero); system-overview and the overview PDF, user guide, HANDOFF, federation-build log, owner-tests rows. | numbers written down; owner-tests rows ticked on the air |
 
@@ -58,6 +58,19 @@ owner can veto a group setting on their own bot.
   and B1's group handshake (should say which radios a bot has).
 
 ## Asked, after federation (no hurry)
+
+- **Web codes for people without a radio** (owner, 2026-12-11): a
+  check box on the web sign-in / setup / reset pages, "I don't have a
+  radio: my code goes to the helper". The one-time code then goes over
+  LXMF to a helper (today RadioManAlpha_p; a group setting such as
+  `[web] code_helper`, one or more people), who gives it to the person
+  offline (phone, in person). To settle when building: the helper is
+  trusted to check who's asking (anyone can tick the box), so the
+  message says who it's for and asks them to check; rate limit per
+  name; every such code logged with who it went to (the code itself
+  masked, `robodb.mask_codes()`); whether owners can turn it off; the
+  user guide and owner-tests rows. Works on any bot's pages once F7
+  shares accounts.
 
 - **Move the Cloudflare connection to RoboCore-Zero** (owner,
   2026-12-11): once B3 federation is finished, the public web pages

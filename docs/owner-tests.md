@@ -312,6 +312,7 @@ Built 2026-12-10; only the suites have tried them.
 | [x] | you | `group merge` to One (after the F6 update), then `group merge yes`; then `rooms` and `last lxtest` on One and on Two | report lists the two lxtest rooms' posts and members as one side only; after yes both bots show one lxtest with all 14 posts in time order and all members |
 | [ ] | you | `>lxtest hello` to One, then `>lxtest hi` to Two (RadioManAlpha_p over Sideband) | each arrives once on the other account; `who lxtest` the same on both |
 | [ ] | you | read lxtest via One, then `last lxtest 3` on Two | nothing you already got is sent again unasked |
+| [ ] | you | once Two (or Zero) has robocore-web: sign in on its pages with your One web password; change the password there, sign in on One's with the new one | same account on both; a new browser still asks for a code on each site |
 | [ ] | you | `allow NAME` on One, then `user NAME` on Two | Two shows them allowed (people are group-wide) |
 | [ ] | you | `group owner add RadioManAlpha` on One, then `group` on Two | "Group owners: RadioManAlpha" on both |
 | [ ] | you | `sync audit` to One, then `sync` | `Audit with Two started...`, then `... Audits: Two ok MM-DD HH:MM.` (no data areas yet: digests only) |
