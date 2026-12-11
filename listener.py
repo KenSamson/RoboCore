@@ -86,6 +86,7 @@ from datetime import datetime
 
 from meshcore import EventType, MeshCore
 
+import clock
 import contacts
 import federation
 import fedrooms
@@ -333,6 +334,8 @@ async def status_text(mc: MeshCore) -> str:
         parts.append(f"radio {bat.payload['level'] / 1000:.2f}V")
     # "new" = since the last 12-hour report; "boot" = since the listener started
     parts.append(f"msgs {_msgs_since_report} new/{_msgs_since_boot} boot")
+    if not clock.clock_ok():
+        parts.append("clock NOT synced")
     return " | ".join(parts)
 
 
@@ -2461,6 +2464,7 @@ async def lxmf_loop() -> None:
             log(f"web actions recover error: {exc}")
     while True:
         try:
+            clock_watch()
             if time.monotonic() - last_web_tidy > 300 and db.state is not None:
                 last_web_tidy = time.monotonic()
                 try:
@@ -2873,6 +2877,36 @@ async def run_once() -> None:
 
 
 # ---------- radio gone: tell the owners over Sideband (owner's ask 2026-12-10) ----------
+
+_clock_bad_since: float | None = None    # monotonic time the clock was first seen unsynced
+_clock_alerted = False
+_clock_last: bool | None = None
+
+
+def clock_watch(now: float | None = None) -> None:
+    """Every second from lxmf_loop (clock.status() is cached for a minute):
+    log when the clock becomes synced or not; if it stays unsynced for
+    [bot] clock_alert_min (10; 0 = never), tell the owners once, and again
+    when it's back. Group-wide changes (spec 23.3) wait for a synced clock."""
+    global _clock_bad_since, _clock_alerted, _clock_last
+    ok, why = clock.status()
+    now = now if now is not None else time.monotonic()
+    if ok != _clock_last:
+        log(f"clock: {why}" + ("" if ok else "; shared (group-wide) changes wait for it"))
+        _clock_last = ok
+    if ok:
+        if _clock_alerted:
+            tell_owners(f"Clock synced again ({why}).")
+        _clock_bad_since, _clock_alerted = None, False
+        return
+    if _clock_bad_since is None:
+        _clock_bad_since = now
+    wait = db.get_int("bot", "clock_alert_min", 10) if db.state is not None else 10
+    if not _clock_alerted and wait > 0 and now - _clock_bad_since >= wait * 60:
+        _clock_alerted = True
+        me = _self_info.get("name") or db.get("lxmf", "display_name") or "the bot"
+        tell_owners(f"{me}: clock not synced for {wait} min ({why}). Check its internet connection.")
+
 
 _radio_down_since: float | None = None   # wall time the radio went away (None: up, or never had one)
 _radio_alerted = False

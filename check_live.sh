@@ -115,6 +115,13 @@ t=$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2)
 d=$(df --output=pcent / | tail -1 | tr -dc 0-9)
 [ "$d" -lt 80 ] && ok "disk ${d}% used" || prob "disk ${d}% used" "clean old logs/backups"
 ok "load $(cut -d' ' -f1 /proc/loadavg), up $(uptime -p | sed 's/up //')"
+# clock (backlog B3 F0): group-wide changes are stamped with it; synced over the internet (NTP)
+if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ]; then
+    s=/run/systemd/timesync/synchronized
+    [ -e "$s" ] && ok "clock synced $(( ($(date +%s) - $(stat -c %Y "$s")) / 60 )) min ago (NTP)" || ok "clock synced (NTP)"
+else
+    note "clock NOT synced (NTP)" "needs the internet: ping 1.1.1.1; journalctl -u systemd-timesyncd -n 20"
+fi
 
 echo
 echo "$bad problem(s), $warn warning(s)"

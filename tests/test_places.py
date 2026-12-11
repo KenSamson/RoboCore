@@ -193,13 +193,46 @@ async def main():
     with contextlib.redirect_stdout(LOGBUF):
         L.radio_up(); L.radio_down_check(t0 + 2000)
     ok(len(notes()) == 2 and L._radio_down_since == t0 + 2000, "no repeat; a new outage starts its own clock")
-    L.radio_up()
+
+    # --- the clock (backlog B3 F0): unsynced for 10 min -> owners told once (Sideband and radio), and when back ---
+    def owner_notes(): return [t_ for (t_,) in db.state.execute("SELECT m.text FROM messages m JOIN deliveries d ON d.message_id = m.id"
+                                                                " JOIN users u ON u.id = d.recipient_id WHERE u.pubkey = ? AND m.log_kind = 'report'"
+                                                                " ORDER BY m.created_at", (KEYS["Owner"],))]
+    real_status, n_lx, n_mc = L.clock.status, len(notes()), len(owner_notes())
+    L.clock.status = lambda fresh=False: (False, "not synced (test)")
+    with contextlib.redirect_stdout(LOGBUF):
+        L.clock_watch(1000.0); L.clock_watch(1300.0)
+    ok(len(notes()) == n_lx and "clock: not synced (test); shared (group-wide) changes wait for it" in LOGBUF.getvalue(),
+       "clock unsynced 5 min: logged, nobody told yet")
+    # the PC has no /proc or /sys: fixed readings (as test_lxmf); the fake radio has no battery
+    L.cpu_temp_c = lambda: 45.0; L.uptime_text = lambda: "1h 2m"; L.load_1m = lambda: "0.10"
+    L.mem_available_mb = lambda: 200; L.disk_used_pct = lambda: 20; L.throttled = lambda: "0x0"
+    async def _bat(): return types.SimpleNamespace(type=EventType.ERROR, payload={})
+    R.get_bat = _bat
+    st = await L.status_text(mc)
+    ok(st.endswith("clock NOT synced"), "status / report says so", st[-40:])
+    with contextlib.redirect_stdout(LOGBUF):
+        L.clock_watch(1000.0 + 601); L.clock_watch(1000.0 + 900)
+    ok(len(notes()) == n_lx + 1 and "clock not synced for 10 min" in notes()[-1] and "internet" in notes()[-1]
+       and len(owner_notes()) == n_mc + 1, "after 10 min: owners told once, on Sideband and over the radio", notes()[-1:])
+    L.clock.status = lambda fresh=False: (True, "synced 0m ago")
+    with contextlib.redirect_stdout(LOGBUF):
+        L.clock_watch(2000.0); L.clock_watch(2100.0)
+    ok(len(notes()) == n_lx + 2 and "Clock synced again" in notes()[-1] and "clock NOT" not in await L.status_text(mc),
+       "synced again: told once, status clean", notes()[-1:])
+    db.set("bot", "clock_alert_min", "0", "t")
+    L.clock.status = lambda fresh=False: (False, "not synced (test)")
+    with contextlib.redirect_stdout(LOGBUF):
+        L.clock_watch(3000.0); L.clock_watch(9000.0)
+    ok(len(notes()) == n_lx + 2, "[bot] clock_alert_min 0: never told")
+    L.clock.status = real_status; L.clock_watch(); db.set("bot", "clock_alert_min", "10", "t")
+    L.radio_up(); n_before = len(notes())
     saved = L.had_radio
     L.had_radio = lambda: False
     with contextlib.redirect_stdout(LOGBUF):
         L.radio_down_check(t0); L.radio_down_check(t0 + 3600)
     L.had_radio = saved; L.radio_up()
-    ok(len(notes()) == 2, "a bot that never had a radio (Two today) isn't alarmed about it")
+    ok(len(notes()) == n_before, "a bot that never had a radio (Two today) isn't alarmed about it")
     ok(L.db_size_mb() > 0, "database size for the report")
 
     # --- web: locate, Seen, Person ---

@@ -1657,6 +1657,19 @@ Owner decisions (2026-12-11):
 5. **Old message types move onto the new layer** as each part is built
    (ROLE/ROLES, HEARD and places, ROOM_OFFER/CMD/DELIVER).
 
+### 23.1a Assumption: every bot has the internet (owner, 2026-12-11)
+
+Every bot in a federation group has an internet connection (home Wi-Fi,
+a phone hotspot, a cellular router). The group's traffic between bots
+(LXMF over Reticulum's internet interfaces and the propagation node) and
+the bots' time (NTP) both come over it. MeshCore LoRa is how *people*
+reach a bot; it isn't how bots reach each other. A bot cut off from the
+internet keeps serving the people near it over its radio, queues its
+group changes, makes no group-wide changes once its clock can't be
+trusted (23.3), and catches up when it's back (23.2). A LoRa-only link
+between bots (an RNode) is a possible later fallback, not the plan; if
+it comes, catch-up has to fit its airtime.
+
 ### 23.2 Replication layer (one layer for everything)
 
 Each bot writes every group-wide change to a **change log** and numbers
@@ -1674,15 +1687,58 @@ its own changes 1, 2, 3, ... (`origin` = that bot's LXMF address, `seq`).
 - **Catching up:** each bot keeps, per origin, the highest seq it has
   applied. HELLO carries that list ("One: 1234, Two: 877, Three: 50").
   A peer that has more sends the gap, for *any* origin, not just its
-  own: every bot has everything, so a bot that was off for a month
+  own: every bot has everything, so a bot that was off for a while
   catches up from whoever is up, and a missing One-Three link doesn't
-  matter while both reach Two. No 7-day limit.
+  matter while both reach Two.
+- **The log is trimmed** (owner, 2026-12-11): changes are kept
+  `[federation] log_keep_days` (about 30). The log is for normal,
+  incremental syncs, not a history back to the start. A bot that is
+  further behind than any peer's log reaches (off for longer, restored
+  from an old backup, brand new) is **too far behind**: it doesn't try
+  to replay, it does a full sync (23.2a).
 - **Applying** is idempotent: a change seen twice is ignored.
 - **Batching and budget:** a catch-up is sent in steps, oldest first,
   with a byte budget per minute per peer (matters if a link is an
   RNode over LoRa; see backlog "Keep in mind").
 - **Group membership:** only peers in the same group (same group id)
   exchange changes (§10, built).
+
+### 23.2a Audit and full sync, per data area (owner, 2026-12-11)
+
+The data is split into **areas**: people (with roles, tags), profiles,
+STATREPs, rooms (settings, members, bans), room posts, read positions,
+web accounts, places, group settings. For each area every bot can
+compute a **digest**: its records sorted by key, each as (key, version,
+hash of its content), hashed together. Two bots with the same data have
+the same digest, whatever order it arrived in.
+
+- **Audit** (cheap): two peers swap one digest per area, a few hundred
+  bytes in all. Same digests: that area is complete and identical on
+  both, checked 100 %, not sampled. Content is in the hash, so a record
+  that differs with the same version is caught too.
+- **Finding the difference:** if an area's digests differ, it's split
+  into 256 buckets (first byte of a hash of each key) and the bucket
+  digests are swapped; then the (key, version) lists of only the
+  buckets that differ; then each side asks for what it's missing or has
+  older. Same merge rules as 23.3 (union, last change wins, tombstones),
+  so both end up complete; nobody is "the master".
+- **Full sync** = the same with one side empty: how a **new bot is
+  brought up** (every area from one peer, then incremental), and how a
+  bot that's too far behind catches up. Sent in budgeted batches.
+- **Only what every bot keeps** is compared: things that expire by rule
+  (room posts past their room's keep, places past `[places] keep_days`)
+  only inside the window all bots keep; changes from the last few
+  minutes are left out (still on their way). Per-bot data (23.1) never.
+- **Health check:** automatic and quiet. Each night the bots audit each
+  peer (area digests, tiny); weekly (Sunday night) they also compare
+  bucket digests. A mismatch repairs itself and is logged with what was
+  fixed; owners are told only if a repair fails or is large (more than
+  `[federation] audit_tell` records). The web System page shows each
+  area's last audit per peer (ok / repaired N / failed). Owners can
+  also run it: `sync audit [PEER]`, `sync full PEER` (bring this bot up
+  from PEER).
+- Every data area added in F2-F8 registers with the audit: its key, its
+  version, what's hashed, and its keep window.
 
 ### 23.3 Conflicts
 
@@ -1693,7 +1749,10 @@ its own changes 1, 2, 3, ... (`origin` = that bot's LXMF address, `seq`).
 | read positions | the furthest wins (per room, per origin: see 23.5) |
 | deletes (forget, ban lifted, account removed, post deleted) | a "deleted" change (tombstone), kept so a bot catching up doesn't bring it back |
 
-**Clock rule:** "last change wins" needs good clocks. A Pi has no clock
+**Clock rule** (built 2026-12-11, step F0: `clock.py`, `clock_ok()`;
+the listener logs changes, says `clock NOT synced` in its status and
+tells the owners after `[bot] clock_alert_min` 10; check_live shows it):
+"last change wins" needs good clocks. A Pi has no clock
 battery; until its time is synced (NTP, or the radio's) it makes no
 group-wide changes and says so (commands that would change shared data
 answer "clock not set yet, try in a minute"). `check_live.sh` warns on

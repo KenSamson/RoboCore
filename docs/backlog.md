@@ -26,8 +26,9 @@ rest can be reordered.
 
 | Step | What | Done when |
 |---|---|---|
-| **F0** | **Clock guard.** A bot knows whether its clock is synced (NTP status, or the radio's time); `check_live.sh` warns when it isn't; a helper `clock_ok()` that later steps use to refuse shared changes. | test with a fake unsynced clock; check_live on both Pis |
+| **F0** | **Clock guard** — **built 2026-12-11**: `clock.py` (`clock_ok()`, NTP via timedatectl / timesyncd's file, never a date before 2026-12), the listener logs changes, `clock NOT synced` in status, owners told after `[bot] clock_alert_min` 10, check_live line. Assumes the internet (spec 23.1a). | test_clock 10, test_places +5; check_live on both Pis |
 | **F1** | **Replication core** (schema v19): `changes` (origin, seq, at, kind, key, body), per-origin high-water marks, apply-once; CHANGES (batches) and the vector in HELLO; catch-up from any peer for any origin, oldest first, byte budget per peer; only same-group peers. A test kind only, no real data yet. | tests: 3 bots; one off for 10 days catches up; a One-Three link down while both reach Two; duplicates ignored; budget respected; a peer in another group gets nothing |
+| **F1a** | **Audit and full sync** (owner, 2026-12-11; spec 23.2a): change log trimmed to `[federation] log_keep_days` (~30); "too far behind" detected; per-area digests, 256 buckets, (key, version) diff, both-ways repair with the 23.3 rules; full sync for a new bot; nightly digest audit + weekly bucket audit, quiet unless a repair fails or is big; `sync audit [PEER]`, `sync full PEER`; web System shows the last audit per area and peer. | tests: a bot restored from a 2-month-old backup; a brand-new bot brought up; a record changed by hand (same version) caught and fixed; posts past their keep not compared; in-flight changes not flagged |
 | **F2** | **People and owners:** users by key, name/alias, `share`, `receipts`, roles (replaces ROLE/ROLES), tags; the **group owner** role (first ones set by hand on start; only a group owner names another); Pi owners stay `[bot] allowed_senders`. **One-time merge** of One and Two (match by key or LXMF address; never by id; RadioManAlpha and RadioManAlpha_p stay two people). | a role/tag set on One shows on Two; a group owner can use owner commands on both bots; merge dry-run report first, owner OKs it |
 | **F3** | **Group settings:** a list of which `config` topics are group-wide (statrep, profile fields, room defaults, places/STATREP sharing) vs per bot; group-wide ones replicate (last change wins) and the web Settings page shows which is which. | set a STATREP question on One, asked on Two |
 | **F4** | **Profiles:** `user_info` per field (last change wins), `profile_fields`. | `set FIELD` on One, `whois` on Two |
@@ -42,6 +43,23 @@ kept; post retention per room for catch-up of a new bot; whether a Pi
 owner can veto a group setting on their own bot.
 
 ---
+
+## B4. Tests for what changed — asked 2026-12-11
+
+**Why:** F0 touched the clock, the listener's status and check_live, but
+every suite ran (owner: "there are many areas that we did not touch").
+
+**Build:** `python tests/run_tests.py --changed` runs only the suites
+that cover the files changed since the last commit on `main` (or since
+`--since REF`): each suite lists the modules it exercises (read from its
+imports, plus a `COVERS = [...]` line where that isn't enough, e.g.
+web pages, `check_live.sh`, seed settings); a change to a module runs
+every suite that covers it; a change to a shared core (robodb, db/
+schema, delivery, the runner) runs everything. It prints which suites it
+picked and why. The regression/full tiers still apply inside them.
+**Rule meanwhile** (CLAUDE.md): while building, run the suites for the
+area touched (`run_tests.py clock places`); the whole regression tier
+before a deploy that touches shared code; `--full` per B2's rule.
 
 ## Keep in mind
 

@@ -70,7 +70,7 @@ Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
 **Test without airtime first: `python tests/run_tests.py`** (regression
-tier, 913 cases, about 2 min; `--full` = all 916, about 2½ min: before
+tier, 928 cases, about 2 min; `--full` = all 931, about 2½ min: before
 schema/federation changes, releases, or when the owner asks; tiers in
 `tests/tier.py` and the testing guide; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
@@ -360,7 +360,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 916 cases in 14 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 931 cases in 15 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs
@@ -385,6 +385,8 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
    about a notice; `[delivery] expiry_notice`), counts per person in
    `stats_daily` kind `expired` (Traffic page). Also built then: the
    radio-gone alert to LXMF owners (`[bot] radio_down_alert_min` 10),
+   the clock alert (`clock.py`, backlog B3 F0: unsynced for `[bot] clock_alert_min`
+   10 min -> owners told on the radio and Sideband; `clock NOT synced` in status; check_live line),
    `db NNM` in `status`/the report, and places (`places.py`).
 6. **Room-server-style CLI** (spec §15): `ver`, `clock` / `clock sync`,
    `neighbors` (from `contacts_seen`), `stats`, and `get` / `set` of

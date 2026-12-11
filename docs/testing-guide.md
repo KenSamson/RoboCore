@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 916 cases with simulated radios and throwaway databases; **regression** tier by default (913 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 931 cases with simulated radios and throwaway databases; **regression** tier by default (928 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -26,8 +26,8 @@ The cases come in two tiers (owner's ask, 2026-12-11):
 
 | Tier | Command | What runs | When |
 |---|---|---|---|
-| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 913 cases, ~2 min on the PC | before every small deploy |
-| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 916 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
+| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 928 cases, ~2 min on the PC | before every small deploy |
+| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 931 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
 
 Full-only right now: test_engine sections 3-4 (a stale reply dropped on
 resume, a late ACK unparking someone, send errors walking the retry
@@ -99,7 +99,7 @@ ok   test_engine      32/32  (16s)  1 section(s) full only
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-912/913 cases passed in 14 suites (regression, 128s); FAILED: test_rooms
+927/928 cases passed in 15 suites (regression, 128s); FAILED: test_rooms
 Not run (full only): 1 section(s). python tests/run_tests.py --full runs everything.
 ```
 
@@ -108,8 +108,8 @@ Not run (full only): 1 section(s). python tests/run_tests.py --full runs everyth
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
 - The total line says which tier ran and how long it took. All good =
-  `913/913 cases passed in 14 suites (regression, ...)`, or with `--full`
-  `916/916 cases passed in 14 suites (full, ...)` (the counts grow as
+  `928/928 cases passed in 15 suites (regression, ...)`, or with `--full`
+  `931/931 cases passed in 15 suites (full, ...)` (the counts grow as
   tests are added; they're in [HANDOFF.md](../HANDOFF.md)). After a
   regression run, the next line says what was left for `--full`.
 
@@ -136,8 +136,9 @@ something fails.
 | Suite | Cases | Covers |
 |---|---|---|
 | `test_engine` | 35 (32 regression) | delivery engine: round robin, retries, flood, parking, ACKs (late, early, after a restart), expiry, the 24 h "radio only for people heard here" rule; delivery events and their counters; expiry notices (one per sender naming who it was for, never about a notice, off with `[delivery] expiry_notice no`, deleted counts per person); the airtime budget (the estimate, a person over their budget waits, their own limit, 0 = none, the radio over its budget lets only replies go, back after 10 min) |
-| `test_places` | 45 | where people have been: `where` on a bot without a radio finds radio users (not a Sideband name starting the same); device labels (radio/phone); bearings in degrees and `N km away at D degrees` from the asker; `peer places` usage; Sideband's location from its message telemetry (decoded, junk and 0,0 ignored), `where` over Sideband (your position, or how to turn telemetry on), owners' `where NAME` from Sideband with lat/long and the distance from the bot and from you, the radio's answer sent back on Sideband; grid squares, distance and direction; the bot's own place; a stay extended within 100 m, a new one after a move, history with how far each move was, old stays tidied; an advert without a position keeps the last one; `where NAME` (owners: last place, then their radio's telemetry kept as a place; no answer explained; users get their own); the web's "ask their radio now" (owners only); Seen's Last place column and the Person page's Places (map links, altitude; owners only); `airtime` (owners); the radio-gone alert to LXMF owners (after 10 min, once, "back" when it returns, not on a bot that never had a radio); database size for the report |
+| `test_places` | 50 | the clock alert (unsynced 10 min: owners told once on Sideband and over the radio, again when synced; `clock NOT synced` in status; `[bot] clock_alert_min` 0 = never); where people have been: `where` on a bot without a radio finds radio users (not a Sideband name starting the same); device labels (radio/phone); bearings in degrees and `N km away at D degrees` from the asker; `peer places` usage; Sideband's location from its message telemetry (decoded, junk and 0,0 ignored), `where` over Sideband (your position, or how to turn telemetry on), owners' `where NAME` from Sideband with lat/long and the distance from the bot and from you, the radio's answer sent back on Sideband; grid squares, distance and direction; the bot's own place; a stay extended within 100 m, a new one after a move, history with how far each move was, old stays tidied; an advert without a position keeps the last one; `where NAME` (owners: last place, then their radio's telemetry kept as a place; no answer explained; users get their own); the web's "ask their radio now" (owners only); Seen's Last place column and the Person page's Places (map links, altitude; owners only); `airtime` (owners); the radio-gone alert to LXMF owners (after 10 min, once, "back" when it returns, not on a bot that never had a radio); database size for the report |
 | `test_playback` | 30 | `last` / `days` playback, late-time prefixes |
+| `test_clock` | 10 | `clock.py` (backlog B3 F0): synced per NTP (timedatectl, else timesyncd's file) with how long ago; not synced; a date before 2026-12 never trusted; the Windows PC not checked; `ROBOCORE_CLOCK` override; checked at most once a minute |
 | `test_contacts` | 41 | the radio's contact list: dropping and re-adding people when it's full |
 | `test_members` | 38 | channel members, bans, passwords |
 | `test_profiles` | 38 | `me`, `set`, `whois`, sharing; field types (grid, number, choice, multi), web-only fields refused over the mesh, private-by-default fields |
@@ -198,7 +199,7 @@ It checks, read-only:
   (internet visitors would count as home). Guide: cloudflare-setup.md.
 - **Backups:** the newest backup is under 26 hours old and its check said
   `integrity ok`.
-- **Pi:** power (throttling), disk use, load, uptime.
+- **Pi:** power (throttling), disk use, load, uptime, **clock** (synced over the internet by NTP, and how long ago; a WARN if not).
 
 Each line is `ok`, `WARN` (worth a look) or `PROBLEM` (needs fixing),
 and each WARN or PROBLEM says what to try. The last line counts them;
