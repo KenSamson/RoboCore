@@ -6,6 +6,9 @@
                                          releases, or when the owner asks)
     python tests/run_tests.py rooms      only suites whose name contains 'rooms'
     python tests/run_tests.py -v         show every PASS (and SKIP) line too
+    python tests/run_tests.py --changed  only the suites covering what changed since
+                                         origin/main (git; see tests/changed.py);
+                                         --since REF to compare with another commit
 
 Tiers: tests/tier.py. A suite with the line  TIER = "full"  runs only with
 --full; a suite's full-only sections print "SKIP (full only) ..." lines.
@@ -27,11 +30,36 @@ HERE = Path(__file__).resolve().parent
 
 
 def main() -> int:
-    args = [a for a in sys.argv[1:] if not a.startswith("-")]
-    verbose = "-v" in sys.argv
-    full = "--full" in sys.argv
+    argv = sys.argv[1:]
+    since = None
+    if "--since" in argv:
+        i = argv.index("--since")
+        since = argv[i + 1] if i + 1 < len(argv) else None
+        del argv[i:i + 2]
+    args = [a for a in argv if not a.startswith("-")]
+    verbose = "-v" in argv
+    full = "--full" in argv
     tier = "full" if full else "regression"
     suites = sorted(p for p in HERE.glob("test_*.py") if not args or any(a in p.stem for a in args))
+    if "--changed" in argv or since:
+        import changed as ch
+        files = ch.changed_files(since)
+        chosen, uncovered = ch.pick(files, suites, since)
+        print(f"Changed since {ch.base_ref(since)}: {len(files)} file(s)")
+        for s in sorted(chosen):
+            why = "; ".join(chosen[s])
+            print(f"  {s:16} <- {why[:150]}{'...' if len(why) > 150 else ''}")
+        skipped_s = [p.stem for p in suites if p.stem not in chosen]
+        if skipped_s:
+            print("  not needed: " + ", ".join(skipped_s))
+        code_left = [u for u in uncovered if not u.endswith(ch.NOT_CODE) and not u.startswith(("docs/", "video/"))]
+        if code_left:
+            print("  no suite covers (check by hand): " + "; ".join(code_left))
+        print()
+        suites = [p for p in suites if p.stem in chosen]
+        if not suites:
+            print("Nothing to run: no code a suite covers has changed.")
+            return 0
     total_ok = total = skipped = 0
     failed, whole = [], []
     t_all = time.time()

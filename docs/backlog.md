@@ -44,23 +44,6 @@ owner can veto a group setting on their own bot.
 
 ---
 
-## B4. Tests for what changed — asked 2026-12-11
-
-**Why:** F0 touched the clock, the listener's status and check_live, but
-every suite ran (owner: "there are many areas that we did not touch").
-
-**Build:** `python tests/run_tests.py --changed` runs only the suites
-that cover the files changed since the last commit on `main` (or since
-`--since REF`): each suite lists the modules it exercises (read from its
-imports, plus a `COVERS = [...]` line where that isn't enough, e.g.
-web pages, `check_live.sh`, seed settings); a change to a module runs
-every suite that covers it; a change to a shared core (robodb, db/
-schema, delivery, the runner) runs everything. It prints which suites it
-picked and why. The regression/full tiers still apply inside them.
-**Rule meanwhile** (CLAUDE.md): while building, run the suites for the
-area touched (`run_tests.py clock places`); the whole regression tier
-before a deploy that touches shared code; `--full` per B2's rule.
-
 ## Keep in mind
 
 - **Other kinds of radio** (owner, 2026-12-11): a future bot may have an
@@ -99,6 +82,13 @@ before a deploy that touches shared code; `--full` per B2's rule.
 - **Spec §22** web screens/profiles not yet built: see the spec.
 
 ## Done
+
+- **B4. Tests for what changed** (asked and built 2026-12-11):
+  `run_tests.py --changed` / `--since REF`, `tests/changed.py`: git diff
+  against origin/main (uncommitted, unpushed, new files; no file dates or
+  hashes: owner agreed git is better); per function, callers followed,
+  command words; shared files run everything; uncovered code listed. On
+  the F0 commit it picks 6 suites of 15. test_changed 12.
 
 - **B1. Federation groups** (asked and built 2026-12-11): schema v18,
   `group` command, web System, HELLO check, tests (test_federation 110,

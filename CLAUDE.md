@@ -96,9 +96,8 @@ ssh radiomanalpha@RoboCore-One.local
 1. Edit in the Windows repo; `python -m py_compile <file>`. For listener
    changes, test against a fake radio on the PC first (see HANDOFF.md §3;
    set `ROBOCORE_DATA` to a scratch folder so no real DB is touched).
-   While building, run only the suites for what you touched
-   (`python tests/run_tests.py clock places`; backlog B4 will pick them
-   automatically). Run `python tests/run_tests.py` (regression tier) before a
+   While building, run only the suites for what you touched:
+   `python tests/run_tests.py --changed` (picks them from git, says why). Run `python tests/run_tests.py` (regression tier) before a
    deploy that touches shared code (listener, robodb, delivery, schema); `--full` before a schema or federation change, a bigger
    release, or when the owner asks. New slow edge cases go in full
    (`tests/tier.py`); a bug found on the air gets a regression case.
