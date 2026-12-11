@@ -235,6 +235,7 @@ async def pages(bob, carol, eve):
     body = r.get_data(as_text=True)
     await settle()
     ok("✓ Posted to lobby #" in body, "posting: the result is shown", body[:600])
+    ok("get it on your own radio or Sideband" in body, "the post box says the author gets no copy")
     ok("[lobby] Bob (web): posted <b>from</b> a browser" in got("Carol", mark), "members get it over the mesh", R.sent[mark:])
     ok("&lt;b&gt;from&lt;/b&gt;" in body and "<b>from</b> a browser" not in body, "the text is escaped on the page")
     r = await asyncio.to_thread(lambda: cb.post("/talk/room/lobby", data={"text": "no token"}))

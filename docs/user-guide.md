@@ -1020,7 +1020,8 @@ its newest posts (the same ones `last ROOM` gives you over the mesh) and
 post to it from the box at the bottom. Members get it over the mesh as
 `[room] You (web): text`; long posts go out in numbered parts, and the
 page tells you the result ("✓ Posted to net #42", or why not, such as
-a read-only room). Shared rooms on the other bot (`net@Two`) can be
+a read-only room). You don't get your own post on your radio or
+Sideband, the same as over the mesh: it goes only to the other members. Shared rooms on the other bot (`net@Two`) can be
 posted to; read them with `last net@Two` over the mesh. Joining and
 leaving rooms is still done over the mesh (`join NAME`). At most 60 room
 posts an hour from the web. Posting to channels from the web comes next;

@@ -36,7 +36,8 @@
     <label for="text">Post to {{ v.name }}</label>
     <textarea id="text" name="text" rows="3" maxlength="1000" required>{{ text }}</textarea>
     <p class="muted small">Goes out as <code>[{{ v.name.split('@')[0] }}] {{ s.name }} (web): ...</code>. About 110 bytes fit in one
-      mesh message; longer posts go out in numbered parts (at most {{ max_parts }}).</p>
+      mesh message; longer posts go out in numbered parts (at most {{ max_parts }}).
+      <b>You won't get it on your own radio or Sideband</b>: it goes to the other members only.</p>
     <button class="btn">📤 Post</button>
   </form>
   {% endif %}
