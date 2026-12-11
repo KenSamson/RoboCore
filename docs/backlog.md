@@ -76,6 +76,16 @@ owner can veto a group setting on their own bot.
   call that version 1.0.0: a git tag `v1.0.0` and a GitHub release with
   notes. Then talk about the next item before starting it.
 
+- **Off-site backups to the owner's Mega account** (owner, 2026-12-11,
+  asked again; the design is [cloud-backup-plan.md](cloud-backup-plan.md)):
+  rclone with an encrypted (`crypt`) remote on Mega, nightly after the
+  local backup, on every Pi (One, Two and Zero once set up). The owner
+  has Mega open in Chrome. **The owner types the Mega password and the
+  crypt passwords themselves** (`rclone config` on each Pi, or in their
+  own browser): the assistant never enters, reads or stores them, and
+  never prints `rclone.conf`. Order to settle with the owner: after v1.0.0
+  and the Zero set-up, or before.
+
 - **Set up Zero; main web pages on Zero; web on all three Pis** (owner,
   2026-12-11; talk it through after v1.0.0). Zero is a Pi 5 (16 GB,
   NVMe, Trixie, user `radiomanalpha`, 192.168.216.82), chosen for its
@@ -112,7 +122,6 @@ owner can veto a group setting on their own bot.
 - **Explainer / training videos** (2026-12-10): `video/sample_relay.py`
   has a 15-second sample; the look to keep is written down in
   [video-style.md](video-style.md) (owner liked it, 2026-12-11). More later.
-- **Cloud backups to Mega**: [cloud-backup-plan.md](cloud-backup-plan.md).
 - **Spec §22** web screens/profiles not yet built: see the spec.
 
 ## Done
