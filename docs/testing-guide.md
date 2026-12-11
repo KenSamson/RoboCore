@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 885 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 887 cases with simulated radios and throwaway databases | PC or any Pi | ~2 min | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -77,14 +77,14 @@ ok   test_engine      35/35  (35s)
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-884/885 cases passed in 14 suites; FAILED: test_rooms
+884/887 cases passed in 14 suites; FAILED: test_rooms
 ```
 
 - `ok` = every case in that suite passed. `FAIL` lists each failing case
   by name, with what it got on the next line.
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
-- The last line is the total. All good = `885/885 cases passed in 14 suites`
+- The last line is the total. All good = `885/887 cases passed in 14 suites`
   (the count grows as tests are added; it's in [HANDOFF.md](../HANDOFF.md)).
 
 ### Saving the outcome to a file
@@ -110,7 +110,7 @@ something fails.
 | Suite | Cases | Covers |
 |---|---|---|
 | `test_engine` | 35 | delivery engine: round robin, retries, flood, parking, ACKs (late, early, after a restart), expiry, the 24 h "radio only for people heard here" rule; delivery events and their counters; expiry notices (one per sender naming who it was for, never about a notice, off with `[delivery] expiry_notice no`, deleted counts per person); the airtime budget (the estimate, a person over their budget waits, their own limit, 0 = none, the radio over its budget lets only replies go, back after 10 min) |
-| `test_places` | 43 | where people have been: bearings in degrees and `N km away at D degrees` from the asker; `peer places` usage; Sideband's location from its message telemetry (decoded, junk and 0,0 ignored), `where` over Sideband (your position, or how to turn telemetry on), owners' `where NAME` from Sideband with lat/long and the distance from the bot and from you, the radio's answer sent back on Sideband; grid squares, distance and direction; the bot's own place; a stay extended within 100 m, a new one after a move, history with how far each move was, old stays tidied; an advert without a position keeps the last one; `where NAME` (owners: last place, then their radio's telemetry kept as a place; no answer explained; users get their own); the web's "ask their radio now" (owners only); Seen's Last place column and the Person page's Places (map links, altitude; owners only); `airtime` (owners); the radio-gone alert to LXMF owners (after 10 min, once, "back" when it returns, not on a bot that never had a radio); database size for the report |
+| `test_places` | 45 | where people have been: `where` on a bot without a radio finds radio users (not a Sideband name starting the same); device labels (radio/phone); bearings in degrees and `N km away at D degrees` from the asker; `peer places` usage; Sideband's location from its message telemetry (decoded, junk and 0,0 ignored), `where` over Sideband (your position, or how to turn telemetry on), owners' `where NAME` from Sideband with lat/long and the distance from the bot and from you, the radio's answer sent back on Sideband; grid squares, distance and direction; the bot's own place; a stay extended within 100 m, a new one after a move, history with how far each move was, old stays tidied; an advert without a position keeps the last one; `where NAME` (owners: last place, then their radio's telemetry kept as a place; no answer explained; users get their own); the web's "ask their radio now" (owners only); Seen's Last place column and the Person page's Places (map links, altitude; owners only); `airtime` (owners); the radio-gone alert to LXMF owners (after 10 min, once, "back" when it returns, not on a bot that never had a radio); database size for the report |
 | `test_playback` | 30 | `last` / `days` playback, late-time prefixes |
 | `test_contacts` | 41 | the radio's contact list: dropping and re-adding people when it's full |
 | `test_members` | 38 | channel members, bans, passwords |

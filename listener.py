@@ -408,7 +408,7 @@ async def cmd_where(mc: MeshCore, msg: dict) -> str:
             me = _self_info.get("name") or db.get("lxmf", "display_name") or "the bot"
             return (f"No position from your Sideband yet. Turn on its telemetry (location) for {me};"
                     " it then comes with your messages.")
-        return f"You ({p['source']} {ago_short(p['last_at'])} ago): " + place_text(p)
+        return f"You ({device(p['source'])} {ago_short(p['last_at'])} ago): " + place_text(p)
     if mc is None:
         return "where needs the radio, which isn't connected right now."
     contact = await fresh_contact(mc, prefix)
@@ -478,7 +478,7 @@ async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str, to: str |
             text = telemetry_text(lpp) if to is None else f"{name} " + telemetry_text(lpp)
             gps, mine = gps_from_lpp(lpp), places_of_asker(to) if to else None
             if gps and mine:
-                text += " | from you: " + places.away(mine["lat"], mine["lon"], *gps)
+                text += f" | from {yours(mine)}: " + places.away(mine["lat"], mine["lon"], *gps)
         if to and to.startswith(LXMF_PREFIX):
             engine.enqueue(to, "owner", text, "reply")
         else:
@@ -497,11 +497,22 @@ def places_of_asker(prefix: str) -> dict | None:
     return places.last(db, row[0]) if row else None
 
 
+def device(source: str) -> str:
+    """Which device a place came from: 'radio advert', 'radio', 'phone',
+    or 'via One' (a peer bot passed it on)."""
+    return {"advert": "radio advert", "telemetry": "radio", "sideband": "phone"}.get(source, source)
+
+
+def yours(mine: dict) -> str:
+    """The asker's device the distance is measured from."""
+    return {"sideband": "your phone", "advert": "your radio", "telemetry": "your radio"}.get(mine.get("source"), "you")
+
+
 def place_text(p: dict, mine: dict | None = None) -> str:
-    """lat,long grid[ | from you: N km away at D degrees] | M km DIR of me."""
+    """lat,long grid[ | from your phone: N km away at D degrees] | M km DIR of me."""
     out = f"{p['lat']:.5f},{p['lon']:.5f} {p['grid']}"
     if mine and (mine["lat"], mine["lon"]) != (p["lat"], p["lon"]):
-        out += " | " + places.away(mine["lat"], mine["lon"], p["lat"], p["lon"])
+        out += f" | from {yours(mine)}: " + places.away(mine["lat"], mine["lon"], p["lat"], p["lon"])
     if "km" in p:
         out += f" | {p['km']:.1f}km {p['dir']} of me"
     return out
@@ -510,7 +521,7 @@ def place_text(p: dict, mine: dict | None = None) -> str:
 async def where_other(mc: MeshCore | None, msg: dict, arg: str) -> str:
     """Owner: where NAME. Their last known place, then (MeshCore people,
     radio connected) their radio is asked."""
-    hits = find_people(mc, arg)
+    hits = find_people(mc, arg, known=True)
     if not hits:
         return f"No contact '{arg[:20]}'."
     if len(hits) > 1:
@@ -518,13 +529,14 @@ async def where_other(mc: MeshCore | None, msg: dict, arg: str) -> str:
     key, name = hits[0]
     asker = msg.get("pubkey_prefix", "")
     p = places.last(db, key)
-    head = (f"{name} ({p['source']} {ago_short(p['last_at'])} ago): " + place_text(p, places_of_asker(asker))
+    head = (f"{name} ({device(p['source'])} {ago_short(p['last_at'])} ago): " + place_text(p, places_of_asker(asker))
             if p else f"{name}: no position yet")
     if key.startswith(LXMF_PREFIX):
         return head + ("" if p else " (their Sideband hasn't sent one: its telemetry is off)")
     contact = (mc.contacts or {}).get(key) if mc else None
     if contact is None:
-        return head + (" | radio not connected, can't ask" if mc is None else " | not on the radio, can't ask")
+        return head + ((" | no radio here, can't ask" if not had_radio() else " | radio not connected, can't ask")
+                       if mc is None else " | not on the radio, can't ask")
     if key[:12] in _telemetry_pending:
         return head + " | already asking"
     _telemetry_pending.add(key[:12])
@@ -874,15 +886,22 @@ CHAN_COMMANDS = {"!info", "!help"}
 
 # ---------- people: allow / deny / block / users ----------
 
-def find_people(mc: MeshCore | None, arg: str) -> list[tuple[str, str]]:
+def find_people(mc: MeshCore | None, arg: str, known: bool = False) -> list[tuple[str, str]]:
     """(full key, name) of chat contacts on the radio, plus LXMF people the
     bot has heard from (key 'lxmf:<address>'), matching a name or a key /
-    address prefix. Exact name first (any case), then names starting with it."""
+    address prefix. Exact name first (any case), then names starting with it.
+    known: also MeshCore people in the users table who aren't on this radio
+    (a bot without a radio, or one a peer told us about) -- for where."""
     arg = arg.strip()
     people = [(k, c.get("adv_name") or k[:12]) for k, c in ((mc.contacts if mc else None) or {}).items()
               if c.get("type", 1) == 1 and len(k) == 64]
     if db.state is not None:
         try:
+            if known:
+                have = {k for k, _ in people}
+                people += [(k, n) for k, n in db.state.execute(
+                    "SELECT pubkey, name FROM users WHERE kind = 'meshcore' AND length(pubkey) = 64")
+                    if k not in have]
             people += [(LXMF_PREFIX + h, n) for h, n in db.state.execute(
                 "SELECT lxmf_hash, name FROM users WHERE kind = 'lxmf' AND lxmf_hash IS NOT NULL")]
         except Exception as exc:

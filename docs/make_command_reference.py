@@ -90,7 +90,7 @@ CMDS = {
               "How far you are from the bot, from your last advert's position; a second DM follows with "
               "your radio's live position (telemetry) if your radio shares it.",
               [("where", "You're 3.2 km NE of RoboCore-One (advert 5m ago). Asking your radio..."),
-               ("where Bob  (owners)", "Bob (advert 2h ago): 45.05000,10.05000 JN55ab | 3.7 km away at 205 degrees | 4.1km NE of me | asking their radio...")],
+               ("where Bob  (owners)", "Bob (radio advert 2h ago): 45.05000,10.05000 JN55ab | from your phone: 3.7 km away at 205 degrees | 4.1km NE of me | asking their radio...")],
               "Over MeshCore your radio must advertise a position or allow telemetry; over Sideband, turn on "
               "Sideband's telemetry (location) and every message carries it. "
               "Owners: <font face='Courier'>where NAME</font> gives that person's last known lat/long, grid, "

@@ -8,6 +8,7 @@ is for the people using the bot ([docs/rooms-quick-guide.md](docs/rooms-quick-gu
 is the design for what's not built yet.
 [docs/testing-guide.md](docs/testing-guide.md) is how the owner runs all
 the tests and health checks themselves (PC and Pis).
+[docs/backlog.md](docs/backlog.md) is the **backlog**: everything asked for and not built yet, in detail (add new asks there so they aren't lost; move done items to its Done list).
 [docs/owner-tests.md](docs/owner-tests.md) is the **master list of what
 still needs trying in the real world** (on air, Sideband, browser): add a
 row when something new is only covered by the suites; tick rows the

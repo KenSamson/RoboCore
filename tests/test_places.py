@@ -101,7 +101,7 @@ async def main():
 
     # --- where NAME (owner), telemetry kept ---
     r, m = await dm("Owner", "where Bob", wait=2.5)
-    ok(r.startswith("Bob (advert") and "45.20000,10.08000 " + places.grid(45.20, 10.08) in r and "km N of me" in r and "asking their radio" in r, "where Bob: last place at once, then asks", r)
+    ok(r.startswith("Bob (radio advert") and "45.20000,10.08000 " + places.grid(45.20, 10.08) in r and "km N of me" in r and "asking their radio" in r, "where Bob: last place at once, then asks", r)
     later = got("Owner", m)
     ok(R.asked[-1:] == ["Bob"] and any(t_.startswith("Bob Telemetry: 45.05000,10.05000") for t_ in later),
        "the telemetry answer comes to the owner", later)
@@ -142,14 +142,25 @@ async def main():
     ok("No position from your Sideband yet" in r and "telemetry" in r, "Sideband where with no position: how to turn it on", r)
     places.record(db, ken, *loc[:2], "sideband", loc[2])
     r, _ = await lx("where")
-    ok(r.startswith("You (sideband") and "45.03000,10.02000" in r and " of me" in r, "Sideband where: lat/long, grid, from the bot", r)
+    ok(r.startswith("You (phone") and "45.03000,10.02000" in r and " of me" in r, "Sideband where: lat/long, grid, from the bot", r)
     r, later = await lx("where Bob", wait=2.5)
-    ok(r.startswith("Bob (") and "of me" in r and re.search(r"\| \d+\.\d km away at \d{1,3} degrees \|", r) and "asking their radio" in r,
+    ok(r.startswith("Bob (") and "of me" in r and re.search(r"\| from your phone: \d+\.\d km away at \d{1,3} degrees \|", r) and "asking their radio" in r,
        "owner on Sideband: where Bob gives lat/long, 'N km away at D degrees' from you, and from the bot", r)
-    ok(any(t_.startswith("Bob Telemetry: 45.05000,10.05000") and "from you: " in t_ and " degrees" in t_ for t_ in later),
+    ok(any(t_.startswith("Bob Telemetry: 45.05000,10.05000") and "from your phone: " in t_ and " degrees" in t_ for t_ in later),
        "...and Bob's radio's answer comes back on Sideband, with the distance from you", later[-1:])
     r, _ = await lx("where Ken_p")
-    ok(r.startswith("Ken_p (sideband") and "45.03000" in r, "where NAME for a Sideband person: their Sideband position", r)
+    ok(r.startswith("Ken_p (phone") and "45.03000" in r, "where NAME for a Sideband person: their Sideband position", r)
+    # a bot without its radio (like Two): Bob is known from the users table, not
+    # mistaken for a Sideband name that starts with his (Bob_p)
+    L.engine.user_id("lxmf:" + "b" * 32, "Bob_p")
+    places.record(db, "lxmf:" + "b" * 32, 45.2, 10.2, "sideband")
+    with contextlib.redirect_stdout(LOGBUF):
+        r = await L.handle_lxmf(None, {"id": 0, "peer": "a" * 32, "text": "where Bob", "name": "Ken_p"})
+    ok(r.startswith("Bob (") and "Bob_p" not in r and " km away at " in r and "can't ask" in r,
+       "no radio: where Bob finds the radio user Bob (not Bob_p), distance and bearing from you", r)
+    with contextlib.redirect_stdout(LOGBUF):
+        r = await L.handle_lxmf(None, {"id": 0, "peer": "a" * 32, "text": "where Bob_p", "name": "Ken_p"})
+    ok(r.startswith("Bob_p (phone") and "45.20000" in r and "| from your phone: " in r, "...and where Bob_p still gives Bob_p", r)
     r, _ = await lx("where Bob", peer="d" * 32, name="Dora_p")
     ok(not r or "Bob" not in r, "a Sideband guest gets nothing about Bob", r)
 
