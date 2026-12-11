@@ -351,8 +351,9 @@ CMDS = {
             [("rpw club s3cret", "club: password set.")], ""),
     "rset": (G_OROOM, "rset ROOM invite|readonly on|off  |  rset ROOM federate yes|no",
              "invite on: only owners can add members. readonly on: announcements (owners post). "
-             "federate yes: share the room with the other RoboCores (it shows there as ROOM@ThisBot); "
-             "no makes it local again.",
+             "In a federation group every room is on every bot already (posts, members, passwords, bans, "
+             "settings). federate yes: share the room with RoboCores outside the group (it shows there as "
+             "ROOM@ThisBot); no makes it local again.",
              [("rset news readonly on", "news is read-only: only its owners post."),
               ("rset lxtest federate yes", "lxtest: federated; offered to 1 peer bot(s). Their people join with join lxtest.")],
              "Room owners can also use rset, rpw, kick and member on a shared room from another bot."),

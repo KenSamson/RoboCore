@@ -70,7 +70,7 @@ Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
 **Test without airtime first: `python tests/run_tests.py`** (regression
-tier, 1079 cases, about 2 min; `--full` = all 1082; `--changed` = only the suites for what changed (git), about 2½ min: before
+tier, 1109 cases, about 2 min; `--full` = all 1112; `--changed` = only the suites for what changed (git), about 2½ min: before
 schema/federation changes, releases, or when the owner asks; tiers in
 `tests/tier.py` and the testing guide; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
@@ -102,6 +102,7 @@ tested).
 
 | File | Role |
 |---|---|
+| `grouprooms.py` | rooms group-wide (backlog B3 F6, schema v25): kinds `room:`, `room_member:`, `room_ban:`, `room_post:` (gid `<origin_id>:<that bot's #>`), `room_read:` ({origin: furthest #}, merged by max) registered on the group layer (`groupsettings.register`, a `Kind` per key type, handlers per instance). One bot delivers a post to a person: the one that heard them last (`deliverer_here`; nobody heard them: the posting bot); `fanout` for posts made here; `_catch_up` every minute for people who moved (unread posts older than 10 min); cursors (`last_delivered_seq`) <-> read marks; M4 proxy rows of same-group peers removed; ROOM_* only with peers outside the group (fedrooms.py); summaries only from the posting bot; posts past `ttl_days` not taken and out of the audit |
 | `groupsettings.py` | group settings (backlog B3 F3, schema v22 `setting_versions`, `setting_dirty` + triggers): `GROUP` lists the group's settings ([statrep], [room:*], [places], [users], [relay], web policy, bot command lists, federation sharing/audit); `statrep_fields` and `profile_fields` rows too. Triggers mark any change (command, web, set_config.py, sqlite); `step()` shares marked group keys as `setting.set` (waits while no group or the clock is unsynced); applier last-change-wins (records a pending local change first); audit area "settings"; in the `group merge` report; web Settings shows 🌐 group. **Profiles (F4, schema v23)** ride the same layer: triggers on `user_info` mark `user_info:<addr> <field>` (value + visibility), audit area "profiles"; in a group local/shared both mean anyone in the group, private stays private. **STATREPs (F5, schema v24)** too: `statreps.gid` = `<origin_id>:<local id>`, triggers mark `statrep:<gid>` (the whole row, shared once quiet for 20 s so a report being answered goes once) and `statrep_expect:<addr>`; web-only reporters travel by name; audit area "statreps"; `statrep_sessions` and reminder times stay per bot; the call (`[statrep] call_at`) was already a group setting. Report numbers (#N) are each bot's own |
 | `people.py` | people group-wide (backlog B3 F2, spec 23.4, schema v21 `person_versions`, `users.group_owner`): per person and field (role, name, alias, share, receipts, gowner, tag:X) when and where last changed; changes go in the change log as `person.set` (robodb `on_role`/`on_person` hooks: listener, and the web via `people.share_from`); applier last-change-wins; audit area "people"; one-time merge `group merge` (dry run, PEOPLE_ASK/SNAP, report in `logs/merge-report.txt`) then `group merge yes` (PEOPLE_MERGE: both version their fields, then audit); group owners (`group owner add|del`), owners everywhere except `PI_ONLY` commands; ROLE/ROLES only to peers outside the group |
 | `fedaudit.py` | audit and full sync per data area (backlog B3 F1a, spec 23.2a, schema v20 `sync_audits`): areas register with `add_area(Area(name, rows, get, put))` (F2 on); AUDIT (one digest per area) → AUDIT_R (256 bucket digests) → KEYS → NEED/ROWS, newest (version, hash) wins both ways; full sync = the same + ADVANCE (the change log carries on); FULL_PLEASE from a peer whose log no longer reaches this bot; nightly at `[federation] audit_hour` 4, owners told past `audit_tell` 20 or on failure; `sync audit [PEER]`, `sync full PEER`; System page shows the last audit |
@@ -364,7 +365,7 @@ Read the results in `./show_history.py -d 1` and `./show_queue.py --done 20`.
 ### B. Development that doesn't need Reticulum (can start any time)
 
 1. ~~Put the test suites in the repo~~ **done** (`tests/`, `python
-   tests/run_tests.py`, 1082 cases in 20 suites). Still to do: one shared fake radio
+   tests/run_tests.py`, 1112 cases in 21 suites). Still to do: one shared fake radio
    module instead of a copy in each suite, and tests for the parts with
    none yet (`info`/`!info`, `allow`/`perms`, the report).
 2. ~~Nightly backups~~ **done** (2026-12-09): user crontab on the Pi runs

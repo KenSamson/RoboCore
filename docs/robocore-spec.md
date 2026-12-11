@@ -1824,6 +1824,17 @@ with HEARD.*
 
 ### 23.5 Rooms
 
+*Built 2026-12-11 (step F6, schema v25, `grouprooms.py` on the group layer).
+As designed below, plus: each bot keeps numbering posts its own way (`#N`
+differs between bots, like STATREPs); playback sorts by time, ties by group
+id; a person nobody has heard yet gets a post from the bot where it was
+made; the delivery summary comes only from that bot and counts its own
+deliveries; a bot that becomes someone's deliverer sends what's unread in
+the group once it's 10 minutes old (small duplicates possible right after
+a move); posts older than the room's `ttl_days` aren't taken or audited
+(that's how far back a new bot gets). Who heard whom is still HEARD
+(fed_heard) until F8. `[room:NAME]` settings are group settings now.*
+
 - Every room is group-wide; any bot accepts posts for any room and
   delivers to the people it serves.
 - **Posts** get a group id `origin:seq` and a time; every bot shows a

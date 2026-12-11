@@ -389,6 +389,11 @@ def summary(db, message_id: str) -> tuple[str, str] | None:
     if not m or not m[2]:
         return None
     rname, seq, pubkey = m
+    gid = db.state.execute("SELECT p.gid FROM room_posts p JOIN messages m ON m.room_id = p.room_id"
+                           " AND m.room_seq = p.seq WHERE m.id = ?", (message_id,)).fetchone()
+    mine = str(db.get("federation", "origin_id") or "")
+    if gid and gid[0] and mine and not gid[0].startswith(mine + ":"):
+        return None  # a post made on another bot of the group (F6): that bot tells its author
     part = PART_RE.search(db.state.execute("SELECT text FROM messages WHERE id = ?",
                                            (message_id,)).fetchone()[0] or "")
     if part and part.group(1) != part.group(2):
@@ -492,7 +497,7 @@ def playback_rows(db, r: dict, since: int | None, limit: int) -> tuple[list[tupl
         args.append(since)
     total = db.state.execute(f"SELECT count(*) FROM room_posts WHERE {where}", args).fetchone()[0]
     rows = db.state.execute(f"SELECT ts, author_label, text FROM room_posts WHERE {where}"
-                            " ORDER BY seq DESC LIMIT ?", (*args, limit)).fetchall()
+                            " ORDER BY ts DESC, gid DESC, seq DESC LIMIT ?", (*args, limit)).fetchall()  # time order; ties the same on every bot (F6)
     return rows[::-1], total
 
 

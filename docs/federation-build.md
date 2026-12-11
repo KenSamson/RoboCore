@@ -365,3 +365,14 @@ queued outbox sent at once.
   the way: test_people's fake clock (fixed at noon) fell behind real time
   in the afternoon, so real-time SQL stamps looked newer; test_people and
   test_settings now run an hour ahead of the real clock.
+- **2026-12-11 Rooms group-wide built** (backlog B3 F6): schema v25,
+  `grouprooms.py`. The group layer got a registry (`Kind`: value, write,
+  proposed, merge, settle, area) so rooms plug in without growing
+  groupsettings.py; read positions are the first kind that merges (max per
+  origin) instead of last-change-wins. Bugs caught by the new suite: the
+  registry was one module-wide dict (two bots in one test process wrote
+  into each other's DBs: handlers are per instance now); the origin id was
+  made lazily, so a bot's very first post had no group id; the proxy
+  cleanup waited 10 min and ran before the group handshake (now every
+  minute); ties in time were ordered by each bot's own number (now by
+  group id). Kept on purpose: each bot's own `#N`; HEARD until F8.

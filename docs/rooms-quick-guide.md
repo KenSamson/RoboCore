@@ -23,6 +23,11 @@ which room you're posting to.
 
 ## Local rooms and shared rooms
 
+> **In a federation group (One and Two are one, since 2026-12-11)** every
+> room is on every bot: use the plain name (`lxtest`) whichever bot you
+> talk to; it's the same room. What follows (`@Two` names) is only for
+> rooms of bots outside your group.
+
 Each room lives on one bot. A room that its owner has shared with the
 other RoboCores shows up on every bot, with its home bot's name after
 an `@`:

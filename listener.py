@@ -104,6 +104,7 @@ import webtalk
 import places
 import people
 import groupsettings
+import grouprooms
 from delivery import DeliveryEngine, fit
 from robodb import YES, RoboDB, channel_kind, mask_codes, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -219,6 +220,7 @@ db.on_role = folk.role_changed            # group peers: the change log; others:
 db.on_person = lambda addr, f, v, by: folk.changed(addr, f, v, by)
 gset = groupsettings.GroupSettings(db, fed, fsync, faudit, log)  # group-wide settings (F3)
 folk.settings = gset
+grooms = grouprooms.GroupRooms(db, fed, fsync, gset, engine, log)  # rooms group-wide (F6)
 
 
 def load_settings() -> None:
@@ -1502,7 +1504,7 @@ def room_post(key: str, uid: int | None, author: str, role: str, name: str, body
     err, plan = rooms.post(db, uid, author, role, name, body, MAX_REPLY)
     if err:
         return err, False
-    n = froom.fanout(plan, uid, author)  # parts in order; peers for far members
+    n = grooms.fanout(plan, uid) if grooms.active() else froom.fanout(plan, uid, author)  # F6: the group delivers
     parts = f" in {len(plan['posts'])} parts" if len(plan["posts"]) > 1 else ""
     log(f"   {plan['room']} #{plan['seq']} from {author}{parts}: queued to {n}")
     if not plan["recipients"]:

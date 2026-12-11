@@ -1245,6 +1245,8 @@ Bot:  Saved call: KA0XYZ - anyone here can see it (whois). vis call private to h
 (When the bot is in a federation group your profile is on every bot of it, and the reply says "anyone in group NAME can see it". `private` fields stay between you and the owners, on every bot.)
 
 (In a federation group STATREPs are shared too: one filed on any bot shows on every bot's `statreps`, `statrep NAME` and web pages, about half a minute later. Each bot numbers reports its own way, so `#N` can differ between bots.)
+
+(Rooms too: in a federation group every room is on every bot, with its posts, members, password, bans and settings. Post or join on whichever bot you reach; the bot that heard you last delivers to you, and what you've read on one bot isn't sent again by another. Each bot numbers posts its own way, so `#N` can differ.)
 You:  set loc Lawrence KS
 You:  vis loc private
 Bot:  loc is now private.

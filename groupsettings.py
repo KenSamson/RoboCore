@@ -43,7 +43,22 @@ TABLES = ("statrep_fields", "profile_fields")
 
 def is_group(topic: str, field: str) -> bool:
     t, f = topic.lower(), field.lower()
+    if t.startswith("room:"):  # every room's settings (F6: rooms are group-wide), and the defaults
+        return True
     return (t, f) in GROUP or (t, "*") in GROUP
+
+
+class Kind:
+    """A kind of group key another module adds (F6 rooms): how to read and
+    write it, its audit area, and how it merges. merge(local, incoming) ->
+    the content to keep; None = last change wins (the default)."""
+    def __init__(self, area: str, value, write, proposed=None, merge=None, settle_s: int = 0,
+                 noun: str = "", show=None):
+        self.area, self.value, self.write, self.proposed = area, value, write, proposed
+        self.merge, self.settle_s, self.noun, self.show = merge, settle_s, noun or area.rstrip("s"), show
+
+
+KINDS: dict[str, Kind] = {}
 
 
 def is_group_key(key: str) -> bool:
@@ -54,6 +69,8 @@ def is_group_key(key: str) -> bool:
         addr, _, field = rest.partition(" ")
         return bool(addr) and bool(field)
     if kind in ("statrep", "statrep_expect"):   # a filed STATREP (by gid) / who's expected (F5)
+        return bool(rest)
+    if kind in KINDS:
         return bool(rest)
     if kind == "config":
         topic, _, field = rest.rpartition(".")
@@ -67,10 +84,15 @@ _LOCAL_COLS = ("id", "user_id", "gid")
 
 def area_of(key: str) -> str:
     kind = key.partition(":")[0]
+    if kind in KINDS:
+        return KINDS[kind].area
     return {"user_info": "profiles", "statrep": "statreps", "statrep_expect": "statreps"}.get(kind, "settings")
 
 
 def noun(key: str) -> str:
+    kind = key.partition(":")[0]
+    if kind in KINDS:
+        return KINDS[kind].noun
     return {"profiles": "profile", "statreps": "statrep", "settings": "setting"}[area_of(key)]
 
 
@@ -80,12 +102,21 @@ class GroupSettings:
         self.now = time.time
         self.cols: dict[str, list[str]] = {}
         self.settle_s = STATREP_SETTLE_S
+        self.faudit = None
+        self.kinds: dict[str, Kind] = {}
         self._quiet: dict[str, tuple] = {}
         fsync.on_apply("setting.set", self._apply_change)
         if faudit is not None:
+            self.faudit = faudit
             for area in ("settings", "profiles", "statreps"):
                 faudit.add_area(fedaudit.Area(area, lambda a=area: self._rows(a), self._get, self._put))
         fed.step_hooks.append(self.step)
+
+    def register(self, kind: str, k: Kind) -> None:
+        KINDS.setdefault(kind, k)   # the names (is_group_key, area_of): the same for every instance
+        self.kinds[kind] = k        # the handlers: this bot's
+        if self.faudit is not None and k.area not in self.faudit.areas:
+            self.faudit.add_area(fedaudit.Area(k.area, lambda a=k.area: self._rows(a), self._get, self._put))
 
     @property
     def sql(self):
@@ -99,6 +130,12 @@ class GroupSettings:
         return self.cols[table]
 
     def value(self, key: str):
+        k = self.kinds.get(key.partition(":")[0])
+        if k is not None:
+            return k.value(key.partition(":")[2])
+        return self._value(key)
+
+    def _value(self, key: str):
         """What the group compares: {"v": text} for a setting, the row for a
         question/field, None if it isn't there."""
         kind, _, rest = key.partition(":")
@@ -132,6 +169,14 @@ class GroupSettings:
 
     def _write(self, key: str, content) -> bool:
         kind, _, rest = key.partition(":")
+        if kind in self.kinds:
+            try:
+                return self.kinds[kind].write(rest, content) is not False
+            except Exception as exc:
+                self.log(f"   {self.kinds[kind].area}: {key} not applied: {exc}")
+                return False
+            finally:
+                self.sql.execute("DELETE FROM setting_dirty WHERE key = ?", (key,))
         try:
             if kind == "config":
                 topic, _, field = rest.rpartition(".")
@@ -223,12 +268,14 @@ class GroupSettings:
         now = int(self.now())
         self._fill_gids()
         for key, at in self.sql.execute("SELECT key, at FROM setting_dirty").fetchall():
-            if key.startswith("statrep:") and grouped and self.settle_s:
+            kk = self.kinds.get(key.partition(":")[0])
+            settle = self.settle_s if key.startswith("statrep:") else (kk.settle_s if kk else 0)
+            if grouped and settle:
                 seen = self._quiet.get(key)   # (its mark's time, when we first saw that mark) on our clock
                 if seen is None or seen[0] != at:
                     self._quiet[key] = (at, now)
                     continue
-                if now - seen[1] < self.settle_s:
+                if now - seen[1] < settle:
                     continue  # still being answered: wait until it's quiet
                 self._quiet.pop(key, None)
             if not is_group_key(key):
@@ -261,6 +308,9 @@ class GroupSettings:
         if self.sql.execute("SELECT 1 FROM setting_dirty WHERE key = ?", (c["key"],)).fetchone() \
                 and self.fed.group()[1]:
             self._share(c["key"])  # changed here too and not sent yet: record ours first, then compare
+        kk = self.kinds.get(c["key"].partition(":")[0])
+        if kk is not None and kk.merge is not None:
+            return self._merge_in(kk, c["key"], [c["at"], c["origin"]], (c["body"] or {}).get("v"))
         cur = self._ver(c["key"])
         if cur is None or (c["at"], c["origin"]) > cur:
             if self._write(c["key"], (c["body"] or {}).get("v")):
@@ -280,7 +330,23 @@ class GroupSettings:
         ver = self._ver(key)
         return ([ver[0], ver[1]], {"v": self.value(key)}) if ver else None
 
+    def _merge_in(self, kk: Kind, key: str, ver: list, incoming) -> None:
+        """A kind that merges (read positions: the furthest of both): keep the
+        merge; if it's more than what came, share ours back so both agree."""
+        mine = self.value(key)
+        merged = kk.merge(mine, incoming)
+        if merged != mine and not self._write(key, merged):
+            return
+        cur = self._ver(key)
+        if cur is None or tuple(ver) > tuple(cur):
+            self._version(key, int(ver[0]), str(ver[1]))
+        if merged != incoming:
+            self.sql.execute("INSERT INTO setting_dirty (key) VALUES (?) ON CONFLICT(key) DO NOTHING", (key,))
+
     def _put(self, key: str, ver: list, content: dict) -> None:
+        kk = self.kinds.get(key.partition(":")[0])
+        if kk is not None and kk.merge is not None:
+            return self._merge_in(kk, key, ver, (content or {}).get("v"))
         if is_group_key(key) and self._write(key, (content or {}).get("v")):
             self._version(key, int(ver[0]), str(ver[1]))
 
@@ -318,6 +384,12 @@ class GroupSettings:
             key = f"statrep_expect:{addr}"
             if key not in have:
                 out.append([key, 0, mine, self.value(key)])
+        for kind, kk in self.kinds.items():
+            if kk.proposed is not None:
+                for rest, at in kk.proposed():
+                    key = f"{kind}:{rest}"
+                    if key not in have:
+                        out.append([key, int(at or 0), mine, self.value(key)])
         return out
 
     def bootstrap(self) -> int:
@@ -347,10 +419,15 @@ class GroupSettings:
                 return f"{v.get('value')!r} ({v.get('vis')})"
             if isinstance(v, dict) and "overall" in v:
                 return f"{v.get('overall')} {v.get('status_text')!r} by {v.get('who', '')[:12] or v.get('web')}"
+            kk = self.kinds.get(str(cur_key[0]).partition(":")[0])
+            if kk is not None and kk.show is not None and v:
+                return kk.show(v)
             if isinstance(v, dict) and "expected" in v:
                 return "expected" if v.get("expected") else "not expected"
             return "(a question/field row)" if v else "none"
+        cur_key = [""]
         for k in sorted(set(mine) | set(them)):
+            cur_key[0] = k
             m, t = mine.get(k), them.get(k)
             if m and t:
                 if m[3] == t[3]:

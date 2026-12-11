@@ -309,6 +309,9 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | you | `set FIELD VALUE` (e.g. `set city Testville`) to One, then `me` or `whois RadioManAlpha` to Two | reply on One: "anyone in group RoboCore-Fed0 can see it"; Two shows the field within seconds |
 | [x] | you | `group merge` to One (after the F5 update), then `group merge yes` | report lists One's STATREPs as "only on One"; after yes, `statreps` on Two shows them |
 | [ ] | you | file a STATREP on Two from Sideband (`st y testing`), wait half a minute, then `statrep RadioManAlpha_p` to One | One shows the report filed on Two |
+| [ ] | you | `group merge` to One (after the F6 update), then `group merge yes`; then `rooms` and `last lxtest` on One and on Two | report lists the two lxtest rooms' posts and members as one side only; after yes both bots show one lxtest with all 14 posts in time order and all members |
+| [ ] | you | `>lxtest hello` to One, then `>lxtest hi` to Two (RadioManAlpha_p over Sideband) | each arrives once on the other account; `who lxtest` the same on both |
+| [ ] | you | read lxtest via One, then `last lxtest 3` on Two | nothing you already got is sent again unasked |
 | [ ] | you | `allow NAME` on One, then `user NAME` on Two | Two shows them allowed (people are group-wide) |
 | [ ] | you | `group owner add RadioManAlpha` on One, then `group` on Two | "Group owners: RadioManAlpha" on both |
 | [ ] | you | `sync audit` to One, then `sync` | `Audit with Two started...`, then `... Audits: Two ok MM-DD HH:MM.` (no data areas yet: digests only) |

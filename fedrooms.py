@@ -1,4 +1,5 @@
-"""Federated rooms (federation M4). Design: docs/federation-build.md, "M4
+"""Federated rooms (federation M4); in a federation group only with peers
+outside it (F6: grouprooms.py shares every room inside the group). Design: docs/federation-build.md, "M4
 design"; spec §7 "Federated rooms", §10.1.
 
 The home bot is the only authority for a room (members, numbers,
@@ -49,6 +50,12 @@ class FedRooms:
         return str(rooms.setting(self.db, name, "federate", "no") or "no").strip().lower() in YES
 
     def set_federate(self, name: str, value: str, by: str) -> str:
+        out = self._set_federate(name, value, by)
+        if self.fed.group()[1] and value.lower() in YES + ("no", "off", "0", "false") and rooms.row(self.db, name):
+            out = fit(out + f" (Group {self.fed.group()[0]} has every room already: this is for peers outside it.)", 150)
+        return out
+
+    def _set_federate(self, name: str, value: str, by: str) -> str:
         r = rooms.row(self.db, name)
         if r is None:
             return f"No room {name[:20]} here (only its home bot can federate it)."
@@ -71,6 +78,8 @@ class FedRooms:
 
     def offer_all(self, bot: dict) -> None:
         """A peer said hello: tell it about our federated rooms."""
+        if self.fed.same_group(bot):
+            return  # the group has every room already (F6)
         for (name,) in self.sql.execute("SELECT name FROM rooms WHERE home_bot_id IS NULL"
                                         " AND closed_at IS NULL").fetchall():
             if self.federated(name):
@@ -107,6 +116,8 @@ class FedRooms:
 
     def _cmd(self, bot: dict, m: dict) -> None:
         """A person on a peer bot did something in one of our rooms."""
+        if self.fed.same_group(bot):  # F6: rooms travel through the group layer (grouprooms.py)
+            return None
         key, name, op = str(m.get("key") or ""), str(m.get("name") or "?"), m.get("op")
         room = str(m.get("room") or "")
         r = rooms.row(self.db, room)
@@ -210,6 +221,8 @@ class FedRooms:
     # ---------- peer side ----------
 
     def _offer(self, bot: dict, m: dict) -> None:
+        if self.fed.same_group(bot):  # F6: rooms travel through the group layer (grouprooms.py)
+            return None
         room = str(m.get("room") or "").lower()
         if not rooms.NAME_RE.match(room):
             return
@@ -225,6 +238,8 @@ class FedRooms:
         self.log(f"   federation: room {room} offered by {bot['tag']}")
 
     def _close(self, bot: dict, m: dict) -> None:
+        if self.fed.same_group(bot):  # F6: rooms travel through the group layer (grouprooms.py)
+            return None
         room = str(m.get("room") or "").lower()
         row = self.sql.execute("SELECT id FROM rooms WHERE home_bot_id = ? AND name = ?",
                                (bot["id"], room)).fetchone()
@@ -261,6 +276,8 @@ class FedRooms:
         return out
 
     def _deliver(self, bot: dict, m: dict) -> None:
+        if self.fed.same_group(bot):  # F6: rooms travel through the group layer (grouprooms.py)
+            return None
         room = str(m.get("room") or "").lower()
         proxy = self.sql.execute("SELECT id FROM rooms WHERE home_bot_id = ? AND name = ?",
                                  (bot["id"], room)).fetchone()
