@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("ROBOCORE_DATA", tempfile.mkdtemp(prefix="robocore-test-"))
 import asyncio, re, types
 import listener as L
+import statrep
 OWNER = "0ef56ae89e98" + "a" * 52; BOB = "b0b0" * 16; GUS = "9" * 64; ANN = "a1a1" * 16
 C = {OWNER: "RadioManAlpha", BOB: "Bob", GUS: "Gus", ANN: "Ann"}
 CONTACTS = {k: {"adv_name": n, "public_key": k, "type": 1} for k, n in C.items()}
@@ -87,31 +88,42 @@ async def main():
 
     # --- views ---
     r = await dm(GUS, "statreps")
-    ok("R0 Y1 G2" in r and re.search(r"Y \d+[smhd]  Bob", r) and "Ann" not in r, "statreps: counts, then the reds and yellows", r)
+    ok("R0 Y1 G2" in r and re.search("\U0001F7E1" + r" \d+[smhd]  Bob", r) and "Ann" not in r,
+       "statreps: counts, then the reds and yellows (a yellow ball over MeshCore)", ascii(r))
     await dm(BOB, "ok")
     r = await dm(GUS, "statreps"); ok("  Bob" not in r and "G3" in r, "statreps: greens only counted", r)
-    r = await dm(GUS, "statreps all"); ok(re.search(r"G \d+[smhd]  Bob", r) and "Gus (guest)" in r, "statreps all: greens listed, guests marked", r)
-    ok(" | " not in r and "\nG " in r and all(len(m.encode()) <= L.MAX_REPLY for m in out),
-       "statreps over MeshCore: one person per line, several per message, each <= max_reply bytes", r)
+    r = await dm(GUS, "statreps all"); ok(re.search("\U0001F7E2" + r" \d+[smhd]  Bob", r) and "Gus (guest)" in r,
+                                         "statreps all: greens listed (green ball), guests marked", ascii(r))
+    ok(" | " not in r and "\n\U0001F7E2 " in r and "\nG " not in r and all(len(m.encode()) <= L.MAX_REPLY for m in out),
+       "statreps over MeshCore: one person per line, a ball for the letter, several per message, <= max_reply bytes",
+       ascii(r))
     for i in range(12):  # many people: more messages, none too long, every one listed
         k = f"{i:02d}" * 32; CONTACTS[k] = {"adv_name": f"Person{i}", "public_key": k, "type": 1}
         L.db.user_heard(k, f"Person{i}"); await dm(k, f"st g fine here number {i}")
     r = await dm(OWNER, "statreps all")
     ok(len(out) > 1 and all(len(m.encode()) <= L.MAX_REPLY for m in out) and all(f"Person{i} " in r for i in range(12)),
        "a long board: split over several messages, nobody lost", [len(m.encode()) for m in out])
-    ok(all(re.match(r"[RYG] (\d+[smhdw]|never)  \S", l) for m in out for l in m.split("\n") if not l.startswith("STATREPs")),
-       "...each line one person: letter, age, then the name", out)
+    ok(all(re.match("[\U0001F534\U0001F7E1\U0001F7E2]" + r" (\d+[smhdw]|never)  \S", l)
+           for m in out for l in m.split("\n") if not l.startswith("STATREPs")),
+       "...each line one person: ball, age, then the name", ascii(out))
     L.lxmf_owners = lambda: set()
     lx = await L.handle_lxmf(None, {"id": 0, "peer": "c" * 32, "text": "statreps all", "name": "Sid_p"})
     rows = lx.split("\n")
     body = rows[1:]
-    mesh = [l for m in out for l in m.split("\n")]
+    letter = {v: k for k, v in statrep.BALL.items()}
+    mesh = [letter.get(l[0], l[0]) + l[1:] for m in out for l in m.split("\n")]
     ok(rows[0].startswith("STATREPs") and len(body) >= 15 and "\t" not in lx and "\U0001F7E2" not in lx
        and sorted(body) == sorted(l for l in mesh if not l.startswith("STATREPs")),
-       "statreps over LXMF: one message, the same lines as by radio", rows[:4])
+       "statreps over LXMF: one message, the same lines as by radio, letters for balls", rows[:4])
     long = "st y " + "x" * 58; await dm(BOB, long)
     lx = await L.handle_lxmf(None, {"id": 0, "peer": "c" * 32, "text": "statreps", "name": "Sid_p"})
     ok("x" * 58 in lx and re.search(r"Y \d+[smhd]  Bob", lx), "...yellow as Y, and nobody's words are cut", ascii(lx[:200]))
+    await dm(BOB, "st r need help")
+    r = await dm(GUS, "statreps")
+    lx = await L.handle_lxmf(None, {"id": 0, "peer": "c" * 32, "text": "statreps", "name": "Sid_p"})
+    ok(re.search("\U0001F534" + r" \d+[smhd]  Bob: need help", r) and re.search(r"\nR \d+[smhd]  Bob: need help", lx)
+       and not any(b in lx for b in statrep.BALL.values()),
+       "a red: a red ball over MeshCore, R over LXMF (no balls there)", ascii(r + " / " + lx))
     await dm(BOB, "ok")
     for i in range(12):
         L.db.state.execute("DELETE FROM statreps WHERE user_id = (SELECT id FROM users WHERE pubkey = ?)", (f"{i:02d}" * 32,))

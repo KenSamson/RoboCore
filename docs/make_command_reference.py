@@ -273,8 +273,12 @@ CMDS = {
                  "the statrep tag): who hasn't reported (since the call, if one is open). In a federation group "
                  "it covers reports filed on every bot of the group. One person per line: by radio two or three "
                  "lines in each message; over Sideband (LXMF) the whole list in one message. Each line: the "
-                 "colour letter, how long ago, then the name and the words.",
-                 [("statreps", "STATREPs (7d): R1 Y2 G5 none3 / R 2h  Bob: tree on house / Y 1d  Ann: no water"),
+                 "colour, how long ago, then the name and the words. By radio the colour is a ball (red, "
+                 "yellow or green); Sideband shows no coloured emoji, so there it is the letter R, Y or G.",
+                 [("statreps", "STATREPs (7d): R1 Y2 G5 none3 / (red ball) 2h  Bob: tree on house / "
+                               "(yellow ball) 1d  Ann: no water"),
+                  ("statreps (Sideband)", "STATREPs (7d): R1 Y2 G5 none3 / R 2h  Bob: tree on house / "
+                                         "Y 1d  Ann: no water"),
                   ("statreps missing", "Not since the call: / Carol (last 8d) / Dan (never)")],
                  "In the examples, / is a new line."),
     "news": (G_SR, "news  |  news N",

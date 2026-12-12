@@ -27,6 +27,7 @@ assistant, who records it in HANDOFF.md and SESSION_NOTES.md.
 | 13 | The home network link and recovery | you + the assistant | link verified; fall-back not |
 | 14 | Places, airtime, expiry notices, radio-gone alert | you (+ Bob) | advert positions done; the rest not |
 | 15 | `where` from you, location sharing (spec 26) | you (radio + Sideband) | built 2026-12-12; not tried on air |
+| 16 | `statreps` with coloured balls by radio | you (radio + Sideband) | built 2026-12-12; not tried on air |
 
 How to use this list:
 
@@ -372,3 +373,9 @@ both are owners, so both have the searchteam tag.
 | [ ] | you + Bob | Bob (a user) sends `where RadioManAlpha` with your sharing on searchteam, then everyone | first refused, then answered |
 | [ ] | you | `share location off` | `where RadioManAlpha` from Sideband refused again |
 
+## 16. `statreps` with coloured balls (built 2026-12-12)
+
+| ✓ | Who | Do | Expect |
+|---|---|---|---|
+| [ ] | you | radio: `statreps all` (with at least one report of each colour if you can) | each person's line starts with a coloured ball (🔴 🟡 🟢) instead of R/Y/G; the first line `STATREPs (7d): R.. Y.. G..` unchanged; still two or three people per message |
+| [ ] | you | Sideband: `statreps all` | the same lines with the letters R/Y/G, no balls, one message |

@@ -37,6 +37,9 @@ import re
 import time
 
 GYR = ("G", "Y", "R")
+# The coloured balls MeshCore shows at the start of a statreps line (owner,
+# 2026-12-12); Sideband has no coloured emoji, so LXMF keeps the letters.
+BALL = {"G": "\U0001F7E2", "Y": "\U0001F7E1", "R": "\U0001F534"}
 WORDS = {"g": "G", "green": "G", "y": "Y", "yellow": "Y", "r": "R", "red": "R"}
 DEFAULT_TEXT = {"G": "OK", "Y": "some problems", "R": "need help"}
 TAG_RE = re.compile(r"^[a-z0-9_-]{1,30}$")  # 30: share_location_searchteam (spec 26.11)
@@ -689,16 +692,17 @@ def _bad_cats(d: dict, labels: dict) -> str:
 
 def summary(db, show_green: bool = False, lxmf: bool = False) -> list[str]:
     """statreps: counts, then reds and yellows (and greens with all), one
-    person per item: letter and age first (about the same width on every
+    person per item: colour and age first (about the same width on every
     line, so the names start together even in Sideband's proportional
-    font), then the name and the words. The same on MeshCore and LXMF
-    (lxmf is kept for callers; the listener packs the lines differently)."""
+    font), then the name and the words. Over MeshCore the colour is a
+    coloured ball; over LXMF (Sideband shows no coloured emoji) the letter
+    G/Y/R. The listener packs the lines differently for each."""
     cur = current(db)
     have = {d["user_id"] for d in cur}
     none = [u for u in expected(db) if u not in have]
     n = {c: sum(1 for d in cur if d["overall"] == c) for c in GYR}
     head = f"STATREPs ({db.get_int('statrep', 'current_days', 7)}d): R{n['R']} Y{n['Y']} G{n['G']} none{len(none)}"
-    items = [f"{d['overall']} {age(d['at'])}  {d['label']}: {d['text']}"
+    items = [f"{d['overall'] if lxmf else BALL.get(d['overall'], d['overall'])} {age(d['at'])}  {d['label']}: {d['text']}"
              for d in cur if show_green or d["overall"] != "G"]
     return [head] + items
 
