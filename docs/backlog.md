@@ -60,6 +60,12 @@ owner can veto a group setting on their own bot.
 
 ## Asked, after federation (no hurry)
 
+- **`where` from you to them** (owner, 2026-12-12; spec 26, approved,
+  build later): every distance and heading from the asker to the
+  person, never from a bot; newest position from any of their devices,
+  old ones with their age or date; under 50 m no heading; `where bot` /
+  `where One`; group setting `[places] units` km (default) or mi; the
+  web Seen and person pages measure from the signed-in person.
 - **Web codes for people without a radio** (owner, 2026-12-11): a
   check box on the web sign-in / setup / reset pages, "I don't have a
   radio: my code goes to the helper". The one-time code then goes over

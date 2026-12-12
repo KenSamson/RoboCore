@@ -2055,3 +2055,166 @@ replication triggers), the landing and info pages, the owners' News page,
 Tests: order (pinned, newest), expiry, members-only hidden from the
 public and from mesh guests, escaping and links, every bot of the group
 agrees, edits and deletes travel, the audit log.
+
+## 26. `where`: from you to them, not from the bot (approved, not built)
+
+*Asked by the owner 2026-12-12: "if I say where RadioManAlpha, what I
+really want is a heading from my location to RadioManAlpha in his current
+position. What I do not want is any distance or heading relative to a bot
+location." An old position is fine if it's the best there is, as long as
+the reply says when it was from. Humans don't need to know where the bot
+is (the owner may want that sometimes: `where bot`, 26.8).
+**Approved by the owner 2026-12-12, build later**, with their answers:
+miles or km is a group setting, default km (26.6); the web pages show
+the distance from the signed-in person (26.7); `where bot` is in (26.8).*
+
+### 26.1 What changes
+
+Today `where` replies mix two measurements: from the asker to the person
+("from your phone: 3.7 km away at 205 degrees") and from the bot's radio
+to the person ("4.1km NE of me", "0.50km from me"). Bots without a radio
+(Two, Zero) have no position, so their replies have no heading at all,
+and asking about yourself gives nothing to measure.
+
+After this change:
+
+- Every distance and heading is **from the asker to the person asked
+  about**. Nothing in a `where` reply is measured from a bot.
+- The bot's own position is still kept (the web pages use it, 26.7) but
+  never shown in `where`.
+
+### 26.2 Positions used
+
+**Their position** is the newest one the bot has for that person, from
+any source: radio advert, radio telemetry, Sideband, or one a peer bot
+passed on (`via One`). Old ones are used too, while `[places] keep_days`
+(90) keeps them, always with their age.
+
+**Your position** is the newest one for the identity you asked from:
+asking by radio uses your radio's; asking from Sideband uses your
+phone's. (RadioManAlpha and RadioManAlpha_p stay two people until
+linked identities, spec 24, are built; then it would be the newest of
+either device.)
+
+Ages: `5m ago`, `3h ago`, and from 2 days on the date: `12-10 14:05`.
+
+### 26.3 `where NAME` (owners, as today)
+
+One line, the answer first:
+
+```
+RadioManAlpha: 2.3 km at 205 deg SW | radio 12m ago | EM28rr 38.73557,-94.53004 | you: phone 3m ago | asking their radio...
+```
+
+- `2.3 km at 205 deg SW`: straight line from you to them, heading from
+  true north in degrees plus the compass point (8 points). ASCII `deg`,
+  not `°` (2 bytes on the radio).
+- `radio 12m ago`: which of their devices it came from and when
+  (`radio`, `radio advert`, `phone`, `via Two`).
+- grid and lat/long of where they are.
+- `you: phone 3m ago`: which of your positions it was measured from.
+  When yours is old (over an hour) it says so: `you: radio advert
+  3h ago (old)`.
+- **Close together** (under 50 m): `within 50 m of you`, no heading (at
+  that range GPS noise makes the heading meaningless; the owner's phone
+  and radio side by side showed "0.0 km at 268 degrees").
+- **No position for you**: their place without distance, and how to fix
+  it: `| no position for you: turn on Sideband telemetry` (or `send an
+  advert with your location`, by radio).
+- **No position for them**: `RadioManAlpha: no position yet`, then the
+  radio is asked as today.
+
+Then, as today, when they're a radio user and this bot has a radio, it
+asks their radio for a live fix and sends a second message measured from
+your newest position:
+
+```
+RadioManAlpha now: 2.4 km at 207 deg SW | alt 262m | batt 4.13V
+```
+
+If their radio doesn't answer, the second message says so; the first
+already gave the best known place.
+
+### 26.4 `where` (about yourself)
+
+No measurement (there's no one else). It tells you what the bot knows
+about you, which is what you need to check your location sharing works:
+
+```
+You: radio advert 12-11 19:02 | EM28rr 38.73557,-94.53004 | asking your radio...
+```
+
+then the telemetry message without "km from me":
+`Telemetry: 38.73560,-94.53000 alt 262m | batt 4.13V`. Over Sideband:
+`You: phone 3m ago | EM28rr 38.73559,-94.53006`, or the hint to turn on
+Sideband's telemetry, as today.
+
+### 26.5 Length
+
+A radio reply is cut at 150 bytes. The parts go in order of use:
+distance and heading, their device and age, grid, lat/long, your device
+and age, "asking their radio...". If the line is too long, lat/long is
+dropped first (the grid stays), then your age. Sideband gets the whole
+line.
+
+### 26.6 Units
+
+A group setting `[places] units`: `km` (the default) or `mi` (miles and
+tenths: `1.4 mi at 205 deg SW`). The "within 50 m" rule becomes "within
+50 yd" in miles. It's in `groupsettings.GROUP`, so it is the same on
+every bot of the group and changes reach the others by themselves. It
+applies everywhere a distance is shown: `where`, `where bot`, and the
+web pages (26.7).
+
+### 26.7 What stays
+
+- The bot's own position is still recorded (`positions`, source `self`).
+- **The web Seen and person pages change too** (owner's answer): the
+  distance and heading in their "Last place" and places-history columns
+  are from **the signed-in person** (the newest position of the mesh
+  identity their web account belongs to, any device of theirs the bot
+  knows), not from the bot. Same format and units as `where`
+  (`2.3 km at 205 deg SW`), with "within 50 m" for close ones. When the
+  bot has no position for the signed-in person, the column shows the
+  grid only, and a note at the top says how to get one (Sideband
+  telemetry, or a radio advert with location). Signed-out and outside
+  visitors see no distances (as today, outside pages show no places).
+- Who may use `where NAME` doesn't change (owners). Letting others find
+  people is a privacy question for another time.
+- Positions travel between bots as today (HEARD, when `share_places` is
+  on for that peer).
+
+### 26.8 `where bot`
+
+For the times someone does want to know where a bot is (aiming an
+antenna, finding the box): `where bot` is this bot; `where One` (a
+bot's tag) is that bot of the group. Owners and users; not guests (a
+bot often sits at someone's home).
+
+```
+One: 0.4 km at 92 deg E | radio 2h ago | EM28rr 38.73557,-94.53004 | you: phone 3m ago
+```
+
+- Measured from you, the same way and in the same units as `where NAME`.
+- A bot's position is its radio's (`positions`, source `self`). Each bot
+  passes its own in its SYNC heartbeat, so every bot of the group knows
+  the others' (a few bytes; no new message).
+- A bot without a radio has no position: `Two: no position (no radio)`.
+  Later an owner may set one by hand (`[bot] location`, in the database
+  only, never in git); until then, none.
+- A bot's tag wins over a person with the same name; `where NAME` still
+  finds the person if no bot has that tag.
+
+### 26.9 Build notes
+
+`listener.py` (`cmd_where`, `where_other`, `telemetry_followup`,
+`telemetry_text`, `place_text`, `distance_text` goes), `places.py`
+(newest position over all sources, ages, the 50 m rule, heading with
+degrees and compass point, km or mi), `groupsettings` (`[places]
+units`), `federation.py` (bot positions in SYNC), the web Seen and
+person pages (from the signed-in person). Help text, user guide, command
+reference PDF. Tests: `where bot` / `where One` / a bot without a radio,
+miles, the web columns signed in with and without a position, you-to-them by radio and Sideband, old positions with dates,
+close together, no position for you or them, bots without a radio give
+the same answer as One, nothing mentions the bot's position, the 150-byte
+cut.
