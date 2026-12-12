@@ -250,6 +250,14 @@ echo 'restrict,command="/usr/bin/rrsync -wo -no-del -no-overwrite /home/radioman
 `check_setup.sh` then checks the key, the last copy, and (on the receiver)
 that a backup arrived in the last 2 days.
 
+**A receiver for two senders** (Two receives from One and from Zero since
+2026-12-11): each sender gets its own folder and key line, and the prune
+jobs share one tag, so give **all** of them in one call or the second
+replaces the first:
+`bash ~/RoboCore/systemd/install_cron.sh --receive ~/RoboCore-One-backups 60 --receive ~/RoboCore-Zero-backups 60`.
+*Zero:* the assistant trusted Two's host key only after checking it
+matched the PC's record (`ssh-keyscan` on Zero vs `ssh-keygen -F` on the PC).
+
 ## 10. Channels
 
 - `Public` is on every radio. Hashtag channels by DM from RadioManAlpha:
