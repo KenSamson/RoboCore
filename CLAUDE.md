@@ -171,3 +171,22 @@ ssh radiomanalpha@RoboCore-One.local
   the federation group, however they're changed (sqlite triggers).
 - Tools that open the DB must honour `ROBOCORE_DATA` when testing — a test
   run once created a stray `data/` in the PC repo (gitignored).
+- **Changing people data from a script** (tags, roles, profile, alias,
+  share) outside the listener: call `people.share_from(db)` first, or the
+  change stays on that one bot (tags didn't reach Two/Zero once). The
+  group-wide field lists (`profile_fields`, `statrep_fields`) and group
+  settings need nothing: change them on one bot and triggers spread them.
+- **Sideband shows no tabs and no coloured emoji, in a proportional
+  font** (owner, 2026-12-11): LXMF replies are plain text, the same lines
+  as over MeshCore (columns padded with spaces don't line up there).
+- **Tests on the Windows console (cp1252)**: `ok()` labels must be ASCII;
+  wrap anything with emoji in `ascii()`, or the suite crashes printing.
+  `messages.id` is a random id: order test queries by `deliveries.id`.
+- **Owner notices** (`tell_owners` -> `webauth.notify`) go to the owner's
+  radio by this bot's radio or the bot that heard them (`[Two] ...`),
+  and always to Sideband. A sync tells owners only when it fails or
+  repairs more than `[federation] audit_tell` (20) records, so "run a
+  sync to see a notice" shows nothing when the bots agree.
+- **Waiting in tools**: a foreground `sleep` is blocked; use Monitor with
+  an `until ...; do sleep N; done` loop (e.g. waiting for a change to
+  reach the other bots, usually under a minute).

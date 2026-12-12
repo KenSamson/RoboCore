@@ -397,7 +397,7 @@ Known gaps (also in [federation-build.md](federation-build.md)):
 - Ann's radio and Ann's Sideband are two people; linking them into one
   person (sending to the device heard last) is designed (spec §24), not built.
 
-## 8. FAQ: identity and web accounts
+## 8. FAQ
 
 **How does a bot know who someone is?**
 By their cryptographic identity, never their name. Each person's record is keyed by **addr**: a MeshCore radio's public key (64 hex, Ed25519), or **lxmf:** plus the LXMF address (32 hex, a hash of their Reticulum identity) for Sideband. Messages on both networks are signed and encrypted with these keys, so copying someone's name doesn't make you them. Federation uses the same keys, so every bot in the group agrees on who is who.
@@ -422,3 +422,24 @@ They can send a STATREP on the web without an account; it shows as *Name (web, n
 
 **Who can see the full STATREPs from outside the home?**
 Signed-in owners and people tagged **statrep** (net control), on the bot's public address (**[web] outside_detail**, on by default). Everyone else sees the board. Owner pages stay on the owners' address.
+
+**What is shared by the whole group, and what belongs to one bot?**
+Shared by every bot of the group (change it on any bot, the others follow within about a minute): people, roles and tags, profiles and the profile field list, STATREPs and the STATREP questions, rooms, web accounts, who heard whom, and the group settings. Per bot: its radio and channels, its owners (the Pi's owners), its delivery queue, and its web address and internet settings.
+
+**Which bot should I message?**
+Any of them: they give the same answers about the group. A bot without a radio still answers over Sideband; what it has to send to someone's radio it passes to the bot that heard that radio.
+
+**Who sees what in a STATREP?**
+Everyone, even signed out: the board, each person's colour, few words and how long ago. Owners and people tagged **statrep** (net control): every answer, where it was sent from, who hasn't reported. Over the mesh nobody ever gets an exact position. Guests are marked *(guest)*; a STATREP sent on the web without signing in is marked *(web, not verified)*.
+
+**Can someone send a STATREP without an account?**
+Yes, on the web: at home always; from outside only while **[web] outside_anonymous** is on (capped at 30 a day per bot, 6 an hour per device). A name or callsign the bots already know is asked to sign in instead, so nobody can report as someone else. By radio or Sideband anyone can send **st g|y|r**.
+
+**Why do the bot's Sideband replies look like its radio replies?**
+Sideband shows no tabs and no coloured emoji, in a font where letters have different widths, so columns don't line up. Replies are plain lines, the same on both; over Sideband a long list comes as one message instead of several.
+
+**Where do the bots' notices to owners go?**
+To every owner's Sideband, and to an owner's radio by the bot's own radio, or, from a bot without one, through the bot that heard that radio, marked with where it came from (**[Zero] ...**). A sync only sends a notice when it fails or repairs a lot, so a quiet group sends none.
+
+**What happens when a bot is off or loses the internet?**
+The others carry on. When it's back it catches up by itself (its peers' change logs, then an audit); messages waiting for people wait in the queue. Every bot is backed up nightly to another Pi, and Zero uploads all three, encrypted, to Mega.

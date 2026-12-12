@@ -1,6 +1,13 @@
-# RoboCore — handoff (state as of 2026-12-09, ~15:35 CST)
+# RoboCore — handoff (state as of 2026-12-11, ~23:30 CST)
 
-**Version 1.0.0** released 2026-12-11 (tag `v1.0.0`; B3 federation as one system done). **RoboCore-Zero** set up 2026-12-11: third bot of the group (Pi 5, no radio yet, LXMF only), web pages, and on the internet through its own Cloudflare tunnel (One's stays). Two's web pages wait for one owner sudo command (backlog). `group_digest.py` on each bot shows whether the group's copies agree.
+**Version 1.0.0** released 2026-12-11 (tag `v1.0.0`; B3 federation as one system done). Three bots in group **RoboCore-Fed0**: **One** (Pi Zero 2 W, the only radio), **Two** (Pi Zero 2 W) and **Zero** (Pi 5), both LXMF only until radios arrive. All three are on the internet through their own Cloudflare tunnels (public `one.` / `two.` / `zero.`, owners' `-admin` addresses). Health check 2026-12-11 23:05: 0 problems on all three, `group_digest.py` identical.
+
+**Switched on for the owner's testing (2026-12-11); ask before changing, and remind the owner they're on:**
+- `[web] outside_anonymous yes` on all three: signed-out STATREPs from outside (capped 30/day/bot). A test one from "RadioWomanAlpha" exists.
+- `[web] outside_detail` (default on): signed-in owners and the `statrep` tag see the full STATREP pages on the public address. The owner is checking whether anything there is too sensitive.
+- RadioManAlpha and RadioManAlpha_p are tagged `statrep` (for that test).
+
+**Recent (2026-12-11, evening):** `statreps` one person per line, the same on MeshCore and Sideband; owner never labelled guest; web codes across the group; owner notices from radio-less bots go through One (`[Zero] ...`); Talk pages newest first with the post box on top; license class Advanced. **Designed, not built:** linked identities (spec §24, last heard). **Watch:** Two's Wi-Fi chip hiccups (backlog).
 
 Start here when picking the project up in a new session. It says what
 exists, where it runs, how to work on it safely, what's verified, and
