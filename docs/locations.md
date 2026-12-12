@@ -102,7 +102,8 @@ position; each bot writes its own to `[places] bot_<tag>` at connect
 (when it moved more than `same_m` or a day went by). Who may find whom:
 §26.11 and the privacy rules above. Code: `places.py` (`leg`,
 `fmt_age`, `may_find`, `set_sharing`, `note_bot`), `listener.py`
-(`cmd_where`, `where_other`, `where_bot`, `where_line`).
+(`cmd_where`, `where_other`, `where_bot`, `where_line`). How to set
+sharing: [location-sharing.md](location-sharing.md).
 
 Ideas not asked for yet (ask the owner before building):
 - a map page of a person's track;

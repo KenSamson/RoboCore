@@ -1220,7 +1220,8 @@ bot still records where your devices said they were (that's how `where`
 about yourself works); sharing only decides who else sees it, by
 `where` and on the owners' web pages. Until the owner decides about
 privacy and emergencies, owners can also turn someone's sharing on or
-off (`share location NAME everyone|searchteam|off`).
+off (`share location NAME everyone|searchteam|off`). All the ways to set
+it, with the tags: [location-sharing.md](location-sharing.md).
 
 ## 8. Commands
 

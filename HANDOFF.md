@@ -53,6 +53,8 @@ domain stays out of git).
      (design, **don't build**), §25 landing page and news (built),
      §26 `where` from you to them and §26.11 location sharing (built
      2026-12-12; "As built" at the end of §26.11).
+   - [docs/location-sharing.md](docs/location-sharing.md): how to set
+     who can find someone with `where` (tags on the person).
    - [docs/locations.md](docs/locations.md) for anything about `where`,
      places, the Seen/person pages or STATREP locations (sources,
      storage, the history view, privacy).
