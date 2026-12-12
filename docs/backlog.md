@@ -76,9 +76,9 @@ owner can veto a group setting on their own bot.
   repeats included); posted **only by the bot that first got the report
   from the person**, however it came in (radio, Sideband or web), never by
   the bots it syncs to; a change back to **green is not posted** (people
-  can look). Still open: whether reports during a `statrep call` matter
-  (probably not: every Y/R is posted anyway); what happens when the room
-  is missing or closed (tell the owners).
+  can look); **the same during a `statrep call` or at any other time**.
+  Still open: what happens when the room is missing or closed (tell the
+  owners).
 - **Web codes for people without a radio** (owner, 2026-12-11): a
   check box on the web sign-in / setup / reset pages, "I don't have a
   radio: my code goes to the helper". The one-time code then goes over
