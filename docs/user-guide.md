@@ -985,6 +985,25 @@ or not. Nothing is sent to people who don't message the bot.
 | `statreps missing` | who hasn't reported since the call |
 | `tag NAME statrep` / `untag NAME statrep` / `tags` | let someone see full STATREPs (e.g. net control) |
 
+### Alerts: the `statreps` room
+
+Every **yellow or red** STATREP is posted to the room **`statreps`** as
+soon as it comes in, by the bot it was sent to (one post per report, not
+one per bot), whether it came by radio, Sideband or the web, during a
+STATREP call or not. Greens aren't posted. Members get it like any room
+post, held for them if they're away:
+
+```
+[statreps] RoboCore-One: STATREP 🟡 Ann KA0XYZ: no water (#57)
+```
+
+By radio the colour is a coloured ball; on Sideband the letter (`Y`).
+The room is always there (the bots make it if it's missing); owners
+choose who hears the alerts with `member add statreps NAME` (net
+control, the search team) and `member del statreps NAME`. If an owner
+closes it (`rdel statreps`), the alerts go to the owners instead, with a
+note that the room is closed; `radd statreps` opens it again.
+
 On the Pi, `./show_statreps.py` shows everyone grouped RED, YELLOW, GREEN
 and NO REPORT (see the README).
 

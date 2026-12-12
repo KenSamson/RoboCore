@@ -65,21 +65,6 @@ owner can veto a group setting on their own bot.
   someone's location sharing (allowed now for debugging, spec 26.11),
   and whether a search-and-rescue / emergency override is wanted.
   Decide before wider use.
-- **STATREP alerts to a room** (owner, 2026-12-12; **log only, don't
-  build yet**; designed in **spec §27**: the room is **`statreps`**, which
-  exists now and every bot will make sure of, seeded): when a yellow or red STATREP comes in, the bot posts it to
-  a chosen room, so its members (e.g. net control, a search team) hear at
-  once instead of having to ask `statreps`. Idea: a group setting such as
-  `[statrep] alert_room` (empty = off); the post like
-  `STATREP Y Ken: power out (#57)`, the colour and few words only (already
-  public on the Board; details stay with owners and the `statrep` tag).
-  **Owner's decisions:** one post **per yellow or red report** (every one,
-  repeats included); posted **only by the bot that first got the report
-  from the person**, however it came in (radio, Sideband or web), never by
-  the bots it syncs to; a change back to **green is not posted** (people
-  can look); **the same during a `statrep call` or at any other time**.
-  If the room is **missing** (or closed), the **owners are told** instead
-  (an owner notice saying which report couldn't be posted and why).
 - **Web codes for people without a radio** (owner, 2026-12-11): a
   check box on the web sign-in / setup / reset pages, "I don't have a
   radio: my code goes to the helper". The one-time code then goes over
@@ -172,6 +157,22 @@ owner can veto a group setting on their own bot.
 
 ## Done
 
+- **STATREP alerts to a room** (owner, 2026-12-12; **built 2026-12-12**,
+  spec §27; owner-tests §17;
+  designed in **spec §27**: the room is **`statreps`**, which
+  exists now and every bot will make sure of, seeded): when a yellow or red STATREP comes in, the bot posts it to
+  a chosen room, so its members (e.g. net control, a search team) hear at
+  once instead of having to ask `statreps`. Idea: a group setting such as
+  `[statrep] alert_room` (empty = off); the post like
+  `STATREP Y Ken: power out (#57)`, the colour and few words only (already
+  public on the Board; details stay with owners and the `statrep` tag).
+  **Owner's decisions:** one post **per yellow or red report** (every one,
+  repeats included); posted **only by the bot that first got the report
+  from the person**, however it came in (radio, Sideband or web), never by
+  the bots it syncs to; a change back to **green is not posted** (people
+  can look); **the same during a `statrep call` or at any other time**.
+  If the room is **missing** (or closed), the **owners are told** instead
+  (an owner notice saying which report couldn't be posted and why).
 - **`where` from you to them and location sharing** (spec 26 and 26.11; asked and approved 2026-12-12, built 2026-12-12): distances and headings from the asker, never a bot; `where bot` / `where TAG`; `[places] units` km/mi; private by default, `share location everyone|searchteam|off`, `searchteam` tag (owners always); web Seen/Person from the signed-in owner and only for people who share; Profile choice.
 - **Landing page and news** (spec §25; asked and approved 2026-12-11, built 2026-12-12): `/` is the group's front page (intro, news, counts, info pages), the old home is `/bot`, owners write on Owner → 📰 News and info, `news` / `news N` over radio and Sideband, group-wide (schema v28, `news.py`).
 - **Owner notices on radio-less bots** (2026-12-11): handed to the bot that heard the owner's radio, marked `[Two] ...`; Sideband owners as before; the 3 stuck ones cleared.

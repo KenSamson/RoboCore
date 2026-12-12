@@ -144,6 +144,7 @@ class DeliveryEngine:
         self.on_relay = None           # callback(delivery row, 'held'|'acked') for relays
         self.ensure_contact = None     # async (pubkey) -> bool: put them on the radio if missing
         self.last_lxmf_house = 0.0
+        self.radio_text = lambda t: t    # how a text looks by radio (the listener sets statrep.radio_text)
         self.last_lxmf_wake = 0.0
         self.spent: list[tuple[float, float, int | None]] = []   # (time, seconds, recipient id)
         self.over = False              # the radio is over its budget (logged when it changes)
@@ -569,7 +570,7 @@ class DeliveryEngine:
         ts = d["sent_ts"] or (d["created_at"] if late else int(now))
         if n == 0:  # a first send (or a resume): decide the prefix
             d["prefix"] = short_time(d["created_at"]) + " " if late else ""
-        text = fit((d["prefix"] or "") + d["text"], self.max_bytes)
+        text = fit((d["prefix"] or "") + self.radio_text(d["text"]), self.max_bytes)
         d["text"] = text
         waited = now - d["sent_at"] if d["sent_at"] else 0
         note, err, r = "", None, None

@@ -214,6 +214,7 @@ def msglog(direction: str, kind: str, peer: str, key: str,
 
 
 engine = DeliveryEngine(db, log, msglog)  # every DM goes through its queue
+engine.radio_text = statrep.radio_text    # statreps alerts: a coloured ball by radio (spec 27)
 fed = federation.Federation(db, log)      # other RoboCores over LXMF (docs/federation-build.md)
 db.on_role = fed.role_changed             # roles follow people to every peer bot
 fed.engine = engine
@@ -259,6 +260,7 @@ def load_settings() -> None:
     REBOOT_DELAY_S = db.get_int("reboot", "delay_s", REBOOT_DELAY_S)
     engine.load_settings()
     ensure_searchteam()
+    ensure_alert_room()
 
 
 def ensure_searchteam() -> None:
@@ -282,6 +284,61 @@ def ensure_searchteam() -> None:
                 log(f"searchteam: {statrep.tag(db, uid, name, places.TEAM, 'auto (owner)', True)}")
     except Exception as exc:
         log(f"searchteam: {exc}")
+
+
+def ensure_alert_room() -> None:
+    """The room `statreps` is always there (spec 27.3): made, empty, if no
+    room of that name exists (open or closed: a closed one is the owners'
+    choice; alerts then tell them). Rooms are group-wide by name, so the
+    group gets one. A bot waiting for its first full sync doesn't make it
+    (the group's own room is on its way)."""
+    if db.state is None:
+        return
+    try:
+        if db.state.execute("SELECT 1 FROM rooms WHERE name = ? COLLATE NOCASE AND home_bot_id IS NULL",
+                            (statrep.ALERT_ROOM,)).fetchone():
+            return
+        if grooms.active() and fsync.holding():
+            return
+        log(f"statrep alerts: {rooms.create(db, statrep.ALERT_ROOM, None, 'auto (statrep alerts)', list(_channels.values()))}")
+    except Exception as exc:
+        log(f"statrep alerts room: {exc}")
+
+
+def bot_label() -> str:
+    """This bot's name as people see it (an alert's author)."""
+    return _self_info.get("name") or db.get("lxmf", "display_name") or f"RoboCore-{fed.tag()}"
+
+
+def statrep_alerts() -> None:
+    """Yellow and red reports filed here go to the statreps room, once each
+    (spec 27): only this bot posts them (gid origin), never the bots they
+    sync to. A closed or missing room: the owners are told instead."""
+    try:
+        todo = statrep.pending_alerts(db, fsync.origin())
+    except Exception as exc:
+        log(f"statrep alerts: {exc}")
+        return
+    for a in todo:
+        try:
+            if a["overall"] in ("Y", "R"):
+                text = statrep.alert_text(db, a["id"], a["uid"], a["overall"], a["text"])
+                if rooms.row(db, statrep.ALERT_ROOM) is None:
+                    why = "is closed" if db.state.execute(
+                        "SELECT 1 FROM rooms WHERE name = ? COLLATE NOCASE AND home_bot_id IS NULL",
+                        (statrep.ALERT_ROOM,)).fetchone() else "doesn't exist"
+                    went = tell_owners(f"STATREP alert not posted: room {statrep.ALERT_ROOM} {why}. {text}")
+                    log(f"statrep alert #{a['id']}: room {why}; owners told ({went})")
+                else:
+                    err, plan = rooms.post(db, None, bot_label(), "owner", statrep.ALERT_ROOM, text, MAX_REPLY)
+                    if err:
+                        log(f"statrep alert #{a['id']}: {err}")
+                    else:
+                        n = grooms.fanout(plan, None) if grooms.active() else froom.fanout(plan, None, bot_label())
+                        log(f"statrep alert #{a['id']} {a['overall']}: {plan['room']} #{plan['seq']} to {n}")
+        except Exception as exc:
+            log(f"statrep alert #{a['id']}: {exc}")
+        statrep.alert_done(db, a["id"])
 
 
 def settings_text() -> str:
@@ -2790,6 +2847,7 @@ async def lxmf_loop() -> None:
             fed.step()          # other RoboCores: inbound, results, heartbeat, outbox
             if db.state is not None:
                 await web_actions_step(_mc)  # posts people asked for on the web
+                statrep_alerts()             # yellow/red reports filed here -> the statreps room
             for row in lxmfq.take_in(db.state) if db.state is not None else []:
                 try:
                     reply = await handle_lxmf(_mc, row)

@@ -350,7 +350,7 @@ def post(db, uid: int, author: str, bot_role: str, name: str, text: str,
             "SELECT m.user_id FROM room_members m JOIN users u ON u.id = m.user_id"
             " WHERE m.room_id = ? AND m.left_at IS NULL AND m.user_id != ?"
             " AND (m.muted_until IS NULL OR m.muted_until < ?) AND u.addr IS NOT NULL"
-            " AND u.role != 'blocked'", (r["id"], uid, now))]
+            " AND u.role != 'blocked'", (r["id"], -1 if uid is None else uid, now))]  # None: the bot
         # the author has it already: their place moves on
         db.state.execute("UPDATE room_members SET last_delivered_seq = MAX(last_delivered_seq, ?)"
                          " WHERE room_id = ? AND user_id = ?", (seq, r["id"], uid))

@@ -2422,7 +2422,7 @@ yourself by radio still answers from what's known when the radio or
 your contact isn't there. Tests: test_places (98), test_people +2,
 test_web +4.
 
-## 27. STATREP alerts to the `statreps` room (design, not built)
+## 27. STATREP alerts to the `statreps` room (built 2026-12-12)
 
 *Asked by the owner 2026-12-12: when a yellow or red STATREP comes in, a
 message goes out to a room, so the people watching (net control, a
@@ -2430,8 +2430,8 @@ search team) hear at once instead of having to ask `statreps`. Then: "it
 should use the statreps group that now already exists" (the room
 `statreps`, made by the owner, 2 members on 2026-12-12), and that room
 "should probably go into the seed data for the database so it is always
-there". **Log only, don't build yet** (backlog: "STATREP alerts to a
-room").*
+there". Logged first; then "develop spec 27 now" (owner, 2026-12-12):
+**built 2026-12-12** (see 27.5).*
 
 ### 27.1 What happens
 
@@ -2500,3 +2500,33 @@ posts again; a G doesn't; during a call the same; a MeshCore member
 gets the ball and a Sideband member the letter, from the same post; the room made on a
 fresh bot, not made twice in a group of three, an existing room kept as
 it is; closed room: owners told, nothing posted.
+
+### 27.5 As built (2026-12-12)
+
+- `statrep.pending_alerts(db, origin)`: reports since the last look
+  (`[alerts] statrep_last_id`, per bot, not a group setting) whose `gid`
+  starts with this bot's origin (spec 23, F5), so a report synced from a
+  peer is never posted here. Every way a report is filed goes through
+  `statrep.save()` (radio, Sideband, the web form, *Enter for them*,
+  `statrep same`, by number), so all are covered. The first look ever
+  only notes the newest id: reports from before the deploy aren't posted.
+- The listener's one-second loop (`statrep_alerts()`) posts each Y/R as
+  a room post with the bot as author (`rooms.post` with uid None; the
+  bot's name: the radio's, else `[lxmf] display_name`, else
+  `RoboCore-<tag>`), fanned out like any post (`grouprooms.fanout`: each
+  member gets it from the bot that hears them). Greens are passed over.
+  A web report is posted within a second or two (the web process files
+  it; the listener sees it).
+- The ball: the post is stored with the letter; `delivery.py` runs every
+  radio DM through `engine.radio_text` = `statrep.radio_text`, which
+  turns `[statreps] NAME: STATREP Y ` into the ball (only statreps-room
+  alerts; other text is untouched). LXMF members get the letter.
+- `ensure_alert_room()` (with each settings load, every minute): makes
+  `statreps` (empty, `created_by` none) when no room of that name exists,
+  open or closed; not while the bot waits for its first full sync. A
+  closed one is left closed; alerts then go to the owners
+  (`tell_owners`: `STATREP alert not posted: room statreps is closed. ...`),
+  and the same when the room is missing.
+- Tests: `tests/test_statalerts.py` (20). Owner tests: owner-tests.md §17.
+- Tool: `tell_lxmf.py NAME "text"` queues a note to an LXMF person by name
+  through the running robocore-lxmf (used to tell the owner this was ready).

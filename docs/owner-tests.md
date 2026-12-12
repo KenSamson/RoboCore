@@ -28,6 +28,7 @@ assistant, who records it in HANDOFF.md and SESSION_NOTES.md.
 | 14 | Places, airtime, expiry notices, radio-gone alert | you (+ Bob) | advert positions done; the rest not |
 | 15 | `where` from you, location sharing (spec 26) | you (radio + Sideband) | built 2026-12-12; not tried on air |
 | 16 | `statreps` with coloured balls by radio | you (radio + Sideband) | built 2026-12-12; not tried on air |
+| 17 | STATREP alerts to the `statreps` room (spec 27) | you (radio + Sideband) | built 2026-12-12; not tried on air |
 
 How to use this list:
 
@@ -379,3 +380,17 @@ both are owners, so both have the searchteam tag.
 |---|---|---|---|
 | [ ] | you | radio: `statreps all` (with at least one report of each colour if you can) | each person's line starts with a coloured ball (🔴 🟡 🟢) instead of R/Y/G; the first line `STATREPs (7d): R.. Y.. G..` unchanged; still two or three people per message |
 | [ ] | you | Sideband: `statreps all` | the same lines with the letters R/Y/G, no balls, one message |
+
+## 17. STATREP alerts to the `statreps` room (spec 27, built 2026-12-12)
+
+Make sure both of you are in the room first: `who statreps` (any bot);
+if not, `member add statreps RadioManAlpha` and `member add statreps RadioManAlpha_p`.
+
+| ✓ | Who | Do | Expect |
+|---|---|---|---|
+| [ ] | you | Sideband: `st y testing alerts` (to any bot) | Sideband: `Saved STATREP #N...`; then **one** post `[statreps] RoboCore-X: STATREP Y RadioManAlpha_p: testing alerts (#N)` on Sideband, and on the radio the same with a 🟡 ball (only one, not one per bot) |
+| [ ] | you | radio: `st r testing red` | the post with 🔴 on the radio, `R` on Sideband |
+| [ ] | you | `ok` | nothing posted (greens aren't) |
+| [ ] | you | `statrep same` after a yellow | posted again |
+| [ ] | you | web: file a yellow STATREP (📝 STATREP) | the post within a few seconds, from the bot whose web page you used |
+| [ ] | you | `rdel statreps`, then `st y room closed test`, then `radd statreps` | an owner notice `STATREP alert not posted: room statreps is closed. ...`; the room reopens with its members |

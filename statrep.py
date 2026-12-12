@@ -23,6 +23,12 @@ questions (wording, order, answers) are rows of `statrep_fields`.
                               reported since the call gets one reminder;
                               after it, nobody is reminded
 
+Alerts (spec 27): every yellow or red report filed on this bot (by radio,
+Sideband or the web) is posted once to the room `statreps`, by this bot
+only (not by the bots it syncs to); greens aren't. Over MeshCore the
+colour is a ball (radio_text), over LXMF the letter. The room is made if
+missing (ensure_alert_room); if it's closed, the owners are told.
+
 Anyone may send and see the short form ([statrep] guests). Reports older
 than [statrep] current_days (7) drop out of the summary.
 
@@ -44,6 +50,9 @@ WORDS = {"g": "G", "green": "G", "y": "Y", "yellow": "Y", "r": "R", "red": "R"}
 DEFAULT_TEXT = {"G": "OK", "Y": "some problems", "R": "need help"}
 TAG_RE = re.compile(r"^[a-z0-9_-]{1,30}$")  # 30: share_location_searchteam (spec 26.11)
 STOP = ("stop", "done", "end", "quit")
+ALERT_ROOM = "statreps"                       # spec 27: yellow and red reports go here
+ALERT_MARK = ("alerts", "statrep_last_id")    # per bot (not a group setting): the last report looked at
+ALERT_RE = re.compile(r"^(\[" + ALERT_ROOM + r"\] [^:\n]{1,40}: STATREP )([RYG]) ")
 DETAIL_TAG = "statrep"
 
 
@@ -819,3 +828,37 @@ def reminder(db, uid: int | None) -> str | None:
     except Exception:
         return None  # before v10
     return "STATREP call: please send yours. st g|y|r a few words (ok = all fine), or statrep for more."
+
+
+# ---------- alerts to the statreps room (spec 27) ----------
+
+def alert_text(db, rid: int, uid: int, overall: str, text: str) -> str:
+    """The post: colour (a letter here; a ball over MeshCore), who, their words."""
+    return f"STATREP {overall} {_label(db, uid)}: {text} (#{rid})"
+
+
+def radio_text(text: str) -> str:
+    """A statreps-room alert as a MeshCore DM: the colour as a ball
+    (owner, 2026-12-12). Anything else goes out unchanged."""
+    return ALERT_RE.sub(lambda m: m.group(1) + BALL[m.group(2)] + " ", text, count=1)
+
+
+def pending_alerts(db, origin: str) -> list[dict]:
+    """Reports filed on this bot (their gid starts with this bot's origin; a
+    report synced from a peer has the peer's) since the last look, every
+    colour (the caller posts yellow and red and moves past green). The first look ever only notes where things are: reports
+    from before alerts existed aren't posted."""
+    last = db.get(*ALERT_MARK)
+    if last is None or str(last).strip() == "":
+        top = db.state.execute("SELECT COALESCE(MAX(id), 0) FROM statreps").fetchone()[0]
+        db.set(*ALERT_MARK, str(top), "statrep alerts")
+        return []
+    rows = db.state.execute(
+        "SELECT id, user_id, overall, status_text FROM statreps WHERE id > ?"
+        " AND (gid IS NULL OR gid LIKE ?) ORDER BY id", (int(last), f"{origin}:%")).fetchall()
+    return [{"id": r[0], "uid": r[1], "overall": r[2], "text": r[3] or DEFAULT_TEXT.get(r[2], "")}
+            for r in rows]
+
+
+def alert_done(db, rid: int) -> None:
+    db.set(*ALERT_MARK, str(rid), "statrep alerts")

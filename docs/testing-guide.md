@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 1348 cases with simulated radios and throwaway databases; **regression** tier by default (1327 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 1368 cases with simulated radios and throwaway databases; **regression** tier by default (1347 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -26,8 +26,8 @@ The cases come in two tiers (owner's ask, 2026-12-11):
 
 | Tier | Command | What runs | When |
 |---|---|---|---|
-| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 1327 cases, ~2 min on the PC | before every small deploy |
-| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 1348 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
+| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 1347 cases, ~2 min on the PC | before every small deploy |
+| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 1368 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
 
 Full-only right now: test_engine sections 3-4 (a stale reply dropped on
 resume, a late ACK unparking someone, send errors walking the retry
@@ -122,7 +122,7 @@ Not run (full only): 1 section(s). python tests/run_tests.py --full runs everyth
   traceback).
 - The total line says which tier ran and how long it took. All good =
   `1079/1139 cases passed in 20 suites (regression, ...)`, or with `--full`
-  `1082/1348 cases passed in 20 suites (full, ...)` (the counts grow as
+  `1082/1368 cases passed in 20 suites (full, ...)` (the counts grow as
   tests are added; they're in [HANDOFF.md](../HANDOFF.md)). After a
   regression run, the next line says what was left for `--full`.
 
@@ -164,6 +164,7 @@ something fails.
 | `test_load` | 18 | **full tier only** (backlog B3 F9): three bots, 100 people, a busy week (people heard, roles, profiles, STATREPs, room posts and deliveries, settings, web accounts) on a fake wire; bytes per day written down (about 1.7 MB a day for 100 people); everything the same on all three, area by area; no errors logged; then Two wiped and rebuilt (new database, same address): joins by itself, the change log held back until its one full sync, holds exactly what the others hold (a post made while it was down too), changes flow both ways afterwards, the next nightly audit is clean. The owner's runbook: docs/rebuild-a-bot.md. About 45 s |
 | `test_stats` | 16 | usage counters (log DB v3): `stats_daily` by day/kind/transport/name, the command word on command events (`(text)` for free text, never arguments), unlogged channels counted, LXMF commands, the v3 backfill of older events |
 | `test_statrep` | 74 | STATREP: who sees where (never the exact spot over the mesh), `me` with the current STATREP, `st`/`ok`, the step-by-step conversation (required two, `stop`, `-`, `back`, timeout, guests, rooms), `same`, by number, `statreps`/`statrep NAME`/`missing` (one person per line: several per radio message within max_reply bytes, one LXMF message with the same lines: letter, age, name, words), tags, the owner's STATREP call and its reminders; `statreps` by radio: a coloured ball for the letter, LXMF keeps G/Y/R |
+| `test_statalerts` | 20 | STATREP alerts to the `statreps` room (spec 27): Y/R posted once by the bot that got the report (radio, Sideband, web; not a report synced from a peer), greens not, repeats yes; a ball for MeshCore members and the letter for Sideband members; the room made when missing, not reopened when closed; closed or missing: owners told |
 | `test_relay` | 30 | `@name` relays, `re`, receipts, away notes, splitting long relays into parts, the hourly limit |
 | `test_rooms` | 51 | rooms: join, post, catch-up, mute, read-only, invite, passwords, summaries, splitting long posts |
 | `test_lxmf` | 78 | messages left 'sending' by a stopped lxmf_bot go out again at its start (and any over 10 min, every 10 min); group owners over LXMF (F2): owners here but not of this bot's hardware (reboot, peer, contacts...), the first named by a Pi owner, then only by group owners, `group leave` stays with Pi owners; Sideband/LXMF: commands, the queue between the bots, direct-only sends, parking and resuming on announce |
