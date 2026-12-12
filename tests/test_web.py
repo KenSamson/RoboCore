@@ -272,6 +272,15 @@ async def main():
        and vals["license"][0] == "General" and vals["call"][1] == "local", "profile form saves values, choices, checkboxes, who sees", vals)
     ok("grid" not in vals and db.state.execute("SELECT share FROM users WHERE id = ?", (uid(ANN),)).fetchone()[0] == 1,
        "fields left empty stay empty; the share box turns sharing on")
+    import places as PL
+    ok(PL.sharing(db, uid(ANN)) == "off" and 'name="locshare"' in page and '<option value="off" selected' in page,
+       "location sharing: off by default, a choice on the profile page (spec 26.11)")
+    r = cl2.post("/profile", data=dict(form, locshare="searchteam"))
+    ok(r.status_code == 302 and PL.sharing(db, uid(ANN)) == "searchteam", "...saved from the profile form")
+    r = cl2.post("/profile", data=dict(form, locshare="nonsense"))
+    ok(PL.sharing(db, uid(ANN)) == "searchteam", "...a made-up value changes nothing")
+    r = cl2.post("/profile", data=dict(form, locshare="off"))
+    ok(PL.sharing(db, uid(ANN)) == "off", "...and off again")
     form.update({"v_grid": "XX99", "vis_grid": "private", "v_county": "Shawnee"})
     form.pop("share")
     r = cl2.post("/profile", data=form); page = r.get_data(as_text=True)

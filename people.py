@@ -104,7 +104,7 @@ class People:
             elif field in FLAGS:
                 col = {"gowner": "group_owner"}.get(field, field)
                 self.sql.execute(f"UPDATE users SET {col} = ? WHERE id = ?", (int(bool(v)), uid))
-            elif field.startswith("tag:") and 1 <= len(field) - 4 <= 20:
+            elif field.startswith("tag:") and 1 <= len(field) - 4 <= 30:
                 if v:
                     self.sql.execute("INSERT INTO user_tags (user_id, tag, set_by) VALUES (?, ?, 'sync')"
                                      " ON CONFLICT DO NOTHING", (uid, field[4:]))

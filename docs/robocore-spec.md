@@ -2056,7 +2056,7 @@ Tests: order (pinned, newest), expiry, members-only hidden from the
 public and from mesh guests, escaping and links, every bot of the group
 agrees, edits and deletes travel, the audit log.
 
-## 26. `where`: from you to them, not from the bot (approved, not built)
+## 26. `where`: from you to them, not from the bot (built 2026-12-12)
 
 *Asked by the owner 2026-12-12: "if I say where RadioManAlpha, what I
 really want is a heading from my location to RadioManAlpha in his current
@@ -2071,7 +2071,8 @@ Added by the owner 2026-12-12 (later the same day): a person's location
 is private unless they share it, with two tags,
 `share_location_everyone` and `share_location_searchteam`, and a
 `searchteam` tag for the people allowed to find the second kind (26.11).
-The live fix in `where NAME` shows the grid too (26.3).*
+The live fix in `where NAME` shows the grid too (26.3).
+**Built 2026-12-12** (see "As built" at the end of 26.11).*
 
 ### 26.1 What changes
 
@@ -2108,7 +2109,7 @@ Ages: `5m ago`, `3h ago`, and from 2 days on the date: `12-10 14:05`.
 One line, the answer first:
 
 ```
-RadioManAlpha: 2.3 km at 205 deg SW | radio 12m ago | EM28rr 38.73557,-94.53004 | you: phone 3m ago | asking their radio...
+RadioManAlpha: 2.3 km at 205 deg SW | radio 12m ago | JN55ab 45.05000,10.05000 | you: phone 3m ago | asking their radio...
 ```
 
 - `2.3 km at 205 deg SW`: straight line from you to them, heading from
@@ -2134,7 +2135,7 @@ asks their radio for a live fix and sends a second message measured from
 your newest position:
 
 ```
-RadioManAlpha now: 2.4 km at 207 deg SW | EM28rr | alt 262m | batt 4.13V
+RadioManAlpha now: 2.4 km at 207 deg SW | JN55ab | alt 262m | batt 4.13V
 ```
 
 The grid is always in it (owner, 2026-12-12); lat/long too when there is
@@ -2148,12 +2149,12 @@ No measurement (there's no one else). It tells you what the bot knows
 about you, which is what you need to check your location sharing works:
 
 ```
-You: radio advert 12-11 19:02 | EM28rr 38.73557,-94.53004 | asking your radio...
+You: radio advert 12-11 19:02 | JN55ab 45.05000,10.05000 | asking your radio...
 ```
 
 then the telemetry message without "km from me":
-`Telemetry: 38.73560,-94.53000 alt 262m | batt 4.13V`. Over Sideband:
-`You: phone 3m ago | EM28rr 38.73559,-94.53006`, or the hint to turn on
+`Telemetry: 45.05010,10.05020 alt 262m | batt 4.13V`. Over Sideband:
+`You: phone 3m ago | JN55ab 45.05002,10.05004`, or the hint to turn on
 Sideband's telemetry, as today.
 
 ### 26.5 Length
@@ -2199,7 +2200,7 @@ bot's tag) is that bot of the group. Owners and users; not guests (a
 bot often sits at someone's home).
 
 ```
-One: 0.4 km at 92 deg E | radio 2h ago | EM28rr 38.73557,-94.53004 | you: phone 3m ago
+One: 0.4 km at 92 deg E | radio 2h ago | JN55ab 45.05000,10.05000 | you: phone 3m ago
 ```
 
 - Measured from you, the same way and in the same units as `where NAME`.
@@ -2362,7 +2363,10 @@ works (26.4). `where NAME` answers only when NAME shares with you:
   the two current owner identities, **RadioManAlpha** (radio) and
   **RadioManAlpha_p** (Sideband). Anyone else gets it from an owner:
   `tag NAME searchteam`. Losing the owner role doesn't remove it (an
-  owner can `untag`).
+  owner can `untag`). As built: owners always count as the search team
+  (`places.on_team`), and the listener re-adds the tag to any owner
+  identity missing it at each settings reload (every minute), so
+  untagging a current owner doesn't stick.
 - **Per identity:** RadioManAlpha and RadioManAlpha_p are two people
   until linked identities (spec 24): each needs its own tags, and
   sharing from the radio doesn't share the phone.
@@ -2398,3 +2402,18 @@ works (26.4). `where NAME` answers only when NAME shares with you:
    on, or a search-and-rescue override); revisit before wider use.
 3. **Recording stays for everyone.** Positions are recorded as today;
    only showing them to others depends on the tags.
+
+**As built (2026-12-12):** `places.py` (`leg`, `fmt_age`, `units`,
+`may_find`, `sharing`, `set_sharing`, `on_team`, `of_user`,
+`note_bot` / `bot_place`; `describe` / `last` / `last_all` / `history`
+measure only from a given viewer); `listener.py` (`cmd_where`,
+`where_other`, `where_bot`, `bot_tag`, `where_line` with the 150-byte
+order, `now_text`, `lpp_parts`, `share location` in `cmd_share`,
+`ensure_searchteam` in `load_settings`, `note_bot` at connect, web
+"Ask their radio now" refused when not shared); tags up to 30
+characters (`statrep.TAG_RE`, `people._store`); `[places] units km`
+seeded; web Seen / Person (from the signed-in owner, hidden when not
+shared, sharing shown) and Profile (who may find me). `where` about
+yourself by radio still answers from what's known when the radio or
+your contact isn't there. Tests: test_places (98), test_people +2,
+test_web +4.

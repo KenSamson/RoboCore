@@ -383,6 +383,8 @@ def create_app() -> Flask:
             n, errors = profiles.save_form(g.db, uid, form, f"{s['name']} (web)")
             share = "on" if request.form.get("share") else "off"
             profiles.share(g.db, uid, share)
+            if request.form.get("locshare") in ("off", "searchteam", "everyone"):  # spec 26.11
+                places.set_sharing(g.db, uid, s["name"], request.form["locshare"], f"{s['name']} (web)")
             if not errors:
                 flash(f"Saved ({n} change{'s' if n != 1 else ''})." if n else "Nothing changed.", "good")
                 return redirect(url_for("me"))
@@ -403,7 +405,8 @@ def create_app() -> Flask:
                 choice_list=[c.strip() for c in (d["choices"] or "").split(",") if c.strip()],
                 picked={x.strip().lower() for x in v.split(",")} if d["type"] == "multi" else set()))
         share = g.db.state.execute("SELECT share FROM users WHERE id = ?", (uid,)).fetchone()[0]
-        return render_template("profile.html", s=s, groups=list(groups.items()), share=share), \
+        return render_template("profile.html", s=s, groups=list(groups.items()), share=share,
+                               locshare=places.sharing(g.db, uid)), \
             (400 if errors else 200)
 
     @app.route("/statrep", methods=["GET", "POST"])
@@ -619,12 +622,16 @@ def create_app() -> Flask:
         for r in hist:
             r["where"] = statrep.where(g.db, r["id"], exact=True).removeprefix("Where: ")
         key = p["key"] if p["kind"] == "meshcore" else places.LXMF + p["key"] if p["key"] else ""
-        stays = places.history(g.db, key) if key else []
+        # spec 26.7 / 26.11: only if they share with the signed-in owner; measured from them
+        shared = places.may_find(g.db, s["user_id"], webauth.role(g.db, s["user_id"]), uid)
+        me = places.of_user(g.db, s["user_id"])
+        stays = places.history(g.db, key, me=me) if key and shared else []
         if stays:
             weblog(f"{s['name']} looked at {p['name']}'s places ({len(stays)})")
         return render_template("person.html", s=s, p=p, hist=hist, qs=statrep.web_questions(g.db),
                                rooms=rooms.rooms_of(g.db, uid), channels=profiles.channels_of(g.db, uid),
-                               stays=stays, keep_days=g.db.get_int("places", "keep_days", 90))
+                               stays=stays, keep_days=g.db.get_int("places", "keep_days", 90),
+                               shared=shared, sharing=places.sharing(g.db, uid), me=me)
 
     @app.post("/people/<int:uid>/locate")
     def person_locate(uid: int):
@@ -715,7 +722,8 @@ def create_app() -> Flask:
     def seen():
         s = need_owner()
         a = request.args
-        data = webstats.seen(g.db, a.get("t", ""), a.get("role", ""), a.get("hours", 0, type=int), bool(a.get("never")))
+        data = webstats.seen(g.db, a.get("t", ""), a.get("role", ""), a.get("hours", 0, type=int), bool(a.get("never")),
+                             viewer=s["user_id"])
         return render_template("seen.html", s=s, d=data, f=a)
 
     @app.get("/traffic")

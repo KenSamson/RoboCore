@@ -257,7 +257,8 @@ name.
 | `deny NAME` | back to guest (also drops their own list, and undoes a block) |
 | `block NAME` | the bot ignores NAME |
 | `users` | who is allowed (`*` = has their own list) and who is blocked |
-| `where NAME` | NAME's last known place: lat/long, grid, how far and which way from you (`from your phone: 3.7 km away at 205 degrees`; it says whether the place came from their *radio*, *radio advert*, *phone* or *via One*, and whether the distance is from *your phone* or *your radio*, from true north as on a map; a hand compass differs by the local declination) and from the bot; then the bot asks their radio for a live position (their radio must allow telemetry for the bot); works from Sideband too; kept on their web page |
+| `share location NAME everyone\|searchteam\|off` | turn someone's location sharing on or off for them (allowed for owners for now, for testing; see [Finding people](#7c-finding-people-where)) |
+| `tag NAME searchteam` | let NAME find people who share with the search team (owners have it automatically) |
 | `sync` / `sync audit [PEER]` / `sync full PEER` | the group-wide change log: how far this bot holds each bot's changes, whether each peer has them all, and the last audit with each (bots catch up and check each other every night by themselves). `audit`: check now and repair what differs; `full`: bring this bot up from a peer, e.g. after restoring a backup |
 | `group` / `group set NAME` / `group leave` / `group owners` / `group owner add NAME` / `group owner del NAME` / `group merge [yes]` | the bot's federation group (e.g. RoboCore-Fed0). A bot joins its peer's group by itself; a bot in another group is refused at both ends and you're told why. Changing or leaving needs the peers removed first. Also on the web: System. **People are shared by the whole group** (roles, tags, share, receipts, names): allow someone on One and they're allowed on Two. A **group owner** is an owner on every bot of the group, except one bot's hardware (reboot, radio, channels, contacts, peers): that stays with each bot's own owners. The first group owner is named by a bot's own owner; then only group owners name more. **Group settings** (STATREP questions and settings, profile fields, room defaults and similar) are the same on every bot too; the web Settings page marks them 🌐 group. `group merge`: to join up bots that ran apart (people and group settings): a report first, then `group merge yes` |
 | `peer places TAG on|off` | whether positions go to (and come from) that peer bot with its HEARD reports; on by default, so `where NAME` works on whichever bot you ask |
@@ -1095,12 +1096,15 @@ in, and
 - **📡 Seen**: everyone the bot knows of (📻 adverts and DMs, 🌐
   Sideband, 🔗 heard by the other bot), with *never DMed* for people only
   heard as adverts; repeaters, room servers and sensors apart. **📍 Last
-  place**: the grid square, distance and direction from the bot of each
-  person whose own radio shares its position (in its adverts, or a
-  telemetry answer), and how long they've been there.
+  place**: the grid square, distance and heading **from you** (your
+  newest position) of each person who shares their location with you
+  (`share location`, [7c](#7c-finding-people-where)), and how long
+  they've been there. Others show "doesn't share their location". With
+  no position for you, only the grid squares, and a note how to get one.
 - **📍 Places** on a person's page (owners only): every place their
   radio has reported, newest first: grid square, exact spot with a map
   link, from–to, how many times heard there and how far each move was.
+  Only if they share their location with you; distances from you.
   A move of more than 100 m starts a new row, so you can see whether
   someone stays put. Sideband people appear too when Sideband's
   telemetry (location) is on: every message they send carries it.
@@ -1159,6 +1163,65 @@ included, can read them); codes never appear in the bot's logs; five wrong
 passwords lock the account for 15 minutes; a browser left alone for 12
 hours is signed out.
 
+## 7c. Finding people: `where`
+
+**Your own position:** send `where`. The bot tells you what it knows
+about you and from which device, so you can check your location
+sharing works:
+
+```
+You: radio advert 12-11 19:02 | JN55ab 45.05000,10.05000 | asking your radio...
+Telemetry: 45.05010,10.05020 alt 262m | batt 4.13V
+```
+
+By radio it also asks your radio for a live fix (your radio must allow
+telemetry and location for the bot). From Sideband it's the location
+Sideband sends with your messages when its telemetry is on.
+
+**Someone else:** `where NAME`, only if they share their location with
+you (below). The answer comes first, measured **from you** (from the
+device you asked from), never from a bot:
+
+```
+Bob: 2.3 km at 205 deg SW | radio 12m ago | JN55ab 45.05000,10.05000 | you: phone 3m ago | asking their radio...
+Bob now: 2.4 km at 207 deg SW | JN55ab | alt 262m | batt 4.13V
+```
+
+- `2.3 km at 205 deg SW`: straight line, degrees from true north as on a
+  map (a hand compass differs by the local declination). Under 50 m it
+  says `within 50 m of you`, with no heading.
+- `radio 12m ago`: which of their devices it came from (*radio*, *radio
+  advert*, *phone*, or *via Two* when another bot heard them) and when.
+  From 2 days on it gives the date: `12-10 14:05`.
+- `you: phone 3m ago`: the position of yours it was measured from;
+  `(old)` when that's over an hour old. With none it tells you how to
+  get one (Sideband telemetry, or an advert with your location).
+- The second message is their radio's live answer, if it gives one.
+- Over the radio a long line drops the lat/long first (the grid stays).
+- Distances are in km, or miles if the owners set `[places] units mi`.
+
+**A bot:** `where bot` (the bot you're talking to) or `where One`,
+`where Two`... (a bot of the group by its tag): its radio's position
+from you. A bot without a radio says `Two: no position (no radio)`.
+
+**Who can find you.** Your location is **private by default**: nobody
+can use `where` on you, owners included. You choose:
+
+| Send | Who can find you |
+|---|---|
+| `share location off` | nobody (the default) |
+| `share location searchteam` | people with the **searchteam** tag (owners have it; an owner gives it with `tag NAME searchteam`) |
+| `share location everyone` | anyone the bot lets in (users and owners; never guests) |
+| `share location` | shows what you have now |
+
+The same choice is on the web Profile page. Your radio and your
+Sideband are two people to the bot, so each has its own setting. The
+bot still records where your devices said they were (that's how `where`
+about yourself works); sharing only decides who else sees it, by
+`where` and on the owners' web pages. Until the owner decides about
+privacy and emergencies, owners can also turn someone's sharing on or
+off (`share location NAME everyone|searchteam|off`).
+
 ## 8. Commands
 
 Every command, with examples, in one printable file:
@@ -1189,7 +1252,7 @@ Every command, with examples, in one printable file:
 |---|---|
 | `help` | list of commands |
 | `ping`, `temp`, `status` | alive check, Pi temperature, health report |
-| `where` | your distance from RoboCore-One |
+| `where`, `where NAME`, `where bot` | your own position; someone's, from you, if they share it; a bot's: see [Finding people](#7c-finding-people-where) |
 | `advert` | flood advert now (not more than one per 5 min) |
 | `channels` | the radio's channel slots |
 | `@NAME text`, `re text`, `receipts on\|off` | message someone through the bot: see [section 7](#7-messaging-someone-through-the-bot-relay) |
@@ -1321,7 +1384,7 @@ are two different people, each with their own rights, rooms and
 (never at a propagation node) and go when you next message the bot or
 your app announces itself.
 
-Not over LXMF: `where` and `verify`. If the bot's main program is down
+Not over LXMF: `verify`. If the bot's main program is down
 you get "can't run commands right now" after about 20 seconds.
 
 ### Other RoboCores (federation)

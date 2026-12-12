@@ -26,6 +26,7 @@ assistant, who records it in HANDOFF.md and SESSION_NOTES.md.
 | 12 | RoboCore-Two's radio arrives | you + Two's radio (+ Bob) | waiting for the radio |
 | 13 | The home network link and recovery | you + the assistant | link verified; fall-back not |
 | 14 | Places, airtime, expiry notices, radio-gone alert | you (+ Bob) | advert positions done; the rest not |
+| 15 | `where` from you, location sharing (spec 26) | you (radio + Sideband) | built 2026-12-12; not tried on air |
 
 How to use this list:
 
@@ -300,8 +301,8 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | the assistant | unplug One's radio for 12 minutes | Sideband: `RoboCore-One: the radio has been gone 10 min ...`; plug in: `... the radio is back after 12 min.` |
 | [ ] | you | `@Bob` while Bob stays off for a week (or the assistant shortens `[delivery] ttl_days`) | you get `1 message not delivered in 7 days, deleted: to Bob`; **Traffic → 🗑️** shows it |
 | [ ] | you | `status` | includes `db NNM` |
-| [ ] | you | Sideband (telemetry on): any message, then `where` | `You (sideband ...): lat,long grid, N km DIR of me`; One's/Two's lxmf.log: `position from ...'s Sideband kept` |
-| [ ] | you | Sideband: `where RadioManAlpha` | your radio's last place with lat/long, from the bot and from you (your phone); then `RadioManAlpha Telemetry: ... | N km DIR of you` on Sideband |
+| [ ] | you | Sideband (telemetry on): any message, then `where` | `You: phone 0m ago | grid lat,long` (spec 26: no distance); One's/Two's lxmf.log: `position from ...'s Sideband kept` |
+| [ ] | you | Sideband: `where RadioManAlpha` (after `share location searchteam` from your radio) | see section 15 |
 | [x] | you | `group merge` to One (after the update) | "Asked Two for their people..." then a report DM: who each gets, what differs; then I read `logs/merge-report.txt` with you |
 | [x] | you | `group merge yes` to One (after reading the report) | "Merging: ..."; then `sync`: Audits Two ok/repaired; `users` on Two lists One's people |
 | [x] | you | `group merge` to One again (after the update) | report ends "Settings: N differ, M on one side only"; I read `logs/merge-report.txt` with you, then `group merge yes` |
@@ -348,3 +349,26 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | you | `news`, then `news 1`, by radio and from Sideband | headlines one per line (pinned first); the post's text; members-only posts show for you (owner) |
 | [ ] | you | a post with "Also send to a room" | the room's members get `News: title - first words (send news to read it)` |
 | [ ] | you | change and delete a post on One | the change and the delete reach Two and Zero; Owner → 🧾 Audit, kind news, lists them with your name |
+
+## 15. `where` from you, location sharing (spec 26, built 2026-12-12)
+
+Only the suites have tried these. Your radio (RadioManAlpha) and your
+Sideband (RadioManAlpha_p) are two people: each shares on its own, and
+both are owners, so both have the searchteam tag.
+
+| ✓ | Who | Do | Expect |
+|---|---|---|---|
+| [ ] | you | `tags` (any bot) | RadioManAlpha and RadioManAlpha_p have `searchteam` (added by themselves within a minute of the deploy) |
+| [ ] | you | Sideband: `where RadioManAlpha` before sharing anything | `RadioManAlpha doesn't share their location with you.` (even for owners) |
+| [ ] | you | radio: `share location searchteam`, then `share location` | `Location sharing: searchteam. ...` both times; web Profile shows "the search team" |
+| [ ] | you | Sideband (telemetry on): `where RadioManAlpha` to One | `RadioManAlpha: N.N km at D deg X | radio ... | grid lat,long | you: phone Nm ago | asking their radio...`, then `RadioManAlpha now: ... | grid | alt ... | batt ...` |
+| [ ] | you | the same to **Two** and to **Zero** | the same first line (`via One` as their device, or radio); no "can't ask" missing pieces; no distance from any bot |
+| [ ] | you | radio and phone side by side: Sideband `where RadioManAlpha` | `within 50 m of you`, no heading |
+| [ ] | you | radio: `where` | `You: radio advert ... | grid lat,long | asking your radio...`, then `Telemetry: lat,long alt ... | batt ...` (no "km from me") |
+| [ ] | you | radio: `where bot`, `where Two`, `where Zero`; Sideband: `where One` | One: distance and heading from you; Two and Zero: `no position (no radio)` |
+| [ ] | you | `set_config.py places units mi` on One (ask the assistant), then `where RadioManAlpha` on Two | miles (`1.4 mi at ...`), on every bot within a minute; set back to km |
+| [ ] | you | web Seen and your Person page, signed in as RadioManAlpha | "Last place" with `N.N km at D deg X` from you; people who don't share show 🔒; Places table "From you" |
+| [ ] | you | web Profile: "Who may find me" to everyone, save; `share location` by radio | `everyone` |
+| [ ] | you + Bob | Bob (a user) sends `where RadioManAlpha` with your sharing on searchteam, then everyone | first refused, then answered |
+| [ ] | you | `share location off` | `where RadioManAlpha` from Sideband refused again |
+

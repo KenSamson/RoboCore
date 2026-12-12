@@ -60,16 +60,6 @@ owner can veto a group setting on their own bot.
 
 ## Asked, after federation (no hurry)
 
-- **`where` from you to them** (owner, 2026-12-12; spec 26, approved,
-  build later): every distance and heading from the asker to the
-  person, never from a bot; newest position from any of their devices,
-  old ones with their age or date; under 50 m no heading; `where bot` /
-  `where One`; group setting `[places] units` km (default) or mi; the
-  web Seen and person pages measure from the signed-in person.
-  **Location sharing (26.11):** private by default; tags
-  `share_location_everyone` / `share_location_searchteam`, `searchteam`
-  automatic for owners; web pages follow the same rule; the person or
-  an owner sets them (for now).
 - **Location privacy and emergencies** (owner, 2026-12-12, "will think
   about it later"): whether owners should keep being able to turn on
   someone's location sharing (allowed now for debugging, spec 26.11),
@@ -167,6 +157,7 @@ owner can veto a group setting on their own bot.
 
 ## Done
 
+- **`where` from you to them and location sharing** (spec 26 and 26.11; asked and approved 2026-12-12, built 2026-12-12): distances and headings from the asker, never a bot; `where bot` / `where TAG`; `[places] units` km/mi; private by default, `share location everyone|searchteam|off`, `searchteam` tag (owners always); web Seen/Person from the signed-in owner and only for people who share; Profile choice.
 - **Landing page and news** (spec §25; asked and approved 2026-12-11, built 2026-12-12): `/` is the group's front page (intro, news, counts, info pages), the old home is `/bot`, owners write on Owner → 📰 News and info, `news` / `news N` over radio and Sideband, group-wide (schema v28, `news.py`).
 - **Owner notices on radio-less bots** (2026-12-11): handed to the bot that heard the owner's radio, marked `[Two] ...`; Sideband owners as before; the 3 stuck ones cleared.
 

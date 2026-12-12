@@ -5,7 +5,10 @@
   <h1>📡 Seen</h1>
   <p class="muted">📻 heard on MeshCore (an advert or a DM) · 🌐 Sideband / LXMF · 🔗 heard by another bot.
      <i>never DMed</i> = only heard as an advert. 📍 <b>Last place</b>: only for people whose own radio shares
-     its position (in adverts, or telemetry when asked); grid square, distance and direction from the bot. Owners only.</p>
+     its position (in adverts, or telemetry when asked) and who shares it with you (<code>share location</code>);
+     grid square, distance and direction from you. Owners only.</p>
+  {% if not d.me %}<p class="small">📍 The bot has no position for you, so no distances: turn on Sideband's telemetry
+     (location), or send an advert with your location from your radio.</p>{% endif %}
   <form method="get" class="filters">
     <select name="t"><option value="">Any way</option>
       {% for v, n in [('meshcore', '📻 MeshCore'), ('lxmf', '🌐 Sideband'), ('fed', '🔗 another bot')] %}<option value="{{ v }}" {{ 'selected' if f.t == v }}>{{ n }}</option>{% endfor %}</select>
@@ -31,8 +34,8 @@
           {% if p.advert %} · advert {{ ago(p.advert) }}{% endif %}
           {% for b, how, at in p.bots %} · 🔗 {{ b }} {{ ago(at) }}{% endfor %}</div></td>
       <td><span class="badge role-{{ p.role }}">{{ p.role }}</span></td>
-      <td class="small">{% if p.place %}📍 {{ p.place.grid }}{% if p.place.km is defined %} · {{ '%.1f'|format(p.place.km) }} km {{ p.place.dir }}{% endif %}
-        <div class="muted">{{ p.place.source }} {{ ago(p.place.last_at) }}{% if p.place.times > 1 %} · {{ p.place.times }}× there since {{ ago(p.place.first_at) }}{% endif %}</div>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td class="small">{% if p.place %}📍 {{ p.place.grid }}{% if p.place.leg is defined %} · {{ p.place.leg }}{% endif %}
+        <div class="muted">{{ p.place.source }} {{ ago(p.place.last_at) }}{% if p.place.times > 1 %} · {{ p.place.times }}× there since {{ ago(p.place.first_at) }}{% endif %}</div>{% elif p.hidden %}<span class="muted">🔒 doesn't share their location</span>{% else %}<span class="muted">–</span>{% endif %}</td>
       <td class="small">{{ ago(p.first) }}</td>
       <td class="small">{{ ago(p.heard) }}</td>
     </tr>

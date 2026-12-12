@@ -39,7 +39,7 @@ import time
 GYR = ("G", "Y", "R")
 WORDS = {"g": "G", "green": "G", "y": "Y", "yellow": "Y", "r": "R", "red": "R"}
 DEFAULT_TEXT = {"G": "OK", "Y": "some problems", "R": "need help"}
-TAG_RE = re.compile(r"^[a-z0-9_-]{1,20}$")
+TAG_RE = re.compile(r"^[a-z0-9_-]{1,30}$")  # 30: share_location_searchteam (spec 26.11)
 STOP = ("stop", "done", "end", "quit")
 DETAIL_TAG = "statrep"
 
@@ -605,7 +605,7 @@ def may_see_details(db, uid: int | None, role: str) -> bool:
 def tag(db, uid: int, name: str, t: str, by: str, on: bool) -> str:
     t = t.lower()
     if not TAG_RE.match(t):
-        return "A tag is 1-20 letters, digits, - or _ (e.g. statrep)"
+        return "A tag is 1-30 letters, digits, - or _ (e.g. statrep)"
     if on:
         db.state.execute("INSERT INTO user_tags (user_id, tag, set_by) VALUES (?, ?, ?)"
                          " ON CONFLICT DO NOTHING", (uid, t, by))

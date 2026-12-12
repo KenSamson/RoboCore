@@ -12,7 +12,7 @@ the tests and health checks themselves (PC and Pis).
 still needs trying in the real world** (on air, Sideband, browser): add a
 row when something new is only covered by the suites; tick rows the
 owner confirms.
-Spec §26 is the design for **`where` from you to them** (no distances from a bot; `where bot`; km/mi; approved, build later; §26.10 is the build guide).
+Spec §26 is **`where` from you to them** (no distances from a bot; `where bot`; km/mi; built 2026-12-12) and §26.11 **location sharing** (private by default; `share location everyone|searchteam|off`; `searchteam` tag, owners always).
 Spec §25 is the **landing page and news** (built 2026-12-12: `news.py`, schema v28; `/` is the landing page, the old home is `/bot`).
 Spec §24 is the design for **linked identities** (one person with a radio and Sideband; sending to the device heard last; not built, owner: don't build yet).
 Spec §23 is **one system per federation group** (people, profiles, STATREPs, rooms, web logins shared by every bot; built as backlog B3 F0-F9, v1.0.0).

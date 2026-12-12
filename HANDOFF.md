@@ -51,8 +51,8 @@ domain stays out of git).
    - [docs/robocore-spec.md](docs/robocore-spec.md): §22 web screens,
      §23 one system per group (built: v1.0.0), §24 linked identities
      (design, **don't build**), §25 landing page and news (built),
-     **§26 `where` from you to them (approved, build later; §26.10 is a
-     build guide with the current code, file by file)**.
+     §26 `where` from you to them and §26.11 location sharing (built
+     2026-12-12; "As built" at the end of §26.11).
    - [docs/locations.md](docs/locations.md) for anything about `where`,
      places, the Seen/person pages or STATREP locations (sources,
      storage, the history view, privacy).
@@ -80,8 +80,8 @@ domain stays out of git).
 - **Version 1.0.0** (tag `v1.0.0`, 2026-12-11) plus: landing page and
   news (spec §25, schema v28), the LXMF 'sending' fix, spec §26, FAQ on
   channels. Last commit at handoff: see `git log` (99beb69 and this one).
-- **Tests:** 1288 cases full (`python tests/run_tests.py --full`, ~3 min),
-  1267 regression (default, ~2 min), all passing at the last run.
+- **Tests:** 1342 cases full (`python tests/run_tests.py --full`, ~3 min),
+  1321 regression (default, ~2 min), all passing at the last run.
 - **All three bots:** listener, robocore-lxmf, robocore-web, rnsd active;
   schema 28; `group_digest.py` identical on all three (every area:
   people, profiles, statreps, rooms, news, settings, web accounts,
@@ -107,10 +107,10 @@ domain stays out of git).
   `news N` by radio and Sideband, room push, edit/delete reaching
   peers); statreps by radio; tagged sign-in on the public address; Talk
   order; plus the older rows needing a second person ("Bob").
-- **Build later (approved):** spec §26 `where` from you to them (no
-  distances from a bot; `where bot` / `where One`; `[places] units` km
-  default or mi, group setting; web Seen/person pages measure from the
-  signed-in person). In backlog "Asked, after federation".
+- **Spec §26 built 2026-12-12** (`where` from you to them, `where bot`,
+  `[places] units`, location sharing §26.11): owner to try on air
+  (owner-tests §15). Owners may turn on someone's sharing for now
+  (debugging); the privacy/emergency question is in the backlog.
 - **Don't build:** spec §24 linked identities (owner: "do not build it
   yet"). RadioManAlpha (radio) and RadioManAlpha_p (Sideband) stay two
   people.
@@ -158,8 +158,10 @@ domain stays out of git).
   `PYTHONIOENCODING=utf-8`; test labels stay ASCII.
 - **Scripts changing people data** outside the listener call
   `people.share_from(db)` first.
-- **`where` today** measures from the bot's radio as well as from the
-  asker; radio-less bots give no heading. Spec §26 replaces this.
+- **`where`** (spec §26, built 2026-12-12) measures only from the one
+  asking; a person's location is private unless they `share location`
+  (owners count as the search team and get the `searchteam` tag by
+  themselves). Tags can be 30 characters now.
 - **Channels are per radio** (never reach Sideband, never shared by the
   group); rooms are the group-wide, both-networks way. See the FAQ.
 
@@ -222,7 +224,7 @@ Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
 **Test without airtime first: `python tests/run_tests.py`** (regression
-tier, 1267 cases, about 2 min; `--full` = all 1288; `--changed` = only the suites for what changed (git), about 2½ min: before
+tier, 1321 cases, about 2 min; `--full` = all 1342; `--changed` = only the suites for what changed (git), about 2½ min: before
 schema/federation changes, releases, or when the owner asks; tiers in
 `tests/tier.py` and the testing guide; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
@@ -263,7 +265,7 @@ tested).
 | `people.py` | people group-wide (backlog B3 F2, spec 23.4, schema v21 `person_versions`, `users.group_owner`): per person and field (role, name, alias, share, receipts, gowner, tag:X) when and where last changed; changes go in the change log as `person.set` (robodb `on_role`/`on_person` hooks: listener, and the web via `people.share_from`); applier last-change-wins; audit area "people"; one-time merge `group merge` (dry run, PEOPLE_ASK/SNAP, report in `logs/merge-report.txt`) then `group merge yes` (PEOPLE_MERGE: both version their fields, then audit); group owners (`group owner add|del`), owners everywhere except `PI_ONLY` commands; ROLE/ROLES only to peers outside the group |
 | `fedaudit.py` | audit and full sync per data area (backlog B3 F1a, spec 23.2a, schema v20 `sync_audits`): areas register with `add_area(Area(name, rows, get, put))` (F2 on); AUDIT (one digest per area) → AUDIT_R (256 bucket digests) → KEYS → NEED/ROWS, newest (version, hash) wins both ways; full sync = the same + ADVANCE (the change log carries on); FULL_PLEASE from a peer whose log no longer reaches this bot; nightly at `[federation] audit_hour` 4, owners told past `audit_tell` 20 or on failure; `sync audit [PEER]`, `sync full PEER`; System page shows the last audit |
 | `fedsync.py` | the group-wide change log (backlog B3 F1, spec 23.2, schema v19 `changes`, `sync_marks`): `record(kind, key, body)` (refused while the clock isn't synced), SYNC (what each bot holds per origin) and CHANGES (batches of the gap, any origin, oldest first, `[federation] sync_bytes_per_min`), only between peers in the same group; appliers per kind (`on_apply`, later steps); log trimmed after `[federation] log_keep_days` 30; owner `sync` |
-| `places.py` | where people have been (owners only, schema v17 `positions`): a stay per place from adverts with a position, telemetry answers (`where NAME`, web "Ask their radio now"), the bot's own place; grid, distance, direction; `[places] same_m` 100, `keep_days` 90 |
+| `places.py` | where people have been (schema v17 `positions`): a stay per place from adverts with a position, telemetry answers (`where NAME`, web "Ask their radio now"), Sideband, via peers, the bot's own place; grid, `leg()` ("2.3 km at 205 deg SW" from a viewer, never the bot), `fmt_age`, `[places] units` km/mi, `same_m` 100, `keep_days` 90; spec 26.11 sharing: `may_find`, `sharing`, `set_sharing` (tags share_location_everyone / share_location_searchteam, `searchteam`; owners always on the team); bots' positions `[places] bot_<tag>` (`note_bot`, `bot_place`) |
 | `listener.py` | the bot: connect/reconnect, commands, roles, channel logging, `!info`, adverts/reports, settings reload every minute. All DMs out via `send_dm()` → the engine |
 | `relay.py` | DM relay `@name text`: name resolution, checks (contact, blocked, ban, length, `[relay] per_hour`), `re` target, receipts, the held/delivered notes to the sender (engine hook `on_relay`) — §12 |
 | `contacts.py` | the radio's contact list: who's kept, drop order, `tidy` to keep `[contacts] free` slots empty, `ensure` (re-add from the DB before the engine sends; engine hook `ensure_contact`), newcomers added when the radio is full, firmware overwrites tracked; `contacts` command data; logged as kind `contact` — §13 |

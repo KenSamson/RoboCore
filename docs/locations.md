@@ -1,8 +1,9 @@
 # Locations: where they come from, where they're kept, how they're used
 
 Notes for whoever works on `where`, places, the Seen and person pages, or
-STATREP locations. State as of 2026-12-12 (spec §26 will change how
-`where` measures; this page describes what's built).
+STATREP locations. State as of 2026-12-12, with spec §26 built: every
+distance is from the one asking, and a location is private unless the
+person shares it.
 
 ## Two separate kinds of location
 
@@ -50,7 +51,7 @@ Only from the person's own device; the bot never guesses.
 to 100 stays, newest first. Each row has:
 - the grid square and lat/long, with a link to OpenStreetMap;
 - the altitude;
-- the distance and direction from the bot;
+- the distance and heading from you (the signed-in owner), if the bot has a position for you;
 - first and last time there;
 - how many times they were heard there, and from which source;
 - how far they had moved from the stay before.
@@ -74,29 +75,34 @@ Reading it by hand on a Pi:
 
 | Where | What it shows | Who |
 |---|---|---|
-| `where` (mesh) | your own position the bot knows; by radio also asks your radio | users |
-| `where NAME` (mesh) | their newest place, grid, distance from you and from the bot; asks their radio | owners |
-| web Seen | last place per person (grid, km and direction from the bot) | owners |
-| web person page | the history table above; "Ask their radio now" | owners |
+| `where` (mesh) | your own position the bot knows (device, age); by radio also asks your radio | users |
+| `where NAME` (mesh) | their newest place, distance and heading from you, their device and age, yours; asks their radio | users and owners, **only if NAME shares with them** |
+| `where bot` / `where TAG` (mesh) | a bot's radio position from you (`[places] bot_<tag>`, group-wide) | users and owners |
+| web Seen | last place per person who shares with you (grid, distance from you) | owners |
+| web person page | the history table above; "Ask their radio now" (only if they share) | owners |
 | group sync | newest position travels with "heard" rows | bots |
 | STATREPs | **not** places: the profile location (above); exact lat/long only on the web, never over the air | owners, `statrep` tag |
 
-Privacy rules that hold today: places are owners only; nothing exact
-over the air in STATREPs; positions come only from devices that chose to
-share; the street address is never stored in a report.
+Privacy rules that hold today: a person's places are shown to others
+only if they share them (`share location everyone|searchteam|off`, tags
+`share_location_everyone` / `share_location_searchteam`; the
+`searchteam` tag, owners always; off by default, owners included);
+positions are still recorded for everyone; nothing exact over the air
+in STATREPs; positions come only from devices that chose to send them;
+the street address is never stored in a report. Owners may also turn
+someone's sharing on for now (debugging); the privacy and emergency
+side is in the backlog.
 
-## Planned (spec §26, approved, build later)
+## Spec §26 (built 2026-12-12)
 
-Every distance and heading will be **from the asker to the person**, never
-from a bot. The web Seen and person pages will measure from the
-signed-in owner. `where bot` / `where One` will give a bot's position.
-`[places] units` (km or mi) will be a group setting. Each bot will write
-its own position to `[places] bot_<tag>`. The build guide is §26.10.
-Locations will be private by default: `where NAME` answers only if the
-person has `share_location_everyone`, or `share_location_searchteam` and
-the asker has `searchteam` (owners get it automatically); the web Seen
-and person pages follow the same rule. Positions are still recorded for
-everyone; only showing them depends on the tags. §26.11.
+Every distance and heading is **from the asker to the person** (or from
+the signed-in owner on the web), never from a bot, in `[places] units`
+(km or mi, group setting). `where bot` / `where One` give a bot's
+position; each bot writes its own to `[places] bot_<tag>` at connect
+(when it moved more than `same_m` or a day went by). Who may find whom:
+§26.11 and the privacy rules above. Code: `places.py` (`leg`,
+`fmt_age`, `may_find`, `set_sharing`, `note_bot`), `listener.py`
+(`cmd_where`, `where_other`, `where_bot`, `where_line`).
 
 Ideas not asked for yet (ask the owner before building):
 - a map page of a person's track;

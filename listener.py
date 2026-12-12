@@ -7,9 +7,11 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     temp    -> Pi CPU temperature
     status  -> uptime, load, memory, disk, temp, throttling, radio battery,
                messages handled (since last report / since boot)
-    where   -> sender's location from its last advert (immediately), then a
-               second message with live telemetry GPS (needs telemetry
-               permission on the sender), with distance from RoboCore-One
+    where   -> what the bot knows of your own position, then (by radio) a
+               second message with your radio's live telemetry. where NAME:
+               their place, distance and heading from you, only if they
+               share it with you (share location everyone|searchteam|off);
+               where bot / where TAG: a bot of the group (spec 26)
     advert  -> send a flood advert now (restarts the 12-hour timer); refused
                if any advert went out in the last 5 minutes
     reboot  -> reboot the Pi after 10 s (needs passwordless sudo, see README)
@@ -18,6 +20,7 @@ Stays connected to the MeshCore companion radio and answers direct messages:
     last #ch [N|all] / days #ch D [all] -> replay a channel by DM, oldest
                first, with times; stop cancels the rest (playback.py)
     me, fields, set F V, clear F|all, vis F private|local|shared, share on|off,
+    share location everyone|searchteam|off,
     whois NAME, forget me [yes] -> profile info people choose to give
                (profiles.py); owner: user NAME, setinfo NAME F V|-
     join #ch [pw] / leave #ch / verify #ch -> channel membership (members.py);
@@ -255,6 +258,30 @@ def load_settings() -> None:
     ADVERT_ACK_DELAY_S = db.get_int("adverts", "ack_delay_s", ADVERT_ACK_DELAY_S)
     REBOOT_DELAY_S = db.get_int("reboot", "delay_s", REBOOT_DELAY_S)
     engine.load_settings()
+    ensure_searchteam()
+
+
+def ensure_searchteam() -> None:
+    """Owners get the searchteam tag (spec 26.11): every owner identity this
+    bot knows (allowed_senders, LXMF owners, group owners) that lacks it.
+    Owners count as the search team anyway; the tag makes it visible.
+    Losing the owner role doesn't take it away (an owner can untag)."""
+    if db.state is None:
+        return
+    try:
+        ids = set()
+        for k in owner_keys():
+            ids |= {u for (u,) in db.state.execute(
+                "SELECT id FROM users WHERE kind = 'meshcore' AND pubkey LIKE ?", (k.lower() + "%",))}
+        for a in lxmf_owners():
+            ids |= {u for (u,) in db.state.execute("SELECT id FROM users WHERE addr = ?", (LXMF_PREFIX + a,))}
+        ids |= {u for (u,) in db.state.execute("SELECT id FROM users WHERE group_owner = 1")}
+        for uid in sorted(ids):
+            if not places.on_team(db, uid, ""):
+                name = (db.state.execute("SELECT name FROM users WHERE id = ?", (uid,)).fetchone() or ["?"])[0]
+                log(f"searchteam: {statrep.tag(db, uid, name, places.TEAM, 'auto (owner)', True)}")
+    except Exception as exc:
+        log(f"searchteam: {exc}")
 
 
 def settings_text() -> str:
@@ -415,52 +442,49 @@ def gps_from_lpp(lpp) -> tuple[float, float] | None:
 
 
 async def cmd_where(mc: MeshCore, msg: dict) -> str:
-    """Where is the sender? Over MeshCore: from the sender's last advert,
-    then a second message with the live telemetry result. Over Sideband:
-    the position Sideband last attached to a message (its telemetry).
-    Owners: `where NAME` gives that person's last known place (lat/long,
-    grid, how far from the bot and from you), then asks their radio (it
-    must allow telemetry for the bot) and keeps the answer in their places."""
+    """where: what the bot knows of your own position (by radio it also asks
+    your radio). where NAME: their newest position, distance and heading
+    from you, if they share it with you (spec 26, 26.11), then asks their
+    radio. where bot / where TAG: a bot of the group (spec 26.8). Nothing
+    is ever measured from a bot."""
     prefix = msg.get("pubkey_prefix", "")
     words = (msg.get("text") or "").split()
-    if len(words) > 1 and msg.get("_role") == "owner":
-        return await where_other(mc, msg, " ".join(words[1:]))
+    if len(words) > 1:
+        arg = " ".join(words[1:])
+        tag = bot_tag(arg)
+        if tag:
+            return where_bot(msg, tag)
+        return await where_other(mc, msg, arg)
     if prefix.startswith(LXMF_PREFIX):
         p = places.last(db, prefix)
         if not p:
             me = _self_info.get("name") or db.get("lxmf", "display_name") or "the bot"
             return (f"No position from your Sideband yet. Turn on its telemetry (location) for {me};"
                     " it then comes with your messages.")
-        return f"You ({device(p['source'])} {ago_short(p['last_at'])} ago): " + place_text(p)
-    if mc is None:
-        return "where needs the radio, which isn't connected right now."
-    contact = await fresh_contact(mc, prefix)
-    if contact is None:
-        return "where: you're not in my contacts"
-
-    lat, lon = contact.get("adv_lat"), contact.get("adv_lon")
-    if has_loc(lat, lon):
-        heard = datetime.fromtimestamp(contact.get("last_advert", 0))
-        reply = f"You (advert {heard:%m-%d %H:%M}): {lat:.5f},{lon:.5f}{distance_text(lat, lon)}"
+        return where_line("You", p, None, True, device(p["source"]), you=False)
+    p = places_of_asker(prefix)
+    contact = await fresh_contact(mc, prefix) if mc is not None else None
+    if contact and has_loc(contact.get("adv_lat"), contact.get("adv_lon")) and (
+            p is None or (contact.get("last_advert") or 0) > p["last_at"]):
+        p = places.describe(db, {"lat": contact["adv_lat"], "lon": contact["adv_lon"], "source": "advert",
+                                 "last_at": contact.get("last_advert") or int(time.time())})
+    if p:
+        head = where_line("You", p, None, False, device(p["source"]), you=False)
     else:
-        reply = "You: no location in your adverts"
-
+        head = "You: no position yet (send an advert with your location)"
+    if mc is None:
+        return head + " | radio not connected, can't ask"
+    if contact is None:
+        return head + " | not in my contacts, can't ask"
     if prefix in _telemetry_pending:
-        return reply + " | telemetry already requested"
+        return head + " | already asking your radio"
     _telemetry_pending.add(prefix)
     asyncio.get_running_loop().create_task(telemetry_followup(mc, contact, prefix))
-    return reply + " | asking telemetry..."
+    return head + " | asking your radio..."
 
 
 _telemetry_pending: set[str] = set()
 _self_info: dict = {}  # radio's own info (name, location); set on connect
-
-
-def distance_text(lat, lon) -> str:
-    me = _self_info or {}
-    if has_loc(me.get("adv_lat"), me.get("adv_lon")):
-        return f", {km_between(lat, lon, me['adv_lat'], me['adv_lon']):.2f}km from me"
-    return ""
 
 
 async def ask_position(mc: MeshCore, contact: dict):
@@ -487,8 +511,8 @@ async def ask_position(mc: MeshCore, contact: dict):
 
 async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str, to: str | None = None) -> None:
     """The telemetry answer as a DM: to the person themself (`where`) or to
-    the owner who asked (`where NAME`: `to` is the owner's prefix, MeshCore
-    or lxmf:<address>), with how far it is from them."""
+    whoever asked (`where NAME`: `to` is their prefix, MeshCore or
+    lxmf:<address>), measured from the asker's newest position (spec 26.3)."""
     name = contact.get("adv_name", prefix)
     try:
         await asyncio.sleep(2)  # let the first reply go out first
@@ -498,10 +522,7 @@ async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str, to: str |
             text = (f"Telemetry: no reply (allow telemetry/location for {me}?)" if to is None else
                     f"{name}: no telemetry reply (their radio must allow telemetry/location for {me}).")
         else:
-            text = telemetry_text(lpp) if to is None else f"{name} " + telemetry_text(lpp)
-            gps, mine = gps_from_lpp(lpp), places_of_asker(to) if to else None
-            if gps and mine:
-                text += f" | from {yours(mine)}: " + places.away(mine["lat"], mine["lon"], *gps)
+            text = telemetry_text(lpp) if to is None else now_text(name, lpp, places_of_asker(to))
         if to and to.startswith(LXMF_PREFIX):
             engine.enqueue(to, "owner", text, "reply")
         else:
@@ -511,7 +532,8 @@ async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str, to: str |
 
 
 def places_of_asker(prefix: str) -> dict | None:
-    """The asker's own latest place (MeshCore key prefix or lxmf:<address>)."""
+    """The asker's own newest place, any source (MeshCore key prefix or
+    lxmf:<address>): "you" is the identity that asked (spec 26.2)."""
     if not prefix or db.state is None:
         return None
     if prefix.startswith(LXMF_PREFIX):
@@ -520,56 +542,127 @@ def places_of_asker(prefix: str) -> dict | None:
     return places.last(db, row[0]) if row else None
 
 
+def asker_uid(mc: MeshCore | None, msg: dict) -> int | None:
+    """users.id of the one asking (radio or Sideband), None if unknown."""
+    prefix = msg.get("pubkey_prefix", "")
+    if db.state is None or not prefix:
+        return None
+    if prefix.startswith(LXMF_PREFIX):
+        row = db.state.execute("SELECT id FROM users WHERE addr = ?", (prefix,)).fetchone()
+        return row[0] if row else None
+    return sender_uid(mc, msg)
+
+
+def uid_of(addr: str) -> int | None:
+    row = db.state.execute("SELECT id FROM users WHERE addr = ?", (addr,)).fetchone() if db.state else None
+    return row[0] if row else None
+
+
 def device(source: str) -> str:
     """Which device a place came from: 'radio advert', 'radio', 'phone',
     or 'via One' (a peer bot passed it on)."""
-    return {"advert": "radio advert", "telemetry": "radio", "sideband": "phone"}.get(source, source)
+    return {"advert": "radio advert", "telemetry": "radio", "sideband": "phone", "self": "radio"}.get(source, source)
 
 
-def yours(mine: dict) -> str:
-    """The asker's device the distance is measured from."""
-    return {"sideband": "your phone", "advert": "your radio", "telemetry": "your radio"}.get(mine.get("source"), "you")
+NO_YOU = {True: "no position for you: turn on Sideband telemetry",
+          False: "no position for you: send an advert with your location"}
 
 
-def place_text(p: dict, mine: dict | None = None) -> str:
-    """lat,long grid[ | from your phone: N km away at D degrees] | M km DIR of me."""
-    out = f"{p['lat']:.5f},{p['lon']:.5f} {p['grid']}"
-    if mine and (mine["lat"], mine["lon"]) != (p["lat"], p["lon"]):
-        out += f" | from {yours(mine)}: " + places.away(mine["lat"], mine["lon"], p["lat"], p["lon"])
-    if "km" in p:
-        out += f" | {p['km']:.1f}km {p['dir']} of me"
-    return out
+def _cut_bytes(text: str, n: int) -> str:
+    return text.encode()[:n].decode(errors="ignore")
+
+
+def where_line(label: str, p: dict, mine: dict | None, lxmf: bool, word: str, tail: str = "",
+               you: bool = True) -> str:
+    """One `where` reply (spec 26.3): 'NAME: 2.3 km at 205 deg SW | radio 12m
+    ago | JN55ab 45.05000,10.05000 | you: phone 3m ago | asking...'. `p` is
+    described from `mine` (the asker) when there is one. Over the radio it
+    must fit MAX_REPLY bytes: lat/long goes first, then your age, then the
+    name is shortened. you=False: about yourself (no 'you:' part)."""
+    age = places.fmt_age(p["last_at"])
+    latlon = f"{p['lat']:.5f},{p['lon']:.5f}"
+    yf = ys = ""
+    if you and mine:
+        old = " (old)" if time.time() - (mine.get("last_at") or 0) > 3600 else ""
+        yf = f"you: {device(mine['source'])} {places.fmt_age(mine['last_at'])}{old}"
+        ys = f"you: {device(mine['source'])}{old}"
+    elif you:
+        yf = ys = NO_YOU[lxmf]
+
+    def build(lab: str, ll: str, y: str) -> str:
+        parts = [p.get("leg") if mine else None, f"{word} {age}", f"{p['grid']} {ll}".strip(), y, tail]
+        return f"{lab}: " + " | ".join(x for x in parts if x)
+    if lxmf:
+        return build(label, latlon, yf)
+    for ll, y in ((latlon, yf), ("", yf), ("", ys)):
+        text = build(label, ll, y)
+        if len(text.encode()) <= MAX_REPLY:
+            return text
+    over = len(text.encode()) - MAX_REPLY
+    short = _cut_bytes(label, max(4, len(label.encode()) - over - 3)) + "..."
+    return _cut_bytes(build(short, "", ys), MAX_REPLY)
+
+
+def bot_tag(arg: str) -> str | None:
+    """`where bot` = this bot; `where One` = the group's bot with that tag
+    (tags win over people with the same name, spec 26.8)."""
+    a = arg.strip().lower()
+    mine = fed.tag()
+    if a == "bot":
+        return mine
+    tags = [mine]
+    if db.state is not None:
+        try:
+            tags += [t for (t,) in db.state.execute("SELECT tag FROM bots WHERE is_self = 0 AND trust = 'peer'")]
+        except Exception as exc:
+            log(f"where bot: {exc}")
+    return next((t for t in tags if t and t.lower() == a), None)
+
+
+def where_bot(msg: dict, tag: str) -> str:
+    """A bot's radio position measured from you (spec 26.8)."""
+    if msg.get("_role") not in ("user", "owner"):
+        return "where bot is for users."
+    h = places.home(db) if tag.lower() == fed.tag().lower() else places.bot_place(db, tag)
+    if not h:
+        return f"{tag}: no position (no radio)"
+    prefix = msg.get("pubkey_prefix", "")
+    mine = places_of_asker(prefix)
+    return where_line(tag, places.describe(db, dict(h, source="self"), mine), mine,
+                      prefix.startswith(LXMF_PREFIX), "radio")
 
 
 async def where_other(mc: MeshCore | None, msg: dict, arg: str) -> str:
-    """Owner: where NAME. Their last known place, then (MeshCore people,
-    radio connected) their radio is asked."""
+    """where NAME: only if they share their location with you (spec 26.11),
+    then their newest place measured from you; MeshCore people with this
+    bot's radio connected are also asked for a live fix (second message)."""
     hits = find_people(mc, arg, known=True)
     if not hits:
         return f"No contact '{arg[:20]}'."
     if len(hits) > 1:
         return "Which one? " + ", ".join(n for _, n in hits[:6])
     key, name = hits[0]
+    if not places.may_find(db, asker_uid(mc, msg), msg.get("_role", "guest"), uid_of(key)):
+        return f"{name} doesn't share their location with you."
     asker = msg.get("pubkey_prefix", "")
-    p = places.last(db, key)
-    head = (f"{name} ({device(p['source'])} {ago_short(p['last_at'])} ago): " + place_text(p, places_of_asker(asker))
-            if p else f"{name}: no position yet")
+    lx = asker.startswith(LXMF_PREFIX)
+    mine = places_of_asker(asker)
+    p = places.last(db, key, mine)
+    contact = (mc.contacts or {}).get(key) if mc and not key.startswith(LXMF_PREFIX) else None
     if key.startswith(LXMF_PREFIX):
-        return head + ("" if p else " (their Sideband hasn't sent one: its telemetry is off)")
-    contact = (mc.contacts or {}).get(key) if mc else None
-    if contact is None:
-        return head + ((" | no radio here, can't ask" if not had_radio() else " | radio not connected, can't ask")
-                       if mc is None else " | not on the radio, can't ask")
-    if key[:12] in _telemetry_pending:
-        return head + " | already asking"
-    _telemetry_pending.add(key[:12])
-    asyncio.get_running_loop().create_task(telemetry_followup(mc, contact, key[:12], to=asker))
-    return head + " | asking their radio..."
-
-
-def ago_short(ts) -> str:
-    s = max(0, int(time.time() - (ts or 0)))
-    return f"{s // 60}m" if s < 3600 else f"{s // 3600}h" if s < 172800 else f"{s // 86400}d"
+        tail = "" if p else "their Sideband hasn't sent one: its telemetry is off"
+    elif contact is None:
+        tail = (("no radio here, can't ask" if not had_radio() else "radio not connected, can't ask")
+                if mc is None else "not on the radio, can't ask")
+    elif key[:12] in _telemetry_pending:
+        tail = "already asking"
+    else:
+        _telemetry_pending.add(key[:12])
+        asyncio.get_running_loop().create_task(telemetry_followup(mc, contact, key[:12], to=asker))
+        tail = "asking their radio..."
+    if not p:
+        return _cut_bytes(f"{name}: no position yet" + (f" | {tail}" if tail else ""), 10**6 if lx else MAX_REPLY)
+    return where_line(name, p, mine, lx, device(p["source"]), tail)
 
 
 # How to show each LPP reading type: (label, unit, format)
@@ -586,22 +679,15 @@ LPP_FORMATS = {
 }
 
 
-def telemetry_text(lpp) -> str:
-    """One line from a telemetry reply: GPS (+altitude, distance) first,
-    then every other reading, e.g.
-    'Telemetry: 38.73560,-94.53000 alt 262m, 0.50km from me | batt 4.13V | temp 26.2C'
-    """
-    parts, head = [], "no GPS"
+def lpp_parts(lpp) -> tuple[dict | None, list[str]]:
+    """(GPS {lat, lon, alt} or None, every other reading as 'batt 4.13V')."""
+    gps, parts = None, []
     for item in lpp or []:
         kind, val, ch = item.get("type"), item.get("value"), item.get("channel")
         suffix = f"#{ch}" if ch not in (None, 1) else ""  # channel 1 = the node itself
         if kind == "gps" and isinstance(val, dict):
-            lat, lon = val.get("latitude"), val.get("longitude")
-            if has_loc(lat, lon):
-                head = f"{lat:.5f},{lon:.5f}"
-                if val.get("altitude") is not None:
-                    head += f" alt {val['altitude']:.0f}m"
-                head += distance_text(lat, lon)
+            if has_loc(val.get("latitude"), val.get("longitude")):
+                gps = {"lat": val["latitude"], "lon": val["longitude"], "alt": val.get("altitude")}
             continue
         label, unit, fmt = LPP_FORMATS.get(kind, (kind, "", "{}"))
         try:
@@ -609,7 +695,31 @@ def telemetry_text(lpp) -> str:
         except (ValueError, TypeError):
             shown = str(val)
         parts.append(f"{label}{suffix} {shown}{unit}".strip())
+    return gps, parts
+
+
+def telemetry_text(lpp) -> str:
+    """Your own radio's answer (where): GPS (+altitude) first, then every
+    other reading: 'Telemetry: 45.05010,10.05020 alt 262m | batt 4.13V'."""
+    gps, parts = lpp_parts(lpp)
+    head = "no GPS"
+    if gps:
+        head = f"{gps['lat']:.5f},{gps['lon']:.5f}" + (f" alt {gps['alt']:.0f}m" if gps["alt"] is not None else "")
     return " | ".join([f"Telemetry: {head}"] + parts)
+
+
+def now_text(name: str, lpp, mine: dict | None) -> str:
+    """Their radio's live fix for whoever asked (spec 26.3): 'NAME now: 2.4 km
+    at 207 deg SW | JN55ab | alt 262m | batt 4.13V'; with no position for the
+    asker, the grid and lat/long instead of the distance."""
+    gps, parts = lpp_parts(lpp)
+    if not gps:
+        return " | ".join([f"{name} now: no GPS"] + parts)
+    g = places.grid(gps["lat"], gps["lon"])
+    head = (f"{name} now: {places.leg(mine, gps, places.units(db))} | {g}" if mine
+            else f"{name} now: {g} {gps['lat']:.5f},{gps['lon']:.5f}")
+    alt = [f"alt {gps['alt']:.0f}m"] if gps["alt"] is not None else []
+    return " | ".join([head] + alt + parts)
 
 
 # --- Sending DMs -----------------------------------------------------------
@@ -1964,7 +2074,32 @@ async def cmd_vis(mc: MeshCore, msg: dict) -> str:
 
 async def cmd_share(mc: MeshCore, msg: dict) -> str:
     a = _args(msg, 1)
+    w = a[0].split() if a else []
+    if w and w[0].lower() in ("location", "loc"):
+        return await share_location(mc, msg, w[1:])
     return await _profile(mc, msg, lambda uid: profiles.share(db, uid, a[0].strip() if a else ""))
+
+
+async def share_location(mc: MeshCore, msg: dict, w: list[str]) -> str:
+    """share location everyone|searchteam|off: who may find you with where
+    (spec 26.11). Owners: share location NAME everyone|searchteam|off (for
+    now, owner's answer 2026-12-12: needed for debugging)."""
+    by = msg.get("_sender_name") or "?"
+    if len(w) >= 2 and msg.get("_role") == "owner":
+        p, err = profiles.pick(db, " ".join(w[:-1]))
+        if err:
+            return err
+        out = places.set_sharing(db, p[0], p[1], w[-1], f"{by} (owner)")
+        db.event("tag", "sys", peer_name=p[1], text=out, info={"by": by})
+        return out
+    uid = asker_uid(mc, msg)
+    if uid is None:
+        return "Location sharing needs your full contact (send an advert)."
+    name = (db.state.execute("SELECT name FROM users WHERE id = ?", (uid,)).fetchone() or [by])[0]
+    out = places.set_sharing(db, uid, name, w[0] if w else "", by)
+    if w:
+        db.event("tag", "sys", peer_name=name, text=out, info={"by": by})
+    return out.replace(f" for {name}: ", ": ").replace("find them", "find you")
 
 
 async def cmd_whois(mc: MeshCore, msg: dict) -> str:
@@ -2490,6 +2625,8 @@ async def run_web_action(mc: MeshCore | None, a: dict) -> tuple[str, str]:
     if a["kind"] == "locate":  # owner: ask someone's radio for its position (web Person page)
         if role != "owner":
             return "refused", "Only owners can ask for someone's position."
+        if not places.may_find(db, p["id"], role, uid_of(a["target"])):
+            return "refused", "They don't share their location with you."
         if mc is None:
             return "failed", "The radio isn't connected right now; try again later."
         contact = (mc.contacts or {}).get(a["target"])
@@ -2994,9 +3131,10 @@ async def run_once() -> None:
     _self_info = mc.self_info or {}
     radio_up()
     db.sync_radio(_self_info.get("name") or "radio", PORT, _self_info)
-    try:  # the bot's own position, for distances on the web pages
+    try:  # the bot's own position: only for `where bot` (spec 26.8), shared with the group
         places.record(db, _self_info.get("public_key", ""), _self_info.get("adv_lat"),
                       _self_info.get("adv_lon"), "self")
+        places.note_bot(db, fed.tag(), _self_info.get("adv_lat"), _self_info.get("adv_lon"))
     except Exception as exc:
         log(f"places: {exc}")
 

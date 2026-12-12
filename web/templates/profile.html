@@ -63,6 +63,11 @@
     <h2>Sharing</h2>
     <label class="check"><input type="checkbox" name="share" value="1" {{ 'checked' if share }}>
       List me to the other RoboCores (<code>share on</code>): they can see my 🔗 shared fields.</label>
+    <p><label>📍 Who may find me with <code>where</code>:
+      <select name="locshare">
+        {% for v, n in [('off', 'nobody (off)'), ('searchteam', 'the search team'), ('everyone', 'everyone with access')] %}
+        <option value="{{ v }}" {{ 'selected' if locshare == v }}>{{ n }}</option>{% endfor %}
+      </select></label> <span class="muted small">(<code>share location everyone|searchteam|off</code> by radio or Sideband)</span></p>
   </section>
 
   <div class="sticky-save">

@@ -86,16 +86,21 @@ CMDS = {
                "flags, the radio's battery voltage and messages handled.",
                [("status", "up 16h14m | load 0.40 | mem 156M | disk 4% | CPU 41.3C | thr 0x0 | radio 4.32V | ...")],
                ""),
-    "where": (G_BASIC, "where",
-              "How far you are from the bot, from your last advert's position; a second DM follows with "
-              "your radio's live position (telemetry) if your radio shares it.",
-              [("where", "You're 3.2 km NE of RoboCore-One (advert 5m ago). Asking your radio..."),
-               ("where Bob  (owners)", "Bob (radio advert 2h ago): 45.05000,10.05000 JN55ab | from your phone: 3.7 km away at 205 degrees | 4.1km NE of me | asking their radio...")],
-              "Over MeshCore your radio must advertise a position or allow telemetry; over Sideband, turn on "
-              "Sideband's telemetry (location) and every message carries it. "
-              "Owners: <font face='Courier'>where NAME</font> gives that person's last known lat/long, grid, "
-              "how far and which way from you (degrees from true north) and from the bot, then asks their radio (the answer comes back the way you "
-              "asked, Sideband too); kept on the web Person page (owners only)."),
+    "where": (G_BASIC, "where | where NAME | where bot | where TAG",
+              "where: what the bot knows of your own position (which device, when), then your radio's live "
+              "position (telemetry) in a second DM. where NAME: their newest position, distance and heading "
+              "from you, if they share it with you; then their radio is asked for a live fix. where bot / "
+              "where TAG (One, Two...): a bot's radio position from you. Nothing is measured from a bot.",
+              [("where", "You: radio advert 12-11 19:02 | JN55ab 45.05000,10.05000 | asking your radio..."),
+               ("where Bob", "Bob: 2.3 km at 205 deg SW | radio 12m ago | JN55ab 45.05000,10.05000 | you: phone 3m ago | asking their radio..."),
+               ("(then)", "Bob now: 2.4 km at 207 deg SW | JN55ab | alt 262m | batt 4.13V"),
+               ("where bot", "One: 0.4 km at 92 deg E | radio 2h ago | JN55ab 45.05000,10.05000 | you: phone 3m ago")],
+              "Your position: your radio's adverts or telemetry, or Sideband's telemetry (location), whichever "
+              "is newest for the device you asked from. Under 50 m: 'within 50 m of you', no heading. "
+              "Distances in km or miles (<font face='Courier'>[places] units</font>, group-wide). "
+              "Locations are private: <font face='Courier'>where NAME</font> works only if they "
+              "<font face='Courier'>share location everyone</font>, or <font face='Courier'>searchteam</font> and you have "
+              "the searchteam tag (owners do). Not shared: 'Bob doesn't share their location with you.'"),
     "channels": (G_BASIC, "channels", "The radio's channel slots and what's in each.",
                  [("channels", "Channels (4/8 slots): 0=Public, 1=#test, 2=Geeks, 3=#ares")], ""),
     "stop": (G_PLAY, "stop",
@@ -200,9 +205,15 @@ CMDS = {
             "Who sees a field: private = you and the owners; local = anyone using this bot; shared = also "
             "people on other RoboCores (if you <font face='Courier'>share on</font>).",
             [("vis loc private", "loc is now private.")], ""),
-    "share": (G_PROF, "share on|off",
+    "share": (G_PROF, "share on|off | share location everyone|searchteam|off",
               "List you (your shared fields) to the other RoboCore bots, or stop.",
-              [("share on", "Shared with other RoboCores: your shared fields.")], "Off by default."),
+              [("share on", "Shared with other RoboCores: your shared fields."),
+               ("share location searchteam", "Location sharing: searchteam. The search team can find you with where."),
+               ("share location", "Location sharing: off. share location everyone|searchteam|off (who may use where on you)")],
+              "Off by default. <font face='Courier'>share location everyone|searchteam|off</font>: who may find "
+              "you with <font face='Courier'>where</font> (off = nobody, owners included; searchteam = people with the "
+              "searchteam tag; everyone = any user). Also on the web Profile page. Owners: "
+              "<font face='Courier'>share location NAME everyone|searchteam|off</font> (for now, for testing)."),
     "whois": (G_PROF, "whois NAME",
               "Someone's visible profile and when the bot last heard them. Private fields are hidden "
               "(owners see them with <font face='Courier'>user NAME</font>).",
@@ -436,7 +447,7 @@ SHORT = {
     'ping': 'Alive check, with your signal and hops',
     'temp': "The Pi's CPU temperature",
     'status': 'Health report',
-    'where': 'How far you are from the bot (owners: where NAME)',
+    'where': 'Your position; where NAME / where bot: from you to them',
     'channels': "The radio's channel slots",
     'stop': 'Cancel the rest of a playback',
     'join': 'Join a channel or a room',
@@ -455,7 +466,7 @@ SHORT = {
     'set': 'Set a profile field',
     'clear': 'Remove one field or all',
     'vis': 'Who sees a field',
-    'share': 'List you to the other RoboCores',
+    'share': 'List you to the other RoboCores; share location: who may find you',
     'whois': "Someone's visible profile",
     'forget': 'Delete your profile',
     'last': 'Replay the last N messages of a channel or room',

@@ -66,7 +66,7 @@ per bot, and federation (section 4) keeps the bots in step.
 | Reaches a bot by | LoRa DM to that bot's radio | LXMF from Sideband/MeshChat to that bot's address |
 | "Near" a bot means | **that bot's radio heard them** (advert or DM) | nothing: LXMF goes over the internet, so **any bot** can reach Bob |
 | Size limit | ~150 bytes per DM: long text is split into numbered parts `(1/3)` | none: playback and long text arrive as one message |
-| Commands | all | all but `where`, `verify` |
+| Commands | all | all but `verify` |
 | Rights | `users.role` (guest / user / admin / blocked) + owners in settings | the same table; owners from `[lxmf] owner_address` / `owners` |
 
 To a bot, Ann's radio and Ann's Sideband are **two different people**
@@ -455,6 +455,9 @@ Sideband shows no tabs and no coloured emoji, in a font where letters have diffe
 
 **Where do the bots' notices to owners go?**
 To every owner's Sideband, and to an owner's radio by the bot's own radio, or, from a bot without one, through the bot that heard that radio, marked with where it came from (**[Zero] ...**). A sync only sends a notice when it fails or repairs a lot, so a quiet group sends none.
+
+**How far is someone from me, and who can find me?**
+Send **where NAME**: their newest position, and the distance and heading **from you** (from the device you asked from: your radio's or your phone's newest position), e.g. `2.3 km at 205 deg SW`, with how old each position is. Nothing is measured from a bot; **where bot** or **where One** gives a bot's position from you. Your location is **private by default**: nobody can find you, owners included, until you send **share location everyone** (any user) or **share location searchteam** (only people with the **searchteam** tag; owners have it), or set it on the web Profile page. **where** about yourself always works. Distances are in km or miles (a group setting).
 
 **What happens when a bot is off or loses the internet?**
 The others carry on. When it's back it catches up by itself (its peers' change logs, then an audit); messages waiting for people wait in the queue. Every bot is backed up nightly to another Pi, and Zero uploads all three, encrypted, to Mega.

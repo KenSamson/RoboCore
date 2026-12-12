@@ -45,7 +45,8 @@ def _now() -> int:
 
 # ---------------------------------------------------------------- Seen
 
-def seen(db, transport: str = "", role: str = "", hours: int = 0, never_dmed: bool = False) -> dict:
+def seen(db, transport: str = "", role: str = "", hours: int = 0, never_dmed: bool = False,
+         viewer: int | None = None) -> dict:
     """Everyone the bot knows of: people (MeshCore adverts, people who DMed,
     Sideband, heard by another bot) and, apart, repeaters / room servers /
     sensors. Each person: name, call, role, tags, first seen, last heard,
@@ -82,14 +83,19 @@ def seen(db, transport: str = "", role: str = "", hours: int = 0, never_dmed: bo
             if p is not None:
                 p["how"].add("🔗")
                 p["bots"].append((bot, how, at))
-    try:
+    me = None
+    try:  # spec 26.7 / 26.11: measured from the viewer; only people who share with them
         import places
-        where = places.last_all(db) if _has(db, "positions") else {}
+        me = places.of_user(db, viewer) if _has(db, "positions") else None
+        where = places.last_all(db, me) if _has(db, "positions") else {}
+        vrole = webauth.role(db, viewer) if viewer else "guest"
     except Exception:
-        where = {}
+        where, vrole = {}, "guest"
     out = []
     for key, p in people.items():
         p["place"] = where.get(key)
+        if p["place"] and not places.may_find(db, viewer, vrole, p["uid"]):
+            p["place"], p["hidden"] = None, True
         p["role"] = webauth.role(db, p["uid"]) if p["uid"] else "unknown"
         p["call"] = _info(db, p["uid"], "call") if p["uid"] else ""
         p["tags"] = sorted(t for (t,) in db.state.execute("SELECT tag FROM user_tags WHERE user_id = ?",
@@ -110,7 +116,7 @@ def seen(db, transport: str = "", role: str = "", hours: int = 0, never_dmed: bo
         out.append(p)
     out.sort(key=lambda p: -(p["heard"] or 0))
     others.sort(key=lambda o: -(o["advert"] or 0))
-    return {"people": out, "others": others}
+    return {"people": out, "others": others, "me": me}
 
 
 def _info(db, uid: int, field: str) -> str:
