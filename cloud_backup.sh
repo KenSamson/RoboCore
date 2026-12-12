@@ -10,7 +10,7 @@
 # Uploads, for this Pi and for every bot whose backups were copied here
 # (~/RoboCore-<Bot>-backups/, see copy_backups.sh), the newest backup
 # folder that isn't in the cloud yet, to REMOTE<bot>/<date-time>/; checks
-# it against the local copy (cryptcheck); then keeps the newest KEEP
+# it against the local copy (downloads and compares every byte); then keeps the newest KEEP
 # folders per bot in the cloud and deletes older ones.
 #
 # One summary line per bot to stdout (cron appends it to logs/backup.log);
@@ -73,7 +73,8 @@ for bot in $(printf '%s\n' "${!src[@]}" | sort); do
     else
         up="$name already there"
     fi
-    out=$(timeout 30m "${RC[@]}" cryptcheck "$newest" "$dest" 2>&1) \
+    # Mega keeps no checksums, so read it back: download, decrypt, compare bytes
+    out=$(timeout 30m "${RC[@]}" check --download "$newest" "$dest" 2>&1) \
         || { echo "$(stamp) cloud $bot: CLOUD BACKUP FAILED check $name: $(tail -n 2 <<<"$out" | tr '\n' ' ')"; fail=1; continue; }
     mapfile -t all < <(timeout 10m "${RC[@]}" lsf --dirs-only "$remote$bot" 2>/dev/null | sort)
     removed=0
