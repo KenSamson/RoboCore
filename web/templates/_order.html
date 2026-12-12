@@ -1,0 +1,5 @@
+{# The sort button on the Talk pages: flips newest first / oldest first. #}
+{% macro order_button(base, order) -%}
+{% if order == 'old' %}<a class="btn ghost small" href="{{ base }}">⬇️ Newest first</a>
+{% else %}<a class="btn ghost small" href="{{ base }}?order=old">⬆️ Oldest first</a>{% endif %}
+{%- endmacro %}

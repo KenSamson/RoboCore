@@ -740,6 +740,7 @@ def create_app() -> Flask:
         weblog(f"{s['name']} read channel {c['name']} on the web ({len(lines or [])} lines)")
         room = 130 - len(f"{s['name']} (web): ".encode("utf-8"))
         return render_template("talk_channel.html", s=s, c=c, lines=lines or [], why=why, text=text, room=room,
+                               order=talk_order(),
                                per_hour=g.db.get_int("web", "chan_posts_per_hour", 10),
                                gap=g.db.get_int("web", "chan_post_gap_s", 60))
 
@@ -770,7 +771,7 @@ def create_app() -> Flask:
                 else:
                     flash(a["result"] or "Not posted.", "bad")
             v = webtalk.room_view(g.db, name, s["user_id"], s["role"])
-        return render_template("talk_room.html", s=s, v=v, text=text,
+        return render_template("talk_room.html", s=s, v=v, text=text, order=talk_order(),
                                max_parts=g.db.get_int(f"room:{v['name']}", "max_parts", 4))
 
     @app.get("/channels/<what>/<path:name>")
@@ -1056,6 +1057,11 @@ def pending_uid() -> int | None:
 def can_detail() -> bool:
     """Owners and the statrep tag see full STATREPs (spec 22.5b)."""
     return bool(g.sess) and statrep.may_see_details(g.db, g.sess["user_id"], g.sess["role"])
+
+
+def talk_order() -> str:
+    """Talk pages: 'new' (newest first, the default) or 'old' (?order=old)."""
+    return "old" if request.args.get("order") == "old" else "new"
 
 
 def need_detail() -> dict:

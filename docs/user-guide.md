@@ -1035,8 +1035,9 @@ also delete spam there: a web name with all its reports, or one report
 be deleted this way).
 
 **💬 Talk** (users and owners): the rooms you're in. Open one to read
-its newest posts (the same ones `last ROOM` gives you over the mesh) and
-post to it from the box at the bottom. Members get it over the mesh as
+its newest posts (the same ones `last ROOM` gives you over the mesh),
+newest first; **⬆️ Oldest first** flips the order (and **⬇️ Newest
+first** flips it back; channels work the same). Post from the box at the bottom. Members get it over the mesh as
 `[room] You (web): text`; long posts go out in numbered parts, and the
 page tells you the result ("✓ Posted to net #42", or why not, such as
 a read-only room). You don't get your own post on your radio or

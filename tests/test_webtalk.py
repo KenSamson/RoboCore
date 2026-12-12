@@ -238,6 +238,12 @@ async def pages(bob, carol, eve):
     ok("get it on your own radio or Sideband" in body, "the post box says the author gets no copy")
     ok("[lobby] Bob (web): posted <b>from</b> a browser" in got("Carol", mark), "members get it over the mesh", R.sent[mark:])
     ok("&lt;b&gt;from&lt;/b&gt;" in body and "<b>from</b> a browser" not in body, "the text is escaped on the page")
+    new = (await get(cb, "/talk/room/lobby")).get_data(as_text=True)
+    old = (await get(cb, "/talk/room/lobby?order=old")).get_data(as_text=True)
+    ok(new.index("&lt;b&gt;from") < new.index("hello from the web") and "newest first" in new and "?order=old" in new,
+       "a room: newest first by default, with an Oldest first button")
+    ok(old.index("&lt;b&gt;from") > old.index("hello from the web") and "oldest first" in old and "Newest first" in old,
+       "...?order=old flips it, and the button flips it back")
     r = await asyncio.to_thread(lambda: cb.post("/talk/room/lobby", data={"text": "no token"}))
     ok(r.status_code == 400, "a post without its CSRF token is refused")
     await dm("Owner", "member add lobby Eve reader")
@@ -282,6 +288,9 @@ async def pages(bob, carol, eve):
     body = (await get(cb, "/talk/channel/Public")).get_data(as_text=True)
     ok("ram only hello" in body and "Zed" in body, "an unlogged channel reads from the listener's memory, as last does", body[-800:])
     ok("123456" not in body, "codes masked in channel lines on the web")
+    ok("newest first" in body and "/talk/channel/Public?order=old" in body
+       and "oldest first" in (await get(cb, "/talk/channel/Public?order=old")).get_data(as_text=True),
+       "a channel: newest first by default, Oldest first flips it")
     ok(db.state.execute("SELECT count(*) FROM web_actions WHERE kind = 'read'").fetchone()[0] == 0, "the read's answer is deleted once shown")
     ok("ram only hello" not in LOGBUF.getvalue(), "the lines aren't written to the listener's log")
     ok("Posting to Public from the web is off" in body and "<textarea" not in body, "web posts off: no box")

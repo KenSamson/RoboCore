@@ -1,17 +1,19 @@
 {% extends "base.html" %}
 {% block title %}{{ c.name }}{% endblock %}
 {% block body %}
+{% from "_order.html" import order_button %}
 <section class="card">
   <div class="card-head">
     <h1>📻 {{ c.name }}</h1>
     <a class="btn ghost small" href="{{ url_for('talk') }}">💬 Talk</a>
   </div>
   {% if why %}<p class="muted">{{ why }}</p>
-  {% else %}<p class="muted">The newest {{ lines|length }} line(s), oldest first: what <code>last {{ c.name }}</code> gives over the mesh.</p>{% endif %}
+  {% else %}<p class="muted">The newest {{ lines|length }} line(s), {{ 'oldest' if order == 'old' else 'newest' }} first: what <code>last {{ c.name }}</code> gives over the mesh.</p>{% endif %}
 </section>
 {% if lines %}
 <section class="card">
-  {% for l in lines %}
+  <div class="card-head"><span></span>{{ order_button(url_for('talk_channel', name=c.name), order) }}</div>
+  {% for l in (lines if order == 'old' else lines|reverse) %}
   <div class="msg in">
     <div class="muted small"><b>{{ l.who }}</b> · {{ when(l.ts) }}</div>
     <div>{{ l.text }}</div>

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ v.name }}{% endblock %}
 {% block body %}
+{% from "_order.html" import order_button %}
 <section class="card">
   <div class="card-head">
     <h1>🚪 {{ v.name }}</h1>
@@ -12,12 +13,13 @@
     <p class="muted">This room lives on another bot. Shown: the newest {{ v.posts|length }} post(s) this bot passed on
       to you (it keeps only the last 50). For more, over the mesh: <code>last {{ v.name }}</code>.</p>
   {% else %}
-    <p class="muted">The newest {{ v.posts|length }} of {{ v.total }} post(s), oldest first: what <code>last {{ v.name }}</code> gives over the mesh.</p>
+    <p class="muted">The newest {{ v.posts|length }} of {{ v.total }} post(s), {{ 'oldest' if order == 'old' else 'newest' }} first: what <code>last {{ v.name }}</code> gives over the mesh.</p>
   {% endif %}
 </section>
 {% if v.posts %}
 <section class="card">
-  {% for p in v.posts %}
+  <div class="card-head"><span></span>{{ order_button(url_for('talk_room', name=v.name), order) }}</div>
+  {% for p in (v.posts if order == 'old' else v.posts|reverse) %}
   <div class="msg in">
     <div class="muted small"><b>{{ p.who }}</b> · {{ when(p.ts) }}</div>
     <div>{{ p.text }}</div>
