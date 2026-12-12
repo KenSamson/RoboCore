@@ -92,10 +92,10 @@ owner can veto a group setting on their own bot.
   in a minute; web pages on Zero; its own Cloudflare tunnel with the two
   names `zero.` and `zero-admin.` (Access: the same `owners` policy as One).
   One's tunnel and names unchanged; both live. Left:
-  - **Two's web pages**: the code is there; needs the owner's sudo once:
-    `sudo bash ~/RoboCore/systemd/install_web.sh` on Two (home network only).
-  - **Two's log rotation** is behind the repo (`check_setup.sh` on Two):
-    `sudo bash ~/RoboCore/systemd/install_service.sh` on Two, same visit.
+  - ~~Two's web pages and log rotation~~: done 2026-12-11 (owner ran
+    `install_web.sh` and `install_service.sh` on Two); home network only.
+    Web pages now on all three Pis.
+  - Two's own backups have no off-Pi copy yet (Two -> Zero would close it).
   - Zero's radio (when there is one). Zero's backups are copied to Two
     every night since 2026-12-11 (03:35, Two keeps 60).
   - Owner tests (owner-tests.md): sign in on Zero's pages from outside;

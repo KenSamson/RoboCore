@@ -318,6 +318,7 @@ Built 2026-12-10; only the suites have tried them.
 | [x] | assistant | when Zero is set up: follow docs/rebuild-a-bot.md path C, then `sync` on Zero | done 2026-12-11: joined the group, full sync from One in a minute; `group_digest.py` the same as One's in every area |
 | [ ] | you | Zero by LXMF from Sideband: `ping`, then `sync` and `rooms` | it answers (its address is new: add it in Sideband from its announce); `sync` shows "full sync 12-11" |
 | [ ] | you | phone **off Wi-Fi**: open Zero's public address (`zero.` on your domain) and sign in | Home says RoboCore-Zero; your usual password; the code comes over LXMF/mesh from Zero (Zero has no radio: LXMF only for now) |
+| [ ] | you | Two's pages at home: `http://RoboCore-Two.local:8080/`, sign in | Home says RoboCore-Two; your usual password; a new browser asks for a code |
 | [ ] | you | Zero's owner address (`zero-admin.`) | Cloudflare's emailed code first, then the bot's sign-in; the Owner pages open |
 | [ ] | you | after the room fix deploy: `group_digest.py` on One, Two and Zero (ask the assistant) | all three identical; One and Two no longer differ in "rooms" |
 | [ ] | you | `allow NAME` on One, then `user NAME` on Two | Two shows them allowed (people are group-wide) |
