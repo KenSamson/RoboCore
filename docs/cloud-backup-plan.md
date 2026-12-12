@@ -1,6 +1,6 @@
 # Cloud backups to Mega
 
-**Status 2026-12-11: built, waiting for the owner's Mega login.**
+**Status 2026-12-11: live.** The owner set up the Mega login on Zero; first upload of all three bots ok (40 s); restore test ok (One's backup came back with the same sha256 as One's local copy, `integrity_check` ok).
 `cloud_backup.sh` is in the repo and its 04:00 job is on **RoboCore-Zero
 only** (one Pi holds the Mega login). Zero holds the newest backups of all
 three bots: its own, Two's (copied from Two at 03:35) and One's (copied
@@ -8,7 +8,9 @@ from One at 03:35). It uploads the newest of each, encrypted, to
 `mega-crypt:RoboCore-<Bot>/<date-time>/` and keeps 30 per bot. The
 Pi-to-Pi copies (One to Two and Zero, Zero to Two, Two to Zero) stay as
 they are; Mega is the extra copy off the premises. Tried against a local
-encrypted fake cloud (upload, skip, prune, tampering caught). rclone is
+encrypted fake cloud (upload, skip, prune, tampering caught). Mega keeps
+no file checksums, so the check after each upload downloads the backup
+again, decrypts it and compares every byte (`rclone check --download`). rclone is
 v1.76.1 from rclone.org on Zero (Debian's 1.60 is too old for Mega).
 
 ### The owner's part: `rclone config` on Zero

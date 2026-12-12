@@ -75,15 +75,12 @@ owner can veto a group setting on their own bot.
 
 - **Version 1.0.0** — **done 2026-12-11**: tag `v1.0.0` (commit 5e8143b) and a GitHub release with notes. Next: talk through the Zero set-up (below) before starting it.
 
-- **Off-site backups to the owner's Mega account** (owner, 2026-12-11,
-  asked again; the design is [cloud-backup-plan.md](cloud-backup-plan.md)):
-  rclone with an encrypted (`crypt`) remote on Mega, nightly after the
-  local backup, on every Pi (One, Two and Zero once set up). The owner
-  has Mega open in Chrome. **The owner types the Mega password and the
-  crypt passwords themselves** (`rclone config` on each Pi, or in their
-  own browser): the assistant never enters, reads or stores them, and
-  never prints `rclone.conf`. Order to settle with the owner: after v1.0.0
-  and the Zero set-up, or before.
+- **Off-site backups to the owner's Mega account** — **done 2026-12-11**:
+  `cloud_backup.sh` on Zero at 04:00 uploads the newest backup of all
+  three bots (encrypted on the Pi, rclone crypt), reads it back byte for
+  byte, keeps 30 per bot. First run ok; restore test ok (One's backup
+  came back identical to One's local copy, integrity ok). Details and the
+  owner's rclone answers: [cloud-backup-plan.md](cloud-backup-plan.md).
 
 - **Set up Zero; main web pages on Zero; web on all three Pis** (owner,
   2026-12-11) — **mostly done 2026-12-11** (assistant, owner out walking,
