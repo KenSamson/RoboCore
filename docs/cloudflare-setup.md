@@ -5,8 +5,10 @@ internet through a Cloudflare Tunnel (spec §22.12). The code side (X1)
 is already on the Pi and changes nothing until the settings below say so.
 
 `DOMAIN` below is the owner's domain (kept out of this public repo).
-**RoboCore-One and RoboCore-Zero are on it** (One since 2026-12-10, Zero
-since 2026-12-11; both stay live, owner's choice). One's tunnel was made in
+**All three Pis are on it** (One since 2026-12-10, Zero and Two since
+2026-12-11; all live, owner's choice). **Start with "What's set up in
+Cloudflare" at the end**: the list of tunnels, names, Access and the
+security settings. One's tunnel was made in
 the dashboard (steps 1-6 below); Zero's from the Pi itself ("Another Pi",
 at the end), with no token copied anywhere. One's original setup: Its two names, both
 under the one domain and both covered by Cloudflare's free certificate:
@@ -186,3 +188,62 @@ sudo cloudflared --config /etc/cloudflared/config.yml service install
 Undo: `sudo cloudflared service uninstall`, `cloudflared tunnel delete
 robocore-NAME`, then delete the two DNS names and the Access application
 in the dashboard.
+
+## What's set up in Cloudflare (inventory, 2026-12-11)
+
+Everything below is on the owner's Cloudflare account, domain `DOMAIN`
+(free plan). The assistant set up Zero's and Two's parts and the
+security settings, in the owner's Chrome (already signed in), with the
+owner's go-ahead. Dashboard paths are as of 2026-12; Cloudflare moves
+menus now and then.
+
+| Pi | Tunnel | Made | Public name | Owners' name (Access) | Where the credentials live |
+|---|---|---|---|---|---|
+| One | `robocore-one` | dashboard (token) | `one.DOMAIN` | `one-admin.DOMAIN`, app `one-admin` | `/etc/cloudflared/token` |
+| Zero | `robocore-zero` | on the Pi (`cloudflared tunnel login/create`) | `zero.DOMAIN` | `zero-admin.DOMAIN`, app `zero-admin` | `/etc/cloudflared/<id>.json` + `config.yml`; login cert `~/.cloudflared/cert.pem` |
+| Two | `robocore-two` | on the Pi, without sudo, then one owner script | `two.DOMAIN` | `two-admin.DOMAIN`, app `two-admin` | same as Zero |
+
+All three Access applications use the one reusable policy **`owners`**
+(Allow, the owners' emails, one-time PIN by email, 24 h sessions). To add
+or remove an owner's email, change that policy once (Zero Trust, Access
+controls, Policies): it applies to all three.
+
+Never print or copy: the token on One, the `.json` credentials, any
+`cert.pem` (it can make tunnels and DNS names on the domain).
+
+**Zone settings** (domain `DOMAIN`, not per tunnel):
+
+| Where | Setting | Why |
+|---|---|---|
+| SSL/TLS, Edge Certificates | **Always Use HTTPS** on | `http://` gets a 301 to `https://`. The bots never redirect themselves, so no loop |
+| same | **HSTS** on: max-age 6 months, includeSubDomains on, **preload off**, No-Sniff on | browsers refuse plain HTTP for the domain for 6 months after a visit. Preload stays off: it's near impossible to undo. To turn off: set max-age 0 first and wait, then disable |
+| Security, Security rules, Rate limiting rules (free plan: 1 rule) | **`RoboCore sign-in rate limit`**: URI path in `/login`, `/login/code`, `/reset`; 10 requests per 10 s per IP; Block for 10 s | slows password guessing from one address; the bot's own account lockout still applies behind it. Tried: a burst of 40 got 11 through, 29 got 429 |
+
+Check from anywhere:
+
+```
+curl -sI https://zero.DOMAIN/ | grep -i -E "strict-transport|nosniff"
+curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" http://zero.DOMAIN/
+curl -s -o /dev/null -w "%{http_code}\n" https://zero.DOMAIN/owner        # 403
+curl -s -o /dev/null -w "%{redirect_url}\n" https://zero-admin.DOMAIN/    # Cloudflare Access sign-in
+```
+
+## A Pi without passwordless sudo (done for Two, 2026-12-11)
+
+Same as "Another Pi", but the assistant does every step that needs no
+root, and the owner runs one script:
+
+1. A temporary `cloudflared` in the user's home (no root):
+   `curl -fsSL -o ~/.local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64`
+   (Cloudflare's official release), `chmod 755`.
+2. With it: `tunnel login` (authorize in the browser), `tunnel create
+   robocore-NAME`, `~/.cloudflared/config.yml` with `credentials-file:
+   /etc/cloudflared/<id>.json` (where it will live), `tunnel route dns`
+   for `NAME.DOMAIN`; the Access application; `tunnel route dns` for
+   `NAME-admin.DOMAIN`; `set_config.py web tunnel yes` / `outside off`.
+3. A script `~/finish-tunnel.sh` for the owner: adds Cloudflare's package
+   source, installs `cloudflared`, copies the `.json` (600) and
+   `config.yml` to `/etc/cloudflared/`, `service install`. The owner runs
+   `sudo bash ~/finish-tunnel.sh`.
+4. Then the assistant: `set_config.py web outside members`, `admin_host`,
+   tests from outside, and deletes the temporary binary and the script.
