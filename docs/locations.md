@@ -92,6 +92,11 @@ from a bot. The web Seen and person pages will measure from the
 signed-in owner. `where bot` / `where One` will give a bot's position.
 `[places] units` (km or mi) will be a group setting. Each bot will write
 its own position to `[places] bot_<tag>`. The build guide is §26.10.
+Locations will be private by default: `where NAME` answers only if the
+person has `share_location_everyone`, or `share_location_searchteam` and
+the asker has `searchteam` (owners get it automatically); the web Seen
+and person pages follow the same rule. Positions are still recorded for
+everyone; only showing them depends on the tags. §26.11.
 
 Ideas not asked for yet (ask the owner before building):
 - a map page of a person's track;

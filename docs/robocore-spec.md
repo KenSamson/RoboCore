@@ -2066,7 +2066,12 @@ the reply says when it was from. Humans don't need to know where the bot
 is (the owner may want that sometimes: `where bot`, 26.8).
 **Approved by the owner 2026-12-12, build later**, with their answers:
 miles or km is a group setting, default km (26.6); the web pages show
-the distance from the signed-in person (26.7); `where bot` is in (26.8).*
+the distance from the signed-in person (26.7); `where bot` is in (26.8).
+Added by the owner 2026-12-12 (later the same day): a person's location
+is private unless they share it, with two tags,
+`share_location_everyone` and `share_location_searchteam`, and a
+`searchteam` tag for the people allowed to find the second kind (26.11).
+The live fix in `where NAME` shows the grid too (26.3).*
 
 ### 26.1 What changes
 
@@ -2098,7 +2103,7 @@ either device.)
 
 Ages: `5m ago`, `3h ago`, and from 2 days on the date: `12-10 14:05`.
 
-### 26.3 `where NAME` (owners, as today)
+### 26.3 `where NAME` (only if NAME shares with you, 26.11)
 
 One line, the answer first:
 
@@ -2129,11 +2134,13 @@ asks their radio for a live fix and sends a second message measured from
 your newest position:
 
 ```
-RadioManAlpha now: 2.4 km at 207 deg SW | alt 262m | batt 4.13V
+RadioManAlpha now: 2.4 km at 207 deg SW | EM28rr | alt 262m | batt 4.13V
 ```
 
-If their radio doesn't answer, the second message says so; the first
-already gave the best known place.
+The grid is always in it (owner, 2026-12-12); lat/long too when there is
+no position for you (nothing to measure from). If their radio doesn't
+answer, the second message says so; the first already gave the best
+known place.
 
 ### 26.4 `where` (about yourself)
 
@@ -2179,8 +2186,8 @@ web pages (26.7).
   grid only, and a note at the top says how to get one (Sideband
   telemetry, or a radio advert with location). Signed-out and outside
   visitors see no distances (as today, outside pages show no places).
-- Who may use `where NAME` doesn't change (owners). Letting others find
-  people is a privacy question for another time.
+- ~~Who may use `where NAME` doesn't change (owners).~~ Replaced by
+  26.11: anyone the person shares with (users and owners; never guests).
 - Positions travel between bots as today (HEARD, when `share_places` is
   on for that peer).
 
@@ -2317,3 +2324,77 @@ position, the 150-byte cut.
 radio (RadioManAlpha vs RadioManAlpha_p: "you" is the identity that
 asked); `via TAG` positions count as theirs (they are, just heard by
 another bot); positions far apart in time (show both ages).
+
+**Added for 26.11:** `where_other` checks `may_find(db, asker_uid,
+target_uid)` before anything else (and before asking their radio);
+`cmd_where` no longer sends owners-only; `statrep.TAG_RE` to 30
+characters; the `searchteam` tag added when someone becomes an owner
+(and once, at build, to the current owners); the self command and the
+web Profile setting for the share tags. Tests: each tag alone and both,
+asker with and without `searchteam`, owner without `searchteam`, a
+guest, a user asking about someone who shares nothing (no radio asked),
+tags reaching the other bots, the 23/25-character tags accepted, the
+self command, owners setting them on others, the web Seen and Person
+pages hiding people who don't share with the signed-in owner.
+
+### 26.11 Who may find whom: location sharing (owner, 2026-12-12)
+
+The owner: "they get their own position if they just type where. We
+need to create a share location tag that defaults to off on each
+person, and only if set to on does the where command work when other
+people ask for my location."
+
+**Your location is private by default.** `where` about yourself always
+works (26.4). `where NAME` answers only when NAME shares with you:
+
+| NAME has the tag | Who may find them |
+|---|---|
+| neither (the default) | nobody, **owners included** |
+| `share_location_searchteam` | people tagged `searchteam` |
+| `share_location_everyone` | any user or owner (never guests) |
+| both | as `everyone` |
+
+- **Not shared:** `Carol doesn't share their location with you.` Their
+  radio is not asked, nothing is measured, nothing about them is shown.
+- **`searchteam` tag:** added automatically to owners, and only to them:
+  when someone becomes an owner (`[bot] allowed_senders`, `[lxmf]
+  owner_address` / `owners`, `group owner add`), and once at build to
+  the two current owner identities, **RadioManAlpha** (radio) and
+  **RadioManAlpha_p** (Sideband). Anyone else gets it from an owner:
+  `tag NAME searchteam`. Losing the owner role doesn't remove it (an
+  owner can `untag`).
+- **Per identity:** RadioManAlpha and RadioManAlpha_p are two people
+  until linked identities (spec 24): each needs its own tags, and
+  sharing from the radio doesn't share the phone.
+- **Group-wide:** tags already travel with people (`tag:X` in
+  `people.py`), so every bot of the group gives the same answer.
+- `where bot` / `where TAG` (26.8) are about bots and don't use these
+  tags.
+- Their radio's own telemetry permission still applies on top: sharing
+  here lets the bot tell you what it knows; their radio decides whether
+  it answers a live ask.
+
+**Build notes found while writing this:**
+
+- Tags today are 1-20 characters (`statrep.TAG_RE`);
+  `share_location_everyone` is 23 and `share_location_searchteam` 25.
+  Widen the limit to 30 (recommended), or shorter names.
+- Today only owners set tags (`tag NAME TAG`). Sharing is the person's
+  own choice, so they need a way to set it themselves (answer 2 below).
+
+**Owner's answers (2026-12-12):**
+
+1. **Web pages follow the same rule.** Seen and Person show places
+   (and distances) only for people who share with the signed-in owner
+   (owners have `searchteam`, so people sharing with the team show).
+   Others show "doesn't share their location" instead of a place. The
+   Person page's "Ask their radio now" is there only when they share.
+2. **Who sets the share tags:** the person themself (a command,
+   `share location everyone|searchteam|off`, with `share on|off` for the
+   profile unchanged, and the web Profile page), **and owners may turn
+   it on or off for anyone for now** (`tag` / `untag`, web Person page),
+   needed for debugging. The owner will think about the privacy and
+   emergency implications later (e.g. whether owners keep turning it
+   on, or a search-and-rescue override); revisit before wider use.
+3. **Recording stays for everyone.** Positions are recorded as today;
+   only showing them to others depends on the tags.

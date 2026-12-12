@@ -66,6 +66,15 @@ owner can veto a group setting on their own bot.
   old ones with their age or date; under 50 m no heading; `where bot` /
   `where One`; group setting `[places] units` km (default) or mi; the
   web Seen and person pages measure from the signed-in person.
+  **Location sharing (26.11):** private by default; tags
+  `share_location_everyone` / `share_location_searchteam`, `searchteam`
+  automatic for owners; web pages follow the same rule; the person or
+  an owner sets them (for now).
+- **Location privacy and emergencies** (owner, 2026-12-12, "will think
+  about it later"): whether owners should keep being able to turn on
+  someone's location sharing (allowed now for debugging, spec 26.11),
+  and whether a search-and-rescue / emergency override is wanted.
+  Decide before wider use.
 - **Web codes for people without a radio** (owner, 2026-12-11): a
   check box on the web sign-in / setup / reset pages, "I don't have a
   radio: my code goes to the helper". The one-time code then goes over
