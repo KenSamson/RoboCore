@@ -90,6 +90,14 @@ async def main():
     s = Q.put_out(con, GUEST, "x"); Q.take_out(con)
     con.execute("UPDATE lxmf_queue SET updated = updated - 1000 WHERE id = ?", (s,))
     ok(Q.resend_stuck(con) == 1 and Q.take_out(con)[0]["id"] == s, "answers stuck in 'sending' go out again")
+    Q.mark(con, s, "delivered")
+    s2 = Q.put_out(con, GUEST, "y"); Q.take_out(con)
+    ok(Q.resend_stuck(con) == 0 and Q.resend_stuck(con, 0) == 1 and Q.take_out(con)[0]["id"] == s2,
+       "at lxmf_bot start (0 s): one just taken by the stopped bot goes out again at once")
+    src = (Path(__file__).resolve().parents[1] / "lxmf_bot.py").read_text(encoding="utf-8")
+    ok("resend_stuck(db.state, 0 if last_stuck < 0 else 600)" in src and "now - last_stuck >= 600" in src,
+       "lxmf_bot: stuck ones at start and every 10 min (not hourly: federation waits on them)")
+    Q.mark(con, s2, "delivered")
     con.execute("UPDATE lxmf_queue SET created = created - 8 * 86400 WHERE id = ?", (old,))
     ok(Q.prune(con) == 1, "finished rows older than 7 days pruned")
     ok(Q.redact("chanpw #fam secret word") == "chanpw #fam ****" and Q.redact("ping") == "ping",

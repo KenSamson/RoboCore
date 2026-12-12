@@ -302,7 +302,7 @@ class Bot:
     def run(self) -> None:
         start = time.time()
         early = [0, 180, 360, 600]  # quick announces after a start
-        last_ann = last_sync = last_prune = last_db = -1e9
+        last_ann = last_sync = last_prune = last_db = last_stuck = -1e9
         time.sleep(2)
         while True:
             now = time.time()
@@ -320,9 +320,15 @@ class Bot:
             if db.state is None and now - last_db >= 60:  # e.g. busy migrating at start
                 last_db = now
                 log("database not open: trying again" + (" - ok" if db.open() and db.state else ""))
+            if now - last_stuck >= 600 and db.state is not None:
+                # left 'sending' by a stopped lxmf_bot (e.g. restarted just as it took them):
+                # at start every one (nothing of ours is in flight yet), then any over 10 min
+                n_stuck = lxmfq.resend_stuck(db.state, 0 if last_stuck < 0 else 600)
+                if n_stuck:
+                    log(f"{n_stuck} message(s) left 'sending' go out again")
+                last_stuck = now
             if now - last_prune >= 3600 and db.state is not None:
                 last_prune = now
-                lxmfq.resend_stuck(db.state)
                 lxmfq.prune(db.state)
             self.tick()
             time.sleep(0.5)

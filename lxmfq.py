@@ -146,7 +146,7 @@ def resend_stuck(con, older_than_s: int = 600) -> int:
     """Answers left 'sending' by a stopped lxmf_bot go out again."""
     try:
         return con.execute("UPDATE lxmf_queue SET state = 'new' WHERE dir = 'out' AND state = 'sending'"
-                           " AND updated < ?", (int(time.time()) - older_than_s,)).rowcount
+                           " AND updated <= ?", (int(time.time()) - older_than_s,)).rowcount
     except sqlite3.Error:
         return 0
 

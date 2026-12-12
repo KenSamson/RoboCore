@@ -188,6 +188,12 @@ ssh radiomanalpha@RoboCore-One.local
   and always to Sideband. A sync tells owners only when it fails or
   repairs more than `[federation] audit_tell` (20) records, so "run a
   sync to see a notice" shows nothing when the bots agree.
+- **A federation change can sit for up to 10 min** (it's pulled: a peer
+  gets it when its heartbeat SYNC shows it lacks it). Restarting
+  robocore-lxmf just as it picked up messages left them 'sending' and
+  stalled that bot's federation for up to an hour (fixed 2026-12-12:
+  lxmf_bot sends them again at start). After a deploy, check
+  `lxmf_queue` for old 'sending' rows if changes don't arrive.
 - **Waiting in tools**: a foreground `sleep` is blocked; use Monitor with
   an `until ...; do sleep N; done` loop (e.g. waiting for a change to
   reach the other bots, usually under a minute).
