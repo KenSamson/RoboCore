@@ -1769,10 +1769,10 @@ async def cmd_webinvite(mc: MeshCore, msg: dict) -> str:
     how = webauth.invite(db, p[0], msg.get("_sender_name", "owner"))
     if how == "active":
         return f"{p[1]} already has a web account ({webauth.account(db, p[0])['username']})."
-    ok, note = webauth.send_code(db, engine, p[0], "setup")
-    if not ok:
-        return f"{p[1]}: invited, but {note[0].lower()}{note[1:]}"
-    return (f"Invited {p[1]}: a setup code went to them by DM (24 h). {note}").strip()[:MAX_REPLY]
+    r = webauth.deliver_code(db, engine, p[0], "setup", fed)
+    if not r["ok"]:  # the owner gets the code to pass on themselves
+        return (f"{p[1]} invited: code {r['code']} (24 h). {r['note']}")[:MAX_REPLY]
+    return (f"Invited {p[1]}: code {r['code']} (24 h) sent {r['how']}. {r['note']}").strip()[:MAX_REPLY]
 
 
 async def cmd_web(mc: MeshCore, msg: dict) -> list[str] | str:
@@ -1789,13 +1789,13 @@ async def cmd_web(mc: MeshCore, msg: dict) -> list[str] | str:
         return "Your web account is turned off. Ask an owner."
     want_reset = (msg.get("text") or "").lower().split()[1:2] == ["reset"]
     if a["state"] == "invited" or not a["username"]:
-        ok, note = webauth.send_code(db, engine, uid, "setup")
+        ok, note = webauth.send_code(db, engine, uid, "setup", fed)
         return [] if ok else note
     if want_reset:
-        ok, note = webauth.send_code(db, engine, uid, "reset")
+        ok, note = webauth.send_code(db, engine, uid, "reset", fed)
         return [] if ok else note
-    return (f"Web account {a['username']}: sign in at {webauth.base_url(db)} "
-            "(home network). Forgot the password? web reset")[:MAX_REPLY]
+    return (f"Web account {a['username']}: sign in at {webauth.base_url(db)}"
+            + ("" if db.get("web", "url") else " (home network)") + ". Forgot the password? web reset")[:MAX_REPLY]
 
 
 async def cmd_webcode(mc: MeshCore, msg: dict) -> str:

@@ -1119,10 +1119,14 @@ in, and
   sign-ins, STATREP calls), newest first.
 
 **Getting an account.** Nobody signs themselves up: an owner sends
-`webinvite YOURNAME`. The bot DMs you (radio or Sideband) a setup code,
-good for 24 hours, and the address of the setup page. There you type your
-mesh name, the code, a username and a password (at least 10 characters;
-a few words is easiest). Lost the code? DM the bot `web` for a new one.
+`webinvite YOURNAME`. The bot DMs you a setup code, good for 24 hours,
+and the address of the setup page: over Sideband if that's how the bots
+know you, by radio if it's MeshCore (a bot without a radio asks the bot
+that heard you last to send it). The owner sees the code too, and can
+give it to you by voice or text if the DM can't reach you. There you
+type your mesh name, the code, a username and a password (at least 10
+characters; a few words is easiest). The code works on **any** of the
+group's bots' pages, once. Lost the code? DM the bot `web` for a new one.
 
 **Signing in.** Username and password, then the bot DMs a 6-digit code to
 the radio or Sideband your account belongs to; type it in (10 minutes).

@@ -41,6 +41,7 @@ PW = "correct horse battery"
 
 async def main():
     db.open(); db.set("logging", "tsv", "no", "t"); db.set("bot", "public_cooldown_s", "30", "t"); L.load_settings()
+    db.sync_radio("RoboCore-Test", "/dev/fake", {})   # a bot with a radio (as on the Pi at start-up)
     db.set_role(BOB, "Bob", "user", "t"); db.set_role(ANN, "Ann", "user", "t")
     for k in C: db.user_heard(k, C[k], owner=(k == OWNER))
     ok(db.state.execute("PRAGMA user_version").fetchone()[0] >= 12, "state DB v12 has the web tables")
@@ -57,8 +58,8 @@ async def main():
     r = await dm(GUS, "web"); ok("No web account" in r and "webinvite" in r, "a guest may send web: no account yet", r)
     r = await dm(BOB, "webinvite Gus"); ok("for the owner" in r, "webinvite is for owners", r)
     r = await dm(OWNER, "webinvite Bob")
-    ok(r.startswith("Invited Bob: a setup code went to them by DM (24 h)") and not re.search(r"\d{6}", r),
-       "owner: webinvite Bob; the owner never sees the code", r)
+    ok(re.match(r"Invited Bob: code \d{6} \(24 h\) sent by radio", r),
+       "owner: webinvite Bob; the owner sees the code (to pass on) and how it went", r)
     a = W.account(db, uid(BOB))
     ok(a and a["state"] == "invited" and a["username"] is None and a["invited_by"] == "RadioManAlpha", "account row: invited")
     first = last_code(BOB)

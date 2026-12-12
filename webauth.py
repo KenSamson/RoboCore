@@ -218,6 +218,15 @@ def check_code(db, uid: int, purpose: str, code: str) -> bool:
     if len(code) == 6 and hmac.compare_digest(_code_hash(db, uid, purpose, code), want):
         db.state.execute("UPDATE web_codes SET used_at = ? WHERE id = ?", (now, cid))
         scrub(db, uid)
+        if purpose in SHARED:
+            try:
+                fed = _fed(db)
+                p = person(db, uid)
+                for peer in fed.peers():
+                    if p and p["addr"] and fed.same_group(peer):
+                        fed.send(peer["id"], "WCODE_USED", addr=p["addr"], purpose=purpose, at=now)
+            except Exception as exc:
+                _event(db, f"{purpose} code use not shared: {exc}", uid)
         return True
     tries += 1
     db.state.execute("UPDATE web_codes SET tries = ?, expires_at = CASE WHEN ? >= ? THEN ? ELSE expires_at END"
@@ -243,24 +252,127 @@ def base_url(db) -> str:
     return f"http://{socket.gethostname()}.local:{db.get_int('web', 'port', 8080)}"
 
 
-def send_code(db, engine, uid: int, purpose: str) -> tuple[bool, str]:
-    """Make a code and queue it as a DM to the person (their radio or
-    Sideband). (queued, a note for whoever asked)."""
+SHARED = ("setup", "reset")   # codes that work on every bot of the federation group
+
+
+def _fed(db):
+    """A Federation on this DB, for queueing messages to the peer bots (the
+    listener sends them). The web process makes one per call."""
+    from federation import Federation
+    return Federation(db, lambda *a, **k: None)
+
+
+def has_radio(db) -> bool:
+    """This bot has had a MeshCore radio (Two and Zero: not yet)."""
+    try:
+        return bool(db.state.execute("SELECT count(*) FROM radios").fetchone()[0])
+    except Exception:
+        return False
+
+
+def code_route(db, fed, addr: str) -> tuple[dict | None, str]:
+    """(peer bot that should send it, or None = this bot; how, in words).
+    LXMF people: from here over Reticulum. MeshCore people: this radio, or
+    the bot that heard them last; a bot without a radio always hands over.
+    ('', 'none') as how when nobody can reach them."""
+    if addr.startswith("lxmf:"):
+        return None, "over Sideband (LXMF)"
+    peer = fed.route(addr)
+    if peer is None and not has_radio(db):
+        uid = db.state.execute("SELECT id FROM users WHERE addr = ?", (addr,)).fetchone()
+        for tag, how, _at in (fed.heard_by(uid[0]) if uid else []):
+            if how in ("meshcore", "rns-radio"):
+                peer = fed.peer(tag)
+                break
+        if peer is None:
+            return None, "none"
+    return peer, (f"by radio through {peer['tag']}" if peer else "by radio")
+
+
+def share_code(db, fed, uid: int, purpose: str, code: str) -> int:
+    """Send a setup or reset code to the other bots of the group, so it works
+    on any bot's pages. Over the bots' encrypted link; each stores only its
+    own hash, and the copies in the queues are blanked (tidy)."""
+    if purpose not in SHARED:
+        return 0
     p = person(db, uid)
     if p is None or not p["addr"]:
-        return False, "The bot has no way to DM them (no full key yet: they should DM the bot or advert)."
+        return 0
+    exp = db.state.execute("SELECT MAX(expires_at) FROM web_codes WHERE user_id = ? AND purpose = ?",
+                           (uid, purpose)).fetchone()[0] or (_now() + CODE_TTL[purpose])
+    n = 0
+    for peer in fed.peers():
+        if fed.same_group(peer):
+            fed.send(peer["id"], "WCODE", addr=p["addr"], name=p["name"], purpose=purpose, code=code,
+                     expires_at=int(exp))
+            n += 1
+    return n
+
+
+def take_shared_code(db, uid: int, purpose: str, code: str, expires_at: int) -> bool:
+    """A setup/reset code made on another bot of the group: it works here too."""
+    now = _now()
+    if purpose not in SHARED or not re.fullmatch(r"\d{6}", code or "") or int(expires_at) <= now:
+        return False
+    expires_at = min(int(expires_at), now + CODE_TTL[purpose])
+    db.state.execute("UPDATE web_codes SET expires_at = ? WHERE user_id = ? AND purpose = ?"
+                     " AND used_at IS NULL AND expires_at > ?", (now, uid, purpose, now))
+    db.state.execute("INSERT INTO web_codes (user_id, purpose, code_hash, created_at, expires_at)"
+                     " VALUES (?, ?, ?, ?, ?)", (uid, purpose, _code_hash(db, uid, purpose, code), now, expires_at))
+    _event(db, f"{purpose} code from another bot", uid)
+    return True
+
+
+def code_used_elsewhere(db, uid: int, purpose: str, at: int) -> int:
+    """Another bot of the group took this person's code: it stops working here."""
+    n = db.state.execute("UPDATE web_codes SET expires_at = ? WHERE user_id = ? AND purpose = ?"
+                         " AND used_at IS NULL AND created_at <= ? AND expires_at > ?",
+                         (_now(), uid, purpose, int(at) + 60, _now())).rowcount
+    scrub(db, uid)
+    return n
+
+
+def deliver_code(db, engine, uid: int, purpose: str, fed=None) -> dict:
+    """Make a code, give it to the group's bots (setup/reset), and send it to
+    the person by the way that reaches them. Returns {ok, note, code, how};
+    code is for an owner who invited them (to pass on by hand if need be)."""
+    p = person(db, uid)
+    if p is None:
+        return {"ok": False, "note": "Nobody by that name.", "code": None, "how": ""}
+    fed = fed or _fed(db)
     code = new_code(db, uid, purpose)
+    try:
+        share_code(db, fed, uid, purpose, code)
+    except Exception as exc:  # the other bots just won't know it
+        _event(db, f"{purpose} code not shared: {exc}", uid)
+    if not p["addr"]:
+        return {"ok": False, "code": code, "how": "",
+                "note": "The bot has no way to DM them (no full key yet: they should DM the bot or advert)."}
+    peer, how = code_route(db, fed, p["addr"])
+    if how == "none":
+        return {"ok": False, "code": code, "how": "",
+                "note": "This bot has no radio and no other bot has heard theirs: give them the code yourself."}
     text = code_text(db, purpose, code)
+    exp = _now() + CODE_TTL[purpose]
+    if peer is not None:
+        fed.send_dm(peer, p["addr"], p["name"], [text], "webcode", expires_at=exp)
+        _event(db, f"{purpose} code sent via {peer['tag']}", uid)
+        return {"ok": True, "note": "", "code": code, "how": how}
     if not engine.enqueue(p["addr"], p["name"], text, "webcode"):
-        return False, "Couldn't queue the DM (database problem, see the logs)."
+        return {"ok": False, "code": code, "how": "", "note": "Couldn't queue the DM (database problem, see the logs)."}
     # a code DM that can't go out in time isn't sent late
-    db.state.execute("UPDATE messages SET expires_at = ? WHERE log_kind = 'webcode' AND text = ?",
-                     (_now() + CODE_TTL[purpose], text))
+    db.state.execute("UPDATE messages SET expires_at = ? WHERE log_kind = 'webcode' AND text = ?", (exp, text))
     _event(db, f"{purpose} code sent", uid)
-    if reachable(db, uid):
-        return True, ""
-    return True, ("It may not arrive soon: the bot hasn't heard their radio lately (or they're away); "
-                  "it goes when they're heard.")
+    note = "" if reachable(db, uid) else ("It may not arrive soon: the bot hasn't heard their radio lately "
+                                          "(or they're away); it goes when they're heard.")
+    return {"ok": True, "note": note, "code": code, "how": how}
+
+
+def send_code(db, engine, uid: int, purpose: str, fed=None) -> tuple[bool, str]:
+    """Make a code and send it to the person (their radio, Sideband, or the
+    bot that heard them last). (queued, a note for whoever asked)."""
+    r = deliver_code(db, engine, uid, purpose, fed)
+    return r["ok"], r["note"]
 
 
 def scrub(db, uid: int | None = None, older_than_s: int | None = None) -> int:
@@ -480,3 +592,20 @@ def tidy(db) -> None:
     db.state.execute("DELETE FROM web_sessions WHERE expires_at < ?", (now,))
     db.state.execute("DELETE FROM web_trusted WHERE until < ?", (now,))
     scrub(db, older_than_s=CODE_TTL["setup"])
+    scrub_fed(db)
+
+
+FED_CODE_GLOBS = ('*"t":"WCODE"*', '*"kind":"webcode"*')
+
+
+def scrub_fed(db) -> int:
+    """Blank the bot-to-bot copies of codes (shared codes, codes handed to the
+    bot that heard someone) once they've gone through: the queue row and the
+    outbox body. Still-pending ones are left to go."""
+    n = 0
+    for g in FED_CODE_GLOBS:
+        n += db.state.execute("UPDATE lxmf_queue SET text = ? WHERE kind = 'fed' AND text GLOB ?"
+                              " AND state NOT IN ('new', 'taken', 'sending')", (SCRUBBED, g)).rowcount
+        n += db.state.execute("UPDATE fed_out SET body = ? WHERE body GLOB ? AND state IN ('sent', 'expired')",
+                              (SCRUBBED, g)).rowcount
+    return n

@@ -94,6 +94,8 @@ class Federation:
         self.on("ROLES", self._roles)
         self.on("HEARD", self._heard)
         self.on("DM", self._dm)
+        self.on("WCODE", self._wcode)
+        self.on("WCODE_USED", self._wcode_used)
         self.engine = None  # the listener's DeliveryEngine (set by the listener)
         self.hello_hooks: list = []  # fn(bot) when a peer says hello (fedrooms offers its rooms)
         self.step_hooks: list = []   # fn() every step (fedsync)
@@ -705,14 +707,18 @@ class Federation:
 
     def send_dm(self, peer: dict, to_key: str, to_name: str, texts: list[str], kind: str,
                 author_key: str | None = None, author_name: str | None = None,
-                receipts: bool = False) -> str | None:
+                receipts: bool = False, expires_at: int | None = None) -> str | None:
         self.log(f"   federation: {kind} for {to_name} -> {peer['tag']} ({len(texts)} part(s))")
+        extra = {"expires_at": int(expires_at)} if expires_at else {}
         return self.send(peer["id"], "DM", to_key=to_key, to_name=to_name, texts=texts, kind=kind,
-                         author_key=author_key, author_name=author_name, receipts=int(bool(receipts)))
+                         author_key=author_key, author_name=author_name, receipts=int(bool(receipts)), **extra)
 
     def _dm(self, bot: dict, msg: dict) -> None:
         to_key, texts = str(msg.get("to_key") or ""), [str(t) for t in (msg.get("texts") or []) if t]
-        kind = msg.get("kind") if msg.get("kind") in self.HANDOVER_KINDS + ("playback",) else "relay"
+        kind = msg.get("kind") if msg.get("kind") in self.HANDOVER_KINDS + ("playback", "webcode") else "relay"
+        if kind == "webcode" and int(msg.get("expires_at") or 0) <= time.time():
+            self.log(f"   federation: web code from {bot['tag']} for {msg.get('to_name')} came too late, dropped")
+            return
         if not _key_ok(to_key) or not texts or self.engine is None:
             self.log(f"   federation: DM from {bot['tag']} not deliverable here (to {to_key[:12]!r})")
             return
@@ -723,11 +729,41 @@ class Federation:
                 self.sql.execute("UPDATE users SET receipts = ? WHERE id = ?", (int(bool(msg["receipts"])), author))
         n = self.engine.enqueue_many(to_key, str(msg.get("to_name") or to_key[:12]), texts, kind,
                                      author_id=author if kind == "relay" else None, origin_bot_id=bot["id"])
+        if kind == "webcode":  # a code DM that can't go out in time isn't sent late
+            self.sql.execute("UPDATE messages SET expires_at = ? WHERE log_kind = 'webcode' AND text = ?",
+                             (int(msg["expires_at"]), texts[0]))
         self.log(f"   federation: {kind} from {bot['tag']} for {msg.get('to_name')}: {n} queued here")
         self.db.event("relay" if kind == "relay" else "fed", "in", peer_name=msg.get("to_name"),
                       peer_key=to_key[:12], text=None, transport="lxmf",
                       info={"via": bot["tag"], "kind": kind, "parts": len(texts),
                             "from": msg.get("author_name")})
+
+
+    # ---------- web codes that work on every bot of the group ----------
+
+    def _wcode(self, bot: dict, msg: dict) -> None:
+        if not self.same_group(bot):
+            return
+        import webauth
+        addr = str(msg.get("addr") or "")
+        uid = self.user_id(addr, str(msg.get("name") or "")) if _key_ok(addr) else None
+        ok = uid is not None and webauth.take_shared_code(self.db, uid, str(msg.get("purpose") or ""),
+                                                          str(msg.get("code") or ""),
+                                                          int(msg.get("expires_at") or 0))
+        self.log(f"   federation: {msg.get('purpose')} code for {msg.get('name')} from {bot['tag']}: "
+                 + ("works here too" if ok else "not taken (expired or bad)"))
+
+    def _wcode_used(self, bot: dict, msg: dict) -> None:
+        if not self.same_group(bot):
+            return
+        import webauth
+        addr = str(msg.get("addr") or "")
+        row = self.sql.execute("SELECT id FROM users WHERE addr = ?", (addr,)).fetchone() if _key_ok(addr) else None
+        if row:
+            n = webauth.code_used_elsewhere(self.db, row[0], str(msg.get("purpose") or ""),
+                                            int(msg.get("at") or time.time()))
+            if n:
+                self.log(f"   federation: {msg.get('purpose')} code used on {bot['tag']}: stopped here")
 
 
 def _key_ok(key: str) -> bool:

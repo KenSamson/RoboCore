@@ -320,6 +320,10 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | you | phone **off Wi-Fi**: open Zero's public address (`zero.` on your domain) and sign in | Home says RoboCore-Zero; your usual password; the code comes over LXMF/mesh from Zero (Zero has no radio: LXMF only for now) |
 | [ ] | you | Mega in your browser: folder `RoboCore` | only scrambled names inside (three folders, one per bot); the two crypt passwords are in your password manager |
 | [ ] | you | the morning after: ask the assistant for `grep cloud logs/backup.log` on Zero | three "ok" lines from 04:00 |
+| [ ] | you | `webinvite` someone known only over Sideband, from your radio | your reply shows the code and "sent over Sideband (LXMF)"; their Sideband gets the code and a `https://` link that works away from home |
+| [ ] | you | `webinvite` a MeshCore person **on Two or Zero** (no radio there) | your reply says "sent by radio through One"; their radio gets the DM from RoboCore-One |
+| [ ] | you | use a setup code on a **different** bot's pages than the one that sent it | the account is set up; the same code then fails on the other bots |
+| [ ] | you | web people page, invite someone | the green note shows the code and how it went |
 | [ ] | you | phone off Wi-Fi: `two.` on your domain, sign in; then `two-admin.` | as for Zero: Home says RoboCore-Two; `two-admin.` asks Cloudflare's emailed code first |
 | [x] | you | `sudo bash ~/RoboCore/systemd/install_security.sh` on One and on Two (done 2026-12-11, checked) | "unattended-upgrades on" and "passwordauthentication no"; the assistant's SSH still works |
 | [ ] | you | Two's pages at home: `http://RoboCore-Two.local:8080/`, sign in | Home says RoboCore-Two; your usual password; a new browser asks for a code |

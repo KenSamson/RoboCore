@@ -302,10 +302,13 @@ CMDS = {
     "tags": (G_OPEOPLE, "tags", "Every tag and who has it.", [("tags", "statrep: Ann, Dan")], ""),
     "webinvite": (G_OPEOPLE, "webinvite NAME",
                   "Give someone a web account. The bot DMs <b>them</b> a setup code (24 h) and the address of "
-                  "the setup page, where they pick a username and password. You never see the code. Invite "
-                  "yourself the same way.",
-                  [("webinvite bob", "Invited Bob: a setup code went to them by DM (24 h).")],
-                  "The web pages work on the home network only. Nobody can make an account without an invite."),
+                  "the setup page, where they pick a username and password: over Sideband for LXMF people, "
+                  "by radio for MeshCore people (a bot without a radio asks the bot that heard them last). "
+                  "You see the code too, to give it to them yourself if the DM can't reach them. The code "
+                  "works on every bot of the group, once. Invite yourself the same way.",
+                  [("webinvite bob", "Invited Bob: code 123456 (24 h) sent by radio."),
+                   ("webinvite pat_p", "Invited Pat_p: code 123456 (24 h) sent over Sideband (LXMF).")],
+                  "Nobody can make an account without an invite."),
     "webcode": (G_OPEOPLE, "webcode NAME",
                 "A one-off sign-in code for someone whose own code can't reach them (radio out of range, "
                 "no radio at hand). The code comes to <b>you</b>; give it to them by voice. It works for 10 "

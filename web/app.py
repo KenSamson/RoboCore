@@ -578,9 +578,10 @@ def create_app() -> Flask:
             elif webauth.invite(g.db, uid, by) == "active":
                 flash(f"{p['name']} already has a web account.", "bad")
             else:
-                ok, note = webauth.send_code(g.db, engine(), uid, "setup")
-                flash((f"Invited {p['name']}: a setup code is on its way by DM. " + note).strip() if ok
-                      else note, "good" if ok else "bad")
+                r = webauth.deliver_code(g.db, engine(), uid, "setup")
+                flash(f"Invited {p['name']}. Setup code {r['code']} (24 h, works on every bot of the group): "
+                      + (f"sent {r['how']}. {r['note']}" if r["ok"] else r["note"])
+                      + " You can also give it to them yourself.", "good" if r["ok"] else "bad")
         elif action == "disable":
             if uid == s["user_id"]:
                 flash("That's your own account.", "bad")
@@ -589,10 +590,11 @@ def create_app() -> Flask:
                 flash(f"{p['name']}'s web account is off; every browser signed out.", "good")
         elif action == "reset":
             webauth.end_all(g.db, uid)
-            ok, note = webauth.send_code(g.db, engine(), uid, "reset")
+            r = webauth.deliver_code(g.db, engine(), uid, "reset")
             webauth._event(g.db, "web reset forced", uid, by=by)
-            flash((f"{p['name']} is signed out everywhere; a reset code is on its way. " + note).strip() if ok
-                  else note, "good" if ok else "bad")
+            flash(f"{p['name']} is signed out everywhere. Reset code {r['code']} (1 h): "
+                  + (f"sent {r['how']}. {r['note']}" if r["ok"] else r["note"])
+                  + " You can also give it to them yourself.", "good" if r["ok"] else "bad")
         else:
             abort(400)
         return redirect(url_for("person", uid=uid))
