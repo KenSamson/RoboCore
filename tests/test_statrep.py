@@ -9,7 +9,7 @@ import os, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("ROBOCORE_DATA", tempfile.mkdtemp(prefix="robocore-test-"))
-import asyncio, types
+import asyncio, re, types
 import listener as L
 OWNER = "0ef56ae89e98" + "a" * 52; BOB = "b0b0" * 16; GUS = "9" * 64; ANN = "a1a1" * 16
 C = {OWNER: "RadioManAlpha", BOB: "Bob", GUS: "Gus", ANN: "Ann"}
@@ -87,10 +87,10 @@ async def main():
 
     # --- views ---
     r = await dm(GUS, "statreps")
-    ok("R0 Y1 G2" in r and "Y Bob" in r and "Ann" not in r, "statreps: counts, then the reds and yellows", r)
+    ok("R0 Y1 G2" in r and re.search(r"Y \d+[smhd]  Bob", r) and "Ann" not in r, "statreps: counts, then the reds and yellows", r)
     await dm(BOB, "ok")
-    r = await dm(GUS, "statreps"); ok("G Bob" not in r and "G3" in r, "statreps: greens only counted", r)
-    r = await dm(GUS, "statreps all"); ok("G Bob" in r and "Gus (guest)" in r, "statreps all: greens listed, guests marked", r)
+    r = await dm(GUS, "statreps"); ok("  Bob" not in r and "G3" in r, "statreps: greens only counted", r)
+    r = await dm(GUS, "statreps all"); ok(re.search(r"G \d+[smhd]  Bob", r) and "Gus (guest)" in r, "statreps all: greens listed, guests marked", r)
     ok(" | " not in r and "\nG " in r and all(len(m.encode()) <= L.MAX_REPLY for m in out),
        "statreps over MeshCore: one person per line, several per message, each <= max_reply bytes", r)
     for i in range(12):  # many people: more messages, none too long, every one listed
@@ -99,20 +99,19 @@ async def main():
     r = await dm(OWNER, "statreps all")
     ok(len(out) > 1 and all(len(m.encode()) <= L.MAX_REPLY for m in out) and all(f"Person{i} " in r for i in range(12)),
        "a long board: split over several messages, nobody lost", [len(m.encode()) for m in out])
-    ok(all(l[:2] in ("R ", "Y ", "G ") for m in out for l in m.split("\n") if not l.startswith("STATREPs")),
-       "...each line one person, starting with the letter", out)
+    ok(all(re.match(r"[RYG] (\d+[smhdw]|never)  \S", l) for m in out for l in m.split("\n") if not l.startswith("STATREPs")),
+       "...each line one person: letter, age, then the name", out)
     L.lxmf_owners = lambda: set()
     lx = await L.handle_lxmf(None, {"id": 0, "peer": "c" * 32, "text": "statreps all", "name": "Sid_p"})
     rows = lx.split("\n")
-    body = [r_ for r_ in rows[1:] if r_[:3] in ("R  ", "Y  ", "G  ")]
-    ok(rows[0].startswith("STATREPs") and len(body) >= 15 and "\t" not in lx and "\U0001F7E2" not in lx,
-       "statreps over LXMF: one message, one person per line, plain text (no tabs, no emoji)", rows[:4])
-    import re
-    starts = {re.match(r"^[RYG]  .*? (\d+[smhdw]|never)  ", r_).end() for r_ in body}  # where the words begin
-    ok(len(starts) == 1, "...names and ages padded with spaces so the words line up", rows[1:5])
+    body = rows[1:]
+    mesh = [l for m in out for l in m.split("\n")]
+    ok(rows[0].startswith("STATREPs") and len(body) >= 15 and "\t" not in lx and "\U0001F7E2" not in lx
+       and sorted(body) == sorted(l for l in mesh if not l.startswith("STATREPs")),
+       "statreps over LXMF: one message, the same lines as by radio", rows[:4])
     long = "st y " + "x" * 58; await dm(BOB, long)
     lx = await L.handle_lxmf(None, {"id": 0, "peer": "c" * 32, "text": "statreps", "name": "Sid_p"})
-    ok("x" * 58 in lx and "Y  Bob" in lx, "...yellow as Y, and nobody's words are cut", ascii(lx[:200]))
+    ok("x" * 58 in lx and re.search(r"Y \d+[smhd]  Bob", lx), "...yellow as Y, and nobody's words are cut", ascii(lx[:200]))
     await dm(BOB, "ok")
     for i in range(12):
         L.db.state.execute("DELETE FROM statreps WHERE user_id = (SELECT id FROM users WHERE pubkey = ?)", (f"{i:02d}" * 32,))

@@ -950,7 +950,7 @@ now); `statrep 1y 4r 5g` (answers by question number: 1 overall, 4 power,
 | `statreps` | how many are red, yellow, green, and who's red or yellow, with their few words |
 | `statreps all` | the greens listed too |
 
-Each person is on their own line. By radio a message holds two or three of them; over Sideband the whole list comes in one message, with the names and times spaced out so the columns line up.
+Each person is on their own line. By radio a message holds two or three of them; over Sideband the whole list comes in one message, the same lines. Each line is the colour letter, how long ago, then the name and their words, for example `Y 2h  Ann KA0XYZ: no water`.
 | `statrep NAME` | that person's current status |
 | `statrep me` | yours, with all your details and where you sent it from |
 | `me` | your profile, and your current STATREP at the end |

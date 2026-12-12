@@ -689,20 +689,17 @@ def _bad_cats(d: dict, labels: dict) -> str:
 
 def summary(db, show_green: bool = False, lxmf: bool = False) -> list[str]:
     """statreps: counts, then reds and yellows (and greens with all), one
-    person per item. lxmf: columns lined up with spaces (Sideband shows no
-    tabs or coloured emoji); otherwise compact (MeshCore counts bytes)."""
+    person per item: letter and age first (about the same width on every
+    line, so the names start together even in Sideband's proportional
+    font), then the name and the words. The same on MeshCore and LXMF
+    (lxmf is kept for callers; the listener packs the lines differently)."""
     cur = current(db)
     have = {d["user_id"] for d in cur}
     none = [u for u in expected(db) if u not in have]
     n = {c: sum(1 for d in cur if d["overall"] == c) for c in GYR}
     head = f"STATREPs ({db.get_int('statrep', 'current_days', 7)}d): R{n['R']} Y{n['Y']} G{n['G']} none{len(none)}"
-    shown = [d for d in cur if show_green or d["overall"] != "G"]
-    if lxmf:
-        wn = max((len(d["label"]) for d in shown), default=0)
-        wa = max((len(age(d["at"])) for d in shown), default=0)
-        items = [f"{d['overall']}  {d['label']:<{wn}}  {age(d['at']):>{wa}}  {d['text']}" for d in shown]
-    else:
-        items = [f"{d['overall']} {d['label']} {age(d['at'])}: {d['text']}" for d in shown]
+    items = [f"{d['overall']} {age(d['at'])}  {d['label']}: {d['text']}"
+             for d in cur if show_green or d["overall"] != "G"]
     return [head] + items
 
 

@@ -261,9 +261,9 @@ CMDS = {
                  "and yellows with their few words. <b>all</b> lists the greens too. <b>missing</b> (owners and "
                  "the statrep tag): who hasn't reported (since the call, if one is open). In a federation group "
                  "it covers reports filed on every bot of the group. One person per line: by radio two or three "
-                 "lines in each message; over Sideband (LXMF) the whole list in one message, the names and ages "
-                 "padded with spaces so the columns line up.",
-                 [("statreps", "STATREPs (7d): R1 Y2 G5 none3 / R Bob 2h: tree on house / Y Ann 1d: no water"),
+                 "lines in each message; over Sideband (LXMF) the whole list in one message. Each line: the "
+                 "colour letter, how long ago, then the name and the words.",
+                 [("statreps", "STATREPs (7d): R1 Y2 G5 none3 / R 2h  Bob: tree on house / Y 1d  Ann: no water"),
                   ("statreps missing", "Not since the call: / Carol (last 8d) / Dan (never)")],
                  "In the examples, / is a new line."),
 
