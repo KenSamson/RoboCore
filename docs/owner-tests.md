@@ -340,5 +340,5 @@ Built 2026-12-10; only the suites have tried them.
 | [x] | you | web System page on One | "in group RoboCore-Fed0", Two ✅ RoboCore-Fed0, no change form (peers exist) |
 | [x] | you | Sideband to **Two**: `where RadioManAlpha` (your radio is heard only by One) | your radio's place `via One` (within 30 min of One hearing you), `N km away at D degrees` from your phone |
 | [ ] | you | `peer places Two off` on One, advert from your radio, wait 30 min, `where RadioManAlpha` to Two | Two still shows the older place (none new taken); `peer places Two on` again |
-| [ ] | you | `statreps all` from Sideband | one message: the counts, then one person per line with a coloured dot; name, age and words spaced by tabs (if the tabs look bad, ask for ` · ` instead) |
+| [ ] | you | `statreps all` from Sideband | one message: the counts, then one person per line, letter, name, age and words in lined-up columns (dots and tabs tried first: Sideband showed neither) |
 | [ ] | you | `statreps all` by radio | each person on their own line, two or three per message, nothing cut off |

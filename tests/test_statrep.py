@@ -104,12 +104,15 @@ async def main():
     L.lxmf_owners = lambda: set()
     lx = await L.handle_lxmf(None, {"id": 0, "peer": "c" * 32, "text": "statreps all", "name": "Sid_p"})
     rows = lx.split("\n")
-    ok(rows[0].startswith("STATREPs") and len(rows) >= 15 and all(r_.count("\t") == 3 for r_ in rows[1:] if not r_.startswith("You ")),
-       "statreps over LXMF: one message, one person per line, tab-separated fields", ascii(rows[:4]))
-    ok("\U0001F7E2\tBob" in lx and "G Bob" not in lx, "...a coloured dot instead of the letter", ascii(rows[:4]))
+    body = [r_ for r_ in rows[1:] if r_[:3] in ("R  ", "Y  ", "G  ")]
+    ok(rows[0].startswith("STATREPs") and len(body) >= 15 and "\t" not in lx and "\U0001F7E2" not in lx,
+       "statreps over LXMF: one message, one person per line, plain text (no tabs, no emoji)", rows[:4])
+    import re
+    starts = {re.match(r"^[RYG]  .*? (\d+[smhdw]|never)  ", r_).end() for r_ in body}  # where the words begin
+    ok(len(starts) == 1, "...names and ages padded with spaces so the words line up", rows[1:5])
     long = "st y " + "x" * 58; await dm(BOB, long)
     lx = await L.handle_lxmf(None, {"id": 0, "peer": "c" * 32, "text": "statreps", "name": "Sid_p"})
-    ok("x" * 58 in lx and "\U0001F7E1\tBob" in lx, "...yellow dot, and nobody's words are cut", ascii(lx[:200]))
+    ok("x" * 58 in lx and "Y  Bob" in lx, "...yellow as Y, and nobody's words are cut", ascii(lx[:200]))
     await dm(BOB, "ok")
     for i in range(12):
         L.db.state.execute("DELETE FROM statreps WHERE user_id = (SELECT id FROM users WHERE pubkey = ?)", (f"{i:02d}" * 32,))
