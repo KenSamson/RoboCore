@@ -70,7 +70,6 @@ def away(lat1, lon1, lat2, lon2) -> str:
 
 # --- spec 26: every distance is from the one asking, in the group's units ---
 
-CLOSE_KM = {"km": 0.05, "mi": 0.0457}   # 50 m / 50 yd: GPS noise, no heading
 KM_PER_MI = 1.609344
 
 
@@ -80,14 +79,22 @@ def units(db) -> str:
     return "mi" if u in ("mi", "mile", "miles") else "km"
 
 
+def dist_text(km: float, unit: str = "km") -> str:
+    """'2.3 km' / '350 m' (under 1 km), or '1.4 mi' / '120 yd' (under 0.1 mi)."""
+    if unit == "mi":
+        mi = km / KM_PER_MI
+        return f"{mi:.1f} mi" if mi >= 0.1 else f"{round(mi * 1760)} yd"
+    return f"{km:.1f} km" if km >= 1 else f"{round(km * 1000)} m"
+
+
 def leg(me: dict, them: dict, unit: str = "km") -> str:
-    """'2.3 km at 205 deg SW' from me to them, or 'within 50 m of you'."""
-    km = km_between(me["lat"], me["lon"], them["lat"], them["lon"])
-    if km < CLOSE_KM.get(unit, 0.05):
-        return "within 50 yd of you" if unit == "mi" else "within 50 m of you"
+    """'2.3 km at 205 deg SW' from me to them; always with the heading, even
+    close by ('30 m at 268 deg W'; owner 2026-12-12: a heading on every
+    distance between two devices)."""
     a = (me["lat"], me["lon"], them["lat"], them["lon"])
-    d = f"{km / KM_PER_MI:.1f} mi" if unit == "mi" else f"{km:.1f} km"
-    return f"{d} at {degrees(*a)} deg {bearing(*a)}"
+    if (a[0], a[1]) == (a[2], a[3]):
+        return "same place as you"   # e.g. yourself: no direction at all
+    return f"{dist_text(km_between(*a), unit)} at {degrees(*a)} deg {bearing(*a)}"
 
 
 def fmt_age(ts, now: float | None = None) -> str:

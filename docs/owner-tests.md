@@ -363,7 +363,7 @@ both are owners, so both have the searchteam tag.
 | [ ] | you | radio: `share location searchteam`, then `share location` | `Location sharing: searchteam. ...` both times; web Profile shows "the search team" |
 | [ ] | you | Sideband (telemetry on): `where RadioManAlpha` to One | `RadioManAlpha: N.N km at D deg X | radio ... | grid lat,long | you: phone Nm ago | asking their radio...`, then `RadioManAlpha now: ... | grid | alt ... | batt ...` |
 | [ ] | you | the same to **Two** and to **Zero** | the same first line (`via One` as their device, or radio); no "can't ask" missing pieces; no distance from any bot |
-| [ ] | you | radio and phone side by side: Sideband `where RadioManAlpha` | `within 50 m of you`, no heading |
+| [ ] | you | radio and phone side by side: Sideband `where RadioManAlpha` | `NN m at D deg X` (metres, with a heading; was 'within 50 m' until the owner's change) |
 | [ ] | you | radio: `where` | `You: radio advert ... | grid lat,long | asking your radio...`, then `Telemetry: lat,long alt ... | batt ...` (no "km from me") |
 | [ ] | you | radio: `where bot`, `where Two`, `where Zero`; Sideband: `where One` | One: distance and heading from you; Two and Zero: `no position (no radio)` |
 | [ ] | you | `set_config.py places units mi` on One (ask the assistant), then `where RadioManAlpha` on Two | miles (`1.4 mi at ...`), on every bot within a minute; set back to km |

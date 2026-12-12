@@ -96,7 +96,7 @@ CMDS = {
                ("(then)", "Bob now: 2.4 km at 207 deg SW | JN55ab | alt 262m | batt 4.13V"),
                ("where bot", "One: 0.4 km at 92 deg E | radio 2h ago | JN55ab 45.05000,10.05000 | you: phone 3m ago")],
               "Your position: your radio's adverts or telemetry, or Sideband's telemetry (location), whichever "
-              "is newest for the device you asked from. Under 50 m: 'within 50 m of you', no heading. "
+              "is newest for the device you asked from. Under 1 km in metres ('30 m at 268 deg W'), always with the heading. "
               "Distances in km or miles (<font face='Courier'>[places] units</font>, group-wide). "
               "Locations are private: <font face='Courier'>where NAME</font> works only if they "
               "<font face='Courier'>share location everyone</font>, or <font face='Courier'>searchteam</font> and you have "

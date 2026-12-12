@@ -2121,9 +2121,13 @@ RadioManAlpha: 2.3 km at 205 deg SW | radio 12m ago | JN55ab 45.05000,10.05000 |
 - `you: phone 3m ago`: which of your positions it was measured from.
   When yours is old (over an hour) it says so: `you: radio advert
   3h ago (old)`.
-- **Close together** (under 50 m): `within 50 m of you`, no heading (at
-  that range GPS noise makes the heading meaningless; the owner's phone
-  and radio side by side showed "0.0 km at 268 degrees").
+- **Close together**: ~~under 50 m, `within 50 m of you`, no heading~~.
+  Changed by the owner 2026-12-12 after trying it ("add a heading to all
+  of those results where we are measuring the distance from one
+  phone/radio to another"): **always a heading**; under 1 km in metres
+  (`30 m at 268 deg W`), under 0.1 mi in yards. Only the very same spot
+  (e.g. `where` yourself by name) says `same place as you`. At a few
+  metres GPS noise can swing the heading; it's shown anyway.
 - **No position for you**: their place without distance, and how to fix
   it: `| no position for you: turn on Sideband telemetry` (or `send an
   advert with your location`, by radio).
@@ -2168,8 +2172,8 @@ line.
 ### 26.6 Units
 
 A group setting `[places] units`: `km` (the default) or `mi` (miles and
-tenths: `1.4 mi at 205 deg SW`). The "within 50 m" rule becomes "within
-50 yd" in miles. It's in `groupsettings.GROUP`, so it is the same on
+tenths: `1.4 mi at 205 deg SW`; under 0.1 mi in yards: `120 yd at 30 deg
+NE`). It's in `groupsettings.GROUP`, so it is the same on
 every bot of the group and changes reach the others by themselves. It
 applies everywhere a distance is shown: `where`, `where bot`, and the
 web pages (26.7).
@@ -2182,7 +2186,7 @@ web pages (26.7).
   are from **the signed-in person** (the newest position of the mesh
   identity their web account belongs to, any device of theirs the bot
   knows), not from the bot. Same format and units as `where`
-  (`2.3 km at 205 deg SW`), with "within 50 m" for close ones. When the
+  (`2.3 km at 205 deg SW`, `30 m at 268 deg W` close by). When the
   bot has no position for the signed-in person, the column shows the
   grid only, and a note at the top says how to get one (Sideband
   telemetry, or a radio advert with location). Signed-out and outside

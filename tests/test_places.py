@@ -109,8 +109,10 @@ async def main():
     ok(places.leg(A, B) == "3.5 km at 199 deg S" and places.leg(A, B, "mi") == "2.2 mi at 199 deg S",
        "leg: 'N km at D deg X', miles and tenths", places.leg(A, B, "mi"))
     near = {"lat": 45.0003, "lon": 10.0}   # ~33 m
-    ok(places.leg(A, near) == "within 50 m of you" and places.leg(A, near, "mi") == "within 50 yd of you"
-       and places.leg(A, {"lat": 45.0006, "lon": 10.0}) != "within 50 m of you", "under 50 m (50 yd): no heading", places.leg(A, near))
+    ok(places.leg(A, near) == "33 m at 0 deg N" and places.leg(A, near, "mi") == "36 yd at 0 deg N"
+       and places.leg(A, {"lat": 45.0, "lon": 10.0063}) == "495 m at 90 deg E" and places.leg(A, {"lat": 45.0, "lon": 10.0127}, "mi") == "0.6 mi at 90 deg E",
+       "close by: metres (yards in mi) and always a heading (owner 2026-12-12)", places.leg(A, near))
+    ok(places.leg(A, dict(A)) == "same place as you", "the very same spot: no heading to give")
     now = time.time()
     ok(places.fmt_age(now - 300, now) == "5m ago" and places.fmt_age(now - 3 * 3600, now) == "3h ago"
        and re.fullmatch(r"\d\d-\d\d \d\d:\d\d", places.fmt_age(now - 3 * 86400, now)), "ages: 5m ago, 3h ago, from 2 days the date",
@@ -175,10 +177,10 @@ async def main():
     ok("| you: radio advert 3h ago (old) |" in r, "your position over an hour old: says so", r)
     places.record(db, okey, 45.0502, 10.0501, "telemetry")
     r, _ = await dm("Owner", "where Bob", wait=2.5)
-    ok(r.startswith("Bob: within 50 m of you | radio "), "close together: within 50 m, no heading", r)
+    ok(re.match(r"Bob: \d+ m at \d+ deg [NESW]+ \| radio ", r), "close together: metres, with the heading", r)
     db.set("places", "units", "mi", "t")
     r, _ = await dm("Owner", "where Bob", wait=2.5)
-    ok(r.startswith("Bob: within 50 yd of you"), "...in miles: 50 yd", r)
+    ok(re.match(r"Bob: \d+ yd at \d+ deg [NESW]+", r), "...in miles: yards, with the heading", r)
     places.record(db, okey, 45.0, 10.0, "telemetry")
     r, m = await dm("Owner", "where Bob", wait=2.5)
     ok(re.match(r"Bob: \d+\.\d mi at \d+ deg", r) and any(re.match(r"Bob now: \d+\.\d mi at", t_) for t_ in got("Owner", m)),
@@ -224,7 +226,7 @@ async def main():
     r, _ = await dm("Bob", "where bot")
     ok(re.match(r"One: \d+\.\d km at \d+ deg [NESW]+ \| radio \dm ago \| " + places.grid(*HOME) + r" 45\.00000,10\.00000 \| you: radio \dm ago$", r),
        "where bot: this bot's radio position measured from you (users too)", r)
-    r, _ = await dm("Owner", "where one"); ok(r.startswith("One: within 50 m of you | radio"), "where One (any case): the same, close by", r)
+    r, _ = await dm("Owner", "where one"); ok(r.startswith("One: same place as you | radio"), "where One (any case): the same (here at the very spot)", r)
     r, _ = await dm("Owner", "where Two"); ok(r == "Two: no position (no radio)", "a bot without a radio", r)
     ok(places.note_bot(db, "Two", 45.1, 10.1) and not places.note_bot(db, "Two", 45.1003, 10.1)
        and places.note_bot(db, "Two", 45.2, 10.1), "[places] bot_<tag>: written when moved more than same_m", db.get("places", "bot_two"))
@@ -278,7 +280,7 @@ async def main():
        "owner on Sideband: measured from their phone (the identity that asked)", r)
     ok(any(re.match(r"Bob now: \d\.\d km at \d+ deg", t_) for t_ in later), "...and Bob's radio's live fix comes back on Sideband, from your phone", later[-1:])
     r, _ = await lx("where Ken_p")
-    ok(r.startswith("Ken_p: within 50 m of you | phone"), "where yourself by name: always allowed", r)
+    ok(r.startswith("Ken_p: same place as you | phone"), "where yourself by name: always allowed", r)
     # a bot without its radio (like Two): Bob is known from the users table, not
     # mistaken for a Sideband name that starts with his (Bob_p)
     L.engine.user_id("lxmf:" + "b" * 32, "Bob_p")

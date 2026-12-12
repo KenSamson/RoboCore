@@ -82,8 +82,8 @@ domain stays out of git).
 - **Version 1.0.0** (tag `v1.0.0`, 2026-12-11) plus: landing page and
   news (spec §25, schema v28), the LXMF 'sending' fix, spec §26, FAQ on
   channels. Last commit at handoff: see `git log` (99beb69 and this one).
-- **Tests:** 1342 cases full (`python tests/run_tests.py --full`, ~3 min),
-  1321 regression (default, ~2 min), all passing at the last run.
+- **Tests:** 1343 cases full (`python tests/run_tests.py --full`, ~3 min),
+  1322 regression (default, ~2 min), all passing at the last run.
 - **All three bots:** listener, robocore-lxmf, robocore-web, rnsd active;
   schema 28; `group_digest.py` identical on all three (every area:
   people, profiles, statreps, rooms, news, settings, web accounts,
@@ -226,7 +226,7 @@ Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
 **Test without airtime first: `python tests/run_tests.py`** (regression
-tier, 1321 cases, about 2 min; `--full` = all 1342; `--changed` = only the suites for what changed (git), about 2½ min: before
+tier, 1322 cases, about 2 min; `--full` = all 1343; `--changed` = only the suites for what changed (git), about 2½ min: before
 schema/federation changes, releases, or when the owner asks; tiers in
 `tests/tier.py` and the testing guide; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in

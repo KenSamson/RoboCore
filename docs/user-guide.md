@@ -1188,8 +1188,9 @@ Bob now: 2.4 km at 207 deg SW | JN55ab | alt 262m | batt 4.13V
 ```
 
 - `2.3 km at 205 deg SW`: straight line, degrees from true north as on a
-  map (a hand compass differs by the local declination). Under 50 m it
-  says `within 50 m of you`, with no heading.
+  map (a hand compass differs by the local declination). Under 1 km
+  it's in metres (`30 m at 268 deg W`; yards in miles), always with the
+  heading; at a few metres GPS jitter can swing it.
 - `radio 12m ago`: which of their devices it came from (*radio*, *radio
   advert*, *phone*, or *via Two* when another bot heard them) and when.
   From 2 days on it gives the date: `12-10 14:05`.
