@@ -1,7 +1,6 @@
 # RoboCore — notes for an AI assistant
 
-Read this first, then [HANDOFF.md](HANDOFF.md) (current state, code map,
-settings, what's verified, what's next). [SESSION_NOTES.md](SESSION_NOTES.md)
+Read this first, then **[HANDOFF.md](HANDOFF.md) §0 "Start here"** (where everything is, what to read in what order, current state, what's open, how the owner works), then the rest of HANDOFF as a reference (code map, settings, how things work). [SESSION_NOTES.md](SESSION_NOTES.md)
 is the full history (timeline, learnings, commits) — search it as needed.
 [README.md](README.md) is usage; [docs/user-guide.md](docs/user-guide.md)
 is for the people using the bot ([docs/rooms-quick-guide.md](docs/rooms-quick-guide.md) is the one-page rooms version); [docs/robocore-spec.md](docs/robocore-spec.md)
@@ -16,9 +15,9 @@ owner confirms.
 Spec §26 is the design for **`where` from you to them** (no distances from a bot; `where bot`; km/mi; approved, build later).
 Spec §25 is the **landing page and news** (built 2026-12-12: `news.py`, schema v28; `/` is the landing page, the old home is `/bot`).
 Spec §24 is the design for **linked identities** (one person with a radio and Sideband; sending to the device heard last; not built, owner: don't build yet).
-Spec §23 is the design for **one system per federation group** (people, profiles, STATREPs, rooms, web logins shared by every bot; build plan backlog B3).
-Spec §22 is the design for the web screens, profiles and STATREP (not
-built; the owner signs off the field lists first).
+Spec §23 is **one system per federation group** (people, profiles, STATREPs, rooms, web logins shared by every bot; built as backlog B3 F0-F9, v1.0.0).
+Spec §22 is the design for the web screens, profiles and STATREP (mostly
+built as W1-W7 and T1-T4; see HANDOFF §4 `web/`).
 [docs/cloudflare-setup.md](docs/cloudflare-setup.md) is how the owner opens One's web pages to the internet (Cloudflare Tunnel; only One; the domain stays out of git).
 [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) is the plan for
 off-site backups to Mega (future work, not built).

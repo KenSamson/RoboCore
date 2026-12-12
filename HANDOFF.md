@@ -1,21 +1,154 @@
-# RoboCore — handoff (state as of 2026-12-11, ~23:30 CST)
+# RoboCore — handoff (state as of 2026-12-12, midday CST)
 
-**Version 1.0.0** released 2026-12-11 (tag `v1.0.0`; B3 federation as one system done). Three bots in group **RoboCore-Fed0**: **One** (Pi Zero 2 W, the only radio), **Two** (Pi Zero 2 W) and **Zero** (Pi 5), both LXMF only until radios arrive. All three are on the internet through their own Cloudflare tunnels (public `one.` / `two.` / `zero.`, owners' `-admin` addresses). Health check 2026-12-11 23:05: 0 problems on all three, `group_digest.py` identical.
+## 0. Start here (new AI session)
 
-**Switched on for the owner's testing (2026-12-11); ask before changing, and remind the owner they're on:**
-- `[web] outside_anonymous yes` on all three: signed-out STATREPs from outside (capped 30/day/bot). A test one from "RadioWomanAlpha" exists.
-- `[web] outside_detail` (default on): signed-in owners and the `statrep` tag see the full STATREP pages on the public address. The owner is checking whether anything there is too sensitive.
-- RadioManAlpha and RadioManAlpha_p are tagged `statrep` (for that test).
+This section is the whole briefing. The rest of this file (§1 onward) is
+the reference map; parts of §7-§8 are history from before federation
+(marked below).
 
-**Recent (2026-12-11, evening):** `statreps` one person per line, the same on MeshCore and Sideband; owner never labelled guest; web codes across the group; owner notices from radio-less bots go through One (`[Zero] ...`); Talk pages newest first with the post box on top; license class Advanced. **Built 2026-12-12 (overnight, owner asleep; for the owner to try):** the **landing page and news** (spec §25): `/` is the group's front page, the old home is `/bot`, Owner → 📰 News and info, `news` / `news N`, schema v28, group-wide. **Designed, not built:** linked identities (spec §24, last heard). **Watch:** Two's Wi-Fi chip hiccups (backlog).
+### 0.1 Where the project is
 
-Start here when picking the project up in a new session. It says what
-exists, where it runs, how to work on it safely, what's verified, and
-what's next. Details live in the linked docs; this page is the map.
+| | |
+|---|---|
+| **Project folder (PC)** | `C:\Users\ka0pi\Documents\Dev\RoboCore-1` (Windows 11; PowerShell is the main shell, Git Bash also there; `gh` works only in PowerShell) |
+| GitHub | https://github.com/KenSamson/RoboCore, **public**, branch `main` (the Pis pull from it) |
+| RoboCore-One | Pi Zero 2 W, **the only radio** (MeshCore on `/dev/ttyACM0`). `ssh -n -o BatchMode=yes radiomanalpha@RoboCore-One.local` (LAN 192.168.216.59) |
+| RoboCore-Two | Pi Zero 2 W, no radio (LXMF only). `RoboCore-Two.local` often doesn't resolve from the PC: use `ssh -n -o BatchMode=yes -o HostKeyAlias=RoboCore-Two.local radiomanalpha@192.168.216.84` |
+| RoboCore-Zero | Pi 5, 16 GB, NVMe, no radio. `ssh -n -o BatchMode=yes radiomanalpha@192.168.216.82` (the IP; `.local` is unreliable). Has full sudo (say before installing/changing system settings/rebooting) |
+| On each Pi | checkout `~/RoboCore`, venv `~/RoboCore/.venv`, DBs `data/robocore.db` (state, schema **v28**) and `data/robocore-log.db` (log, v3), logs in `logs/` |
 
-**New AI session?** Read this, then [CLAUDE.md](CLAUDE.md) (access and rules).
-[SESSION_NOTES.md](SESSION_NOTES.md) is the full history (timeline,
-learnings, commit list) — look things up there, no need to read it all.
+All three are in federation group **RoboCore-Fed0** and on the internet
+through their own Cloudflare tunnels (public and `-admin` addresses; the
+domain stays out of git).
+
+### 0.2 What to read, in this order
+
+1. **[CLAUDE.md](CLAUDE.md)** (loaded automatically): access, rules,
+   gotchas, the normal change → test → deploy workflow. Its "Rules /
+   gotchas" list is the most important part; each one bit us once.
+2. **This §0** (state, what's switched on, what's open, how the owner
+   works).
+3. **[docs/system-overview.md](docs/system-overview.md)**: the big picture
+   (MeshCore + LXMF + three bots, who delivers what) and the **FAQ**
+   (§8: identity, web accounts, what's shared, channels vs rooms...).
+   Read it all; it's the quickest way to the mental model.
+4. **[docs/backlog.md](docs/backlog.md)**: everything asked for and not
+   built. New asks go there.
+5. **[docs/owner-tests.md](docs/owner-tests.md)**: what the owner still has
+   to try on air / Sideband / browser. Add a row for anything new that
+   only the suites cover.
+6. **[docs/testing-guide.md](docs/testing-guide.md)** before running or
+   adding tests (counts and suite table must stay current).
+7. Skim **§1-§6 and §11-§15 of this file**: code map (§4), settings (§5),
+   and how rooms, relay, contacts, LXMF and federation work.
+8. **Only for the task at hand:**
+   - [docs/robocore-spec.md](docs/robocore-spec.md): §22 web screens,
+     §23 one system per group (built: v1.0.0), §24 linked identities
+     (design, **don't build**), §25 landing page and news (built),
+     **§26 `where` from you to them (approved, build later)**.
+   - [docs/federation-build.md](docs/federation-build.md) before touching
+     federation (add to its log as you go).
+   - [docs/user-guide.md](docs/user-guide.md) when users see the change
+     (and [docs/rooms-quick-guide.md](docs/rooms-quick-guide.md)).
+   - `docs/make_command_reference.py` when a mesh command changes (rebuild
+     `docs/RoboCore-commands.pdf`); `docs/make_overview_pdf.py` when the
+     overview or FAQ changes (keep its FAQ list the same as the .md).
+   - [docs/cloudflare-setup.md](docs/cloudflare-setup.md),
+     [docs/new-pi-setup.md](docs/new-pi-setup.md),
+     [docs/rebuild-a-bot.md](docs/rebuild-a-bot.md),
+     [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) for Pi work.
+   - [SESSION_NOTES.md](SESSION_NOTES.md): full history and commit list;
+     search it (e.g. for a feature name), don't read it all.
+9. The assistant's memory file (`MEMORY.md` in the Claude project folder,
+   loaded automatically): run test suites visibly in a Terminal tab.
+
+### 0.3 State (checked 2026-12-12 morning)
+
+- **Version 1.0.0** (tag `v1.0.0`, 2026-12-11) plus: landing page and
+  news (spec §25, schema v28), the LXMF 'sending' fix, spec §26, FAQ on
+  channels. Last commit at handoff: see `git log` (99beb69 and this one).
+- **Tests:** 1288 cases full (`python tests/run_tests.py --full`, ~3 min),
+  1267 regression (default, ~2 min), all passing at the last run.
+- **All three bots:** listener, robocore-lxmf, robocore-web, rnsd active;
+  schema 28; `group_digest.py` identical on all three (every area:
+  people, profiles, statreps, rooms, news, settings, web accounts,
+  heard); no LXMF rows stuck 'sending'; `check_live.sh` 0 problems (Two
+  and Zero only warn "no radio").
+- **Backups 2026-12-12:** 03:30 every bot backed up (integrity ok), 03:35
+  copies between Pis ok (One → Two and Zero, Two → Zero, Zero → Two),
+  04:00 Zero uploaded all three to Mega (encrypted, checked, 3 kept each).
+- **The owner's first news post** "Web site live!" (from the web) is on
+  all three bots.
+
+### 0.4 Switched on for the owner's testing (remind them; ask before changing)
+
+- `[web] outside_anonymous yes` on all three: signed-out STATREPs from
+  outside (capped 30/day/bot). A test one from "RadioWomanAlpha" exists.
+- `[web] outside_detail` (default on): signed-in owners and the
+  `statrep` tag see full STATREP pages on the public address.
+- RadioManAlpha and RadioManAlpha_p are tagged `statrep`.
+
+### 0.5 Open: waiting on the owner or decided "later"
+
+- **Owner to try** (owner-tests.md): news (owner News page, `news` /
+  `news N` by radio and Sideband, room push, edit/delete reaching
+  peers); statreps by radio; tagged sign-in on the public address; Talk
+  order; plus the older rows needing a second person ("Bob").
+- **Build later (approved):** spec §26 `where` from you to them (no
+  distances from a bot; `where bot` / `where One`; `[places] units` km
+  default or mi, group setting; web Seen/person pages measure from the
+  signed-in person). In backlog "Asked, after federation".
+- **Don't build:** spec §24 linked identities (owner: "do not build it
+  yet"). RadioManAlpha (radio) and RadioManAlpha_p (Sideband) stay two
+  people.
+- **Not built from §25:** net control posting news (§25.4).
+- **Backlog:** F10 health module; web codes for people without a radio;
+  logs in RAM on SD-card Pis; and the rest of docs/backlog.md.
+- **Hardware:** radios for Two and Zero (when one arrives: plug in, stop
+  the listener, `setup_radio.py --name ...`, start it, then channels;
+  docs/new-pi-setup.md).
+- **Watch:** Two's Wi-Fi chip hiccups (brcmfmac errors).
+- **Zero's full sudo** stays until the owner says to remove it.
+
+### 0.6 How the owner works (follow this)
+
+- Plain, short answers; they read on a phone sometimes. Use they/them.
+- New features: they often say "write a spec", review it here, then
+  "approve, build later" or "build it". Specs go in robocore-spec.md
+  as a new § with the owner's decisions recorded; asks go in the
+  backlog. Don't build a spec that isn't approved.
+- When they say "I'm going to bed, resolve issues on your own": build,
+  test (`--full` for schema/federation), deploy, verify live on all
+  three, update the docs, and leave a clear morning summary.
+- After a build: update SESSION_NOTES (timeline + commit list),
+  HANDOFF, user guide, owner-tests, testing-guide counts, and the PDFs
+  when commands or the overview change (CLAUDE.md workflow steps 6-8).
+- Deploy order after a schema change, on each Pi: listener (it migrates,
+  and sends an advert: batch restarts), wait for the new schema, then
+  robocore-lxmf, then robocore-web.
+- Run test suites visibly in a Terminal tab so they can watch.
+- Never print secrets (keys, `secrets/`, backup folders, rclone.conf,
+  cloudflared certs/tokens), never put the domain, LXMF addresses,
+  Wi-Fi or exact coordinates in git; never type their passwords.
+
+### 0.7 Learned in the last sessions (also in CLAUDE.md)
+
+- **Federation is pull-based:** a change reaches peers when their SYNC
+  heartbeat (10 min) shows they lack it, usually under a minute after a
+  change in practice. `group_digest.py` leaves out changes younger than
+  5 min, so digests differ briefly after a change: wait and rerun.
+- **Restarting robocore-lxmf right after the listener queued federation
+  messages** used to leave them 'sending' and stall that bot for up to
+  an hour; fixed 2026-12-12 (resent at start and every 10 min). After a
+  deploy, still check `lxmf_queue` for old 'sending' rows.
+- **Windows console is cp1252:** ad-hoc Python printing emoji needs
+  `PYTHONIOENCODING=utf-8`; test labels stay ASCII.
+- **Scripts changing people data** outside the listener call
+  `people.share_from(db)` first.
+- **`where` today** measures from the bot's radio as well as from the
+  asker; radio-less bots give no heading. Spec §26 replaces this.
+- **Channels are per radio** (never reach Sideband, never shared by the
+  group); rooms are the group-wide, both-networks way. See the FAQ.
 
 ---
 
@@ -49,16 +182,13 @@ extending MeshCore *through the bot*, never by bridging packets.
 | GitHub | https://github.com/KenSamson/RoboCore — **public**, branch `main` |
 | Dev PC | Windows 11, repo at `C:\Users\ka0pi\Documents\Dev\RoboCore-1` |
 | Pi | `ssh radiomanalpha@RoboCore-One.local` (key auth from the PC); checkout `~/RoboCore`, venv `~/RoboCore/.venv` |
-| Second Pi | **RoboCore-Two** (`RoboCore-Two.local`, 192.168.216.84): no radio yet. Code, venv, DBs (`[bot] tag` R2), backup cron, rnsd (10 interfaces up), sudo rules, logrotate, persistent journal done; listener **running without a radio** since 21:00 (LXMF commands work; radio commands say it isn't connected); **LXMF bot `robocore-lxmf` running** (its own address). `check_setup.sh`: only the radio missing. **Federation peer of RoboCore-One** since 22:07 (§15). Next: plug in the radio (the listener connects by itself) → `setup_radio.py` (listener stopped) → channels ([docs/new-pi-setup.md](docs/new-pi-setup.md) steps 5, 10–12) |
+| Second and third Pi | **RoboCore-Two** (Pi Zero 2 W) and **RoboCore-Zero** (Pi 5): no radios yet; listener runs without a radio (LXMF commands work), robocore-lxmf and robocore-web running, peers of One in group RoboCore-Fed0. How to reach them: §0.1. When a radio arrives: plug it in (the listener connects by itself) → `setup_radio.py` (listener stopped) → channels ([docs/new-pi-setup.md](docs/new-pi-setup.md) steps 5, 10–12) |
 | Radio | `/dev/ttyACM0`, node **RoboCore-One**, 910.525 MHz / BW 62.5 kHz / SF7 / CR5 / 20 dBm |
-| Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off), `robocore-lxmf` (the LXMF bot, after rnsd; on both Pis) — all enabled at boot |
-| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms + LXMF queue + federation tables, schema v9), `~/RoboCore/data/robocore-log.db` (event log, schema v2, FTS5) — mode 600, gitignored |
+| Services | `robocore-listener` (the bot), `rnsd` (Reticulum, transport off), `robocore-lxmf` (the LXMF bot, after rnsd), `robocore-web` (the web pages, Gunicorn on 8080), `cloudflared` (the tunnel) — on all three Pis, enabled at boot |
+| Databases | `~/RoboCore/data/robocore.db` (state + settings + DM queue + rooms + LXMF queue + federation and group tables + news, **schema v28**), `~/RoboCore/data/robocore-log.db` (event log, schema v3, FTS5) — mode 600, gitignored |
 | Text logs | `~/RoboCore/logs/listener.log` (runtime), `logs/messages.log` (TSV, still written while `[logging] tsv = yes`), `logs/backup.log` |
-| Backups | `~/RoboCore/backups/<date-time>/`, nightly 03:30 (user crontab, `# robocore-backup`), newest 30 kept. **Off-Pi copy** at 03:35 to RoboCore-Two `~/RoboCore-One-backups/` (`copy_backups.sh`; One's key `~/.ssh/robocore_backup` is locked on Two to `rrsync -wo -no-del -no-overwrite` on that folder); Two prunes to 60 at 03:50. All in `logs/backup.log` on each Pi |
+| Backups | Each Pi: `~/RoboCore/backups/<date-time>/` nightly 03:30 (`backup_db.py --keep 30`, includes `secrets/`: never print). 03:35 copies: One → Two and Zero, Two → Zero, Zero → Two (`copy_backups.sh`, write-only keys via `rrsync`); receivers prune to 60 at 03:50. 04:00 Zero uploads every bot's newest to Mega, encrypted (`cloud_backup.sh`; never print rclone.conf). All in `logs/backup.log` |
 | System journal | **Persistent since 2026-12-09 18:57** (`/var/log/journal`, capped at 200 MB). Raspberry Pi OS sets `Storage=volatile` in `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`; overridden by `/etc/systemd/journald.conf.d/50-robocore-persistent.conf` (`Storage=persistent`, `SystemMaxUse=200M`). `journalctl --list-boots`, `journalctl -b -1` = the previous boot |
-Storage=persistent
-SystemMaxUse=200M
-' | sudo tee /etc/systemd/journald.conf.d/50-robocore-persistent.conf && sudo systemctl restart systemd-journald && sudo journalctl --flush`. Then `journalctl --list-boots` shows more than one boot and `journalctl -b -1` the previous one |
 | Secrets | `~/RoboCore/secrets/` (700/600, gitignored): `Geeks.txt` + `Geeks.png` (private channel key + QR). Never print, commit or send them |
 
 Channels on the radio (8 slots): `0 Public`, `1 #test` ("A really cool
@@ -183,6 +313,8 @@ descriptions/roles). The bot re-reads within a minute.
 
 ## 6. Commands (DM to RoboCore-One)
 
+The complete, current list is `docs/RoboCore-commands.pdf` (built from `docs/make_command_reference.py`); the table below is the short version from 2026-12-09.
+
 | Who | Commands |
 |---|---|
 | guests (anyone) | `info`, `info <channel>`, `help` |
@@ -269,7 +401,7 @@ on air; `unpark` over the mesh; resume triggered by an advert
 the bot's `!info` answer there; roles with a real second person; rnsd
 across a reboot; radio clock after full power loss.
 
-## 7z. Next up: reaching the Pis from outside (design, 2026-12-10)
+## 7z. Reaching the Pis from outside (history, 2026-12-10; done: tunnels on all three, see docs/cloudflare-setup.md)
 
 Spec §22.12: web pages through a Cloudflare Tunnel (free plan; domain
 the owner buys), page audiences, home vs outside decided from loopback +
@@ -298,7 +430,7 @@ ff02::1 does), so instead One's `~/.reticulum/config` has a
 the LAN; the public TCP nodes stay for everyone else and as a fallback.
 Backups of the old configs: `~/.reticulum/config.bak-2026-12-10-x5`.
 
-## 7y. Action item (owner, 2026-12-10): post to rooms and channels from the web
+## 7y. Post to rooms and channels from the web (history, 2026-12-10; built T1-T4)
 
 **T1 built 2026-12-10** (schema v13 `web_actions`, `webtalk.py`, the
 listener runs them; `tests/test_webtalk.py`); **T2 built 2026-12-10**: **💬 Talk** and
@@ -339,6 +471,8 @@ build T1-T4). Not built. The points it settles:
   codes masked as usual.
 
 
+
+*History (2026-12-10, before federation and v1.0.0): the tracks below are kept for reference; what's open now is §0.5 and docs/backlog.md.*
 
 Phases 0–2 of the spec are built: the delivery engine, playback,
 profiles, membership, rooms and the local DM relay. Phases 3–5
