@@ -56,8 +56,8 @@ sudo usermod -aG dialout radiomanalpha     # serial port access; a user made by 
 Optional: Raspberry Pi Connect for a browser shell (RoboCore-One has it).
 On a **Lite** install (no desktop) turn off its screen sharing, or its
 WayVNC part fails and retries every 5 s forever, writing to the journal
-all day (RoboCore-One did this from 2026-12-09 to 12-11, ~34,000
-failures a boot): `rpi-connect vnc off` and
+all day (RoboCore-One and Two did this until 2026-12-11, when it was
+turned off on both; One logged ~34,000 failures a boot): `rpi-connect vnc off` and
 `systemctl --user disable --now rpi-connect-wayvnc` (no sudo; undo with
 `enable`). The remote shell keeps working.
 
