@@ -141,6 +141,9 @@ made up (Ken, Fred); never real call signs or positions.
 
 ## Making one
 
+How the code turns into a video, stage by stage, and the one-command
+tool (`video/make_video.py`): [video-pipeline.md](video-pipeline.md).
+
 1. Install once: Python with Pillow and numpy (`pip install pillow numpy`)
    and ffmpeg (`winget install Gyan.FFmpeg.Essentials`).
 2. Copy `video/sample_relay.py` and change the scene: the positions, the

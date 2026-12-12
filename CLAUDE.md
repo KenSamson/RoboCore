@@ -23,6 +23,7 @@ built as W1-W7 and T1-T4; see HANDOFF §4 `web/`).
 [docs/locations.md](docs/locations.md) is **locations**: where positions come from, the `positions` table, the history on the web person page, how `where` and STATREPs use them.
 [docs/backups-and-sync.md](docs/backups-and-sync.md) is **how backups and the group sync work** (schedule per Pi, copies, Mega, checks; how a change travels, audits, full syncs, what to look at when they disagree).
 [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) is the Mega backup in detail (live since 2026-12-11).
+[docs/video-style.md](docs/video-style.md) is the look of the hand-drawn explainer videos and [docs/video-pipeline.md](docs/video-pipeline.md) how the code becomes an MP4 (`video/make_video.py`).
 [docs/system-overview.md](docs/system-overview.md) is the big picture:
 MeshCore + LXMF + several bots, who waits where, with diagrams; its printable version is `docs/RoboCore-overview.pdf` (rebuild with `python docs/make_overview_pdf.py` when federation, rooms or relays change). [docs/new-pi-setup.md](docs/new-pi-setup.md)
 is how to set up another Pi the same way; [docs/rebuild-a-bot.md](docs/rebuild-a-bot.md) is how to bring a wiped, replaced or restored bot back into its group; `bash check_setup.sh` on a Pi

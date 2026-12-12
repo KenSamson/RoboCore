@@ -36,15 +36,17 @@ ROOM = "geeks"
 POST = "hi all"
 
 # ---------- where everyone is ----------
-KEN, ZERO = (300, 170), (640, 170)                 # place 1, top
+KEN, ZERO = (300, 190), (640, 190)                 # place 1, top
 CHRIS, ONE = (150, 460), (420, 460)                # place 2, bottom left
 TWO, FRED = (860, 460), (1130, 460)                # place 3, bottom right
-TOP_LANE = 45                                      # messages above Ken and Zero
-LOW_LANE = 340                                     # messages above the bottom row
+TOP_LANE = 75                                      # messages above Ken and Zero
+LOW_LANE = 346                                     # messages above the bottom row
 MID = (640, LOW_LANE)                              # where Zero's copies start
 
 
 def lane(p):
+    if p == ZERO:            # land left of Zero's room tag
+        return (ZERO[0] - 120, TOP_LANE)
     return (p[0], TOP_LANE if p[1] < 300 else LOW_LANE)
 
 
@@ -85,7 +87,7 @@ def draw_frame(frame: int, paper: Image.Image) -> Image.Image:
     # ---- the cast (drawn on over the first ~7 s, then held) ----
     phone(pen, *KEN, "ken", prog(t, 0.4, 1.6))
     pen.text("Ken", KEN[0], KEN[1] + 85, 34, "lken", prog(t, 1.4, 1.9))
-    pen.text("LXMF (Sideband)", KEN[0], KEN[1] + 112, 24, "sken", prog(t, 1.8, 2.5), color=BLUE)
+    pen.text("LXMF (Sideband)", KEN[0], KEN[1] + 105, 24, "sken", prog(t, 1.8, 2.5), color=BLUE)
     bot(pen, *ZERO, "zero", prog(t, 1.2, 2.8), lora=False)
     pen.text("RoboCore-Zero", ZERO[0], ZERO[1] + 85, 34, "lzero", prog(t, 2.6, 3.2))
     pen.text("no radio", ZERO[0], ZERO[1] + 112, 24, "szero", prog(t, 3.0, 3.5), color=GREY)
@@ -125,10 +127,10 @@ def draw_frame(frame: int, paper: Image.Image) -> Image.Image:
     # ---- the room is made ----
     if 10.0 <= t < 12.0:
         msg(pen, *lane(KEN), f"radd {ROOM}", "radd", prog(t, 10.0, 12.0))
-    pos = travel(t, [(12.0, 18.0, lane(KEN), lane(ZERO), 30)])
+    pos = travel(t, [(12.0, 18.0, lane(KEN), lane(ZERO), 15)])
     if pos:
         msg(pen, *pos, f"radd {ROOM}", "radd", 1)
-    pos = travel(t, [(18.0, 24.0, lane(ZERO), lane(KEN), 30)])
+    pos = travel(t, [(18.0, 24.0, lane(ZERO), lane(KEN), 15)])
     if pos:
         note(pen, *pos, f"Room {ROOM} created", "made", prog(t, 18.0, 18.6))
     if 24.0 <= t < 30.0:
@@ -142,7 +144,7 @@ def draw_frame(frame: int, paper: Image.Image) -> Image.Image:
         cmd = f"member add {ROOM} {who}"
         if t0 <= t < t0 + 1.0:
             msg(pen, *lane(KEN), cmd, key, prog(t, t0, t0 + 1.0))
-        pos = travel(t, [(t0 + 1.0, t0 + 4.0, lane(KEN), lane(ZERO), 30)])
+        pos = travel(t, [(t0 + 1.0, t0 + 4.0, lane(KEN), lane(ZERO), 15)])
         if pos:
             msg(pen, *pos, cmd, key, 1)
     if t >= 34.0:   # the members, the same on every bot: it's one room
@@ -154,12 +156,12 @@ def draw_frame(frame: int, paper: Image.Image) -> Image.Image:
     # ---- Ken: use geeks, then plain text ----
     if 44.0 <= t < 45.0:
         msg(pen, *lane(KEN), f"use {ROOM}", "use", prog(t, 44.0, 45.0))
-    pos = travel(t, [(45.0, 50.0, lane(KEN), lane(ZERO), 30)])
+    pos = travel(t, [(45.0, 50.0, lane(KEN), lane(ZERO), 15)])
     if pos:
         msg(pen, *pos, f"use {ROOM}", "use", 1)
     if 50.0 <= t < 52.0:
         msg(pen, *lane(KEN), POST, "post", prog(t, 50.0, 52.0))
-    pos = travel(t, [(52.0, 58.0, lane(KEN), lane(ZERO), 30)])
+    pos = travel(t, [(52.0, 58.0, lane(KEN), lane(ZERO), 15)])
     if pos:
         msg(pen, *pos, POST, "post", 1)
     if 58.0 <= t < 64.0:
