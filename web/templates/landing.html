@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block body %}
+<section class="hero card">
+  <h1>📻 {{ intro.title or bot_name }}</h1>
+  <div class="prose">{{ news_html(intro.body) }}</div>
+  {% if b.call %}<div class="flash call">📣 <b>A STATREP call is open</b> (since {{ when(b.call) }}): please send yours.</div>{% endif %}
+  <a class="counts" href="{{ url_for('board') }}" title="The status board">
+    <span><span class="ball r"></span> {{ b.n.R }}</span>
+    <span><span class="ball y"></span> {{ b.n.Y }}</span>
+    <span><span class="ball g"></span> {{ b.n.G }}</span>
+    <span><span class="ball none"></span> {{ b.none }} <small>no report</small></span>
+  </a>
+  <div class="buttons">
+    <a class="btn ghost" href="{{ url_for('board') }}">🟢 Status board</a>
+    {% if s %}
+      <a class="btn" href="{{ url_for('statrep_form') }}">📝 Send a STATREP</a>
+    {% else %}
+      {% if outside_can('anonymous') %}<a class="btn" href="{{ url_for('statrep_form') }}">📝 Send a STATREP</a>{% endif %}
+      {% if outside_can('sign_in') %}<a class="btn ghost" href="{{ url_for('login') }}">🔑 Sign in</a>{% endif %}
+      {% if not outside_can('anonymous') and not outside_can('sign_in') %}<p class="muted small">From outside the home
+        network this page shows the news and the board only. Send a STATREP from your radio: <code>st g</code>, <code>st y ...</code>
+        or <code>st r ...</code>.</p>{% endif %}
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>📰 News</h2>
+    {% if more %}<a class="btn ghost small" href="{{ url_for('news_list') }}">All news</a>{% endif %}
+  </div>
+  {% if posts %}
+    {% for p in posts %}
+    <article class="news-item{{ ' pinned' if p.pinned }}">
+      <h3><a href="{{ url_for('news_post', gid=p.gid) }}">{{ p.title }}</a></h3>
+      <div class="muted small">{% if p.pinned %}📌 pinned · {% endif %}{{ when(p.posted_at) }}{% if p.members_only %} · 🔒 members only{% endif %}</div>
+      <p>{{ first_line(p.body, 240) }}</p>
+    </article>
+    {% endfor %}
+  {% else %}
+    <p class="muted">No news right now.</p>
+  {% endif %}
+</section>
+
+{% if pages %}
+<section class="card">
+  <h2>ℹ️ Info</h2>
+  <ul class="plain">
+    {% for pg in pages %}<li><a href="{{ url_for('info_page', slug=pg.slug) }}">{{ pg.title }}</a>{% if pg.members_only %} <small class="muted">🔒</small>{% endif %}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="card">
+  <p class="muted">On the mesh: send <code>help</code> to the bot from your radio or Sideband, and <code>news</code> for these headlines.
+    <a href="{{ url_for('bot') }}">🤖 Bot &amp; status</a>{% if s and s.role == 'owner' and admin_link('owner_news') %} ·
+    <a href="{{ admin_link('owner_news') }}">✏️ Edit news</a>{% endif %}</p>
+</section>
+{% endblock %}

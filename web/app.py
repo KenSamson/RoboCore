@@ -55,13 +55,14 @@ import webadmin  # noqa: E402
 import webstats  # noqa: E402
 import webauth  # noqa: E402
 import webtalk  # noqa: E402
+import news  # noqa: E402
 import places  # noqa: E402
 from federation import Federation  # noqa: E402
 import people  # noqa: E402
 from delivery import DeliveryEngine  # noqa: E402
 from robodb import RoboDB, mask_codes  # noqa: E402
 
-NEED_VERSION = 26                      # state DB schema the web needs (13 web_actions, 15 reads, 16 join/leave, 17 positions, 18 groups, 20 sync audits, 21 people, 24 statreps, 26 accounts)
+NEED_VERSION = 28                      # state DB schema the web needs (13 web_actions, 15 reads, 16 join/leave, 17 positions, 18 groups, 20 sync audits, 21 people, 24 statreps, 26 accounts, 28 news)
 SESSION_COOKIE, TRUST_COOKIE = "rc_session", "rc_trust"
 PENDING_S = 10 * 60                    # password OK, waiting for the code
 # next to the data folder: ~/RoboCore/logs on the Pi; a test's own scratch folder in tests
@@ -105,6 +106,7 @@ def create_app() -> Flask:
                       MAX_CONTENT_LENGTH=64 * 1024)
     app.jinja_env.globals.update(bot_name=socket.gethostname(), csrf=csrf_token, ago=ago, when=when,
                                  can_detail=can_detail, admin_link=admin_link, outside_can=outside_can,
+                                 news_html=news.html, first_line=news.first_line,
                                  css_v=int((Path(__file__).parent / "static" / "style.css").stat().st_mtime))
 
     @app.before_request
@@ -192,7 +194,95 @@ def create_app() -> Flask:
 
     @app.get("/")
     def home():
+        """The landing page (spec 25): the group's intro, news, a status strip."""
+        members = bool(g.sess)
+        cur = news.posts(g.db, members)
+        return render_template("landing.html", s=g.sess, b=statrep.board(g.db), intro=news.intro(g.db),
+                               posts=cur[:news.LANDING_POSTS], more=len(cur) > news.LANDING_POSTS
+                               or bool(news.posts(g.db, members, old=True)), pages=news.pages(g.db, members))
+
+    @app.get("/bot")
+    def bot():
+        """Bot & status: the page that was the home page before spec 25."""
         return render_template("home.html", s=g.sess, b=statrep.board(g.db), detail=can_detail())
+
+    @app.get("/news")
+    def news_list():
+        members = bool(g.sess)
+        return render_template("news_list.html", s=g.sess, posts=news.posts(g.db, members),
+                               old=news.posts(g.db, members, old=True))
+
+    @app.get("/news/<gid>")
+    def news_post(gid: str):
+        p_ = news.get(g.db, gid)
+        if not p_ or p_["kind"] != "post" or not news.visible(p_, bool(g.sess)):
+            abort(404)   # a members-only post: the public doesn't learn it exists
+        return render_template("news_post.html", s=g.sess, p=p_, now=int(time.time()))
+
+    @app.get("/info/<slug>")
+    def info_page(slug: str):
+        p_ = news.page(g.db, slug)
+        if not news.visible(p_, bool(g.sess)):
+            abort(404)
+        return render_template("info.html", s=g.sess, p=p_, pages=news.pages(g.db, bool(g.sess)))
+
+    @app.route("/owner/news", methods=["GET", "POST"])
+    def owner_news():
+        """Owners: news posts, info pages and the landing page's intro (spec 25)."""
+        s = need_owner()
+        by = f"{s['name']} (web)"
+        f = request.form
+        if request.method == "POST":
+            act = f.get("action", "")
+            if act == "post":
+                try:
+                    exp = news.parse_when(f.get("expires", ""))
+                except ValueError as exc:
+                    flash(str(exc), "bad")
+                    return render_template("owner_news.html", s=s, **_news_owner_ctx(s, form=f))
+                gid, err = news.save_post(g.db, f.get("gid") or None, f.get("title", ""), f.get("body", ""),
+                                          bool(f.get("pinned")), bool(f.get("members_only")), exp, by)
+                if err:
+                    flash(err, "bad")
+                    return render_template("owner_news.html", s=s, **_news_owner_ctx(s, form=f))
+                weblog(f"{s['name']} saved news post {gid}")
+                msg = "✓ Saved. It's on every bot of the group within about a minute."
+                room = (f.get("room") or "").strip()
+                if room and not f.get("gid"):
+                    p_ = news.get(g.db, gid)
+                    text = f"News: {p_['title']} - {news.first_line(p_['body'], 70)} (send news to read it)"
+                    rid, why = webtalk.request(g.db, s["user_id"], "room", room, text)
+                    a = webtalk.wait(g.db, rid) if rid else None
+                    msg += (f" Sent to {room}." if a and a["state"] in ("done", "queued", "running")
+                            else f" Not sent to {room}: {(a or {}).get('result') or why}")
+                flash(msg, "good")
+                return redirect(url_for("owner_news"))
+            if act == "delete":
+                ok_ = news.delete(g.db, f.get("gid", ""), by)
+                flash("✓ Deleted (on every bot within about a minute)." if ok_ else "Already gone.", "good" if ok_ else "bad")
+                return redirect(url_for("owner_news"))
+            if act == "page":
+                try:
+                    sort = int(f.get("sort") or 100)
+                except ValueError:
+                    sort = 100
+                err = news.save_page(g.db, f.get("slug", ""), f.get("title", ""), f.get("body", ""),
+                                     bool(f.get("members_only")), sort, by)
+                if err:
+                    flash(err, "bad")
+                    return render_template("owner_news.html", s=s, **_news_owner_ctx(s, pform=f))
+                flash("✓ Info page saved.", "good")
+                return redirect(url_for("owner_news"))
+            if act == "intro":
+                if f.get("reset"):
+                    news.delete(g.db, "intro", by)
+                    flash("✓ The introduction is back to the default.", "good")
+                    return redirect(url_for("owner_news"))
+                err = news.save_intro(g.db, f.get("title", ""), f.get("body", ""), by)
+                flash(err or "✓ Introduction saved.", "bad" if err else "good")
+                return redirect(url_for("owner_news"))
+            abort(400)
+        return render_template("owner_news.html", s=s, **_news_owner_ctx(s))
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -878,13 +968,13 @@ def lan_ok(ip: str | None) -> bool:
 # Who may open what from outside (spec 22.12.4). Every endpoint is listed
 # (a test checks); an unknown one counts as "owner".
 AUDIENCE = {
-    "public": {"static", "home", "board", "statrep_form"},
+    "public": {"static", "home", "bot", "board", "statrep_form", "news_list", "news_post", "info_page"},
     "members": {"login", "login_code", "setup", "reset", "me", "profile", "statrep_same", "statrep_history",
                 "me_password", "signout_all", "logout", "talk", "talk_room", "talk_channel", "talk_member"},
     "detail": {"matrix", "reports_in", "expect", "enter_for", "review", "link_web"},
     "owner": {"call_change", "delete_web", "people", "person", "person_role", "person_tag", "person_web", "person_locate",
               "fields", "owner", "seen", "traffic", "channels", "set_recorded", "set_web_post", "chat_history", "system",
-              "system_group", "settings", "audit"},
+              "system_group", "settings", "audit", "owner_news"},
 }
 
 
@@ -1062,6 +1152,25 @@ def can_detail() -> bool:
 def talk_order() -> str:
     """Talk pages: 'new' (newest first, the default) or 'old' (?order=old)."""
     return "old" if request.args.get("order") == "old" else "new"
+
+
+def _news_owner_ctx(s: dict, form=None, pform=None) -> dict:
+    """What the owners' News page shows: every post, the pages, the intro,
+    the form (to edit a post: ?edit=<gid>; a page: ?page=<slug>)."""
+    a = request.args
+    edit = news.get(g.db, a.get("edit", "")) if a.get("edit") else None
+    if form is None and edit and edit["kind"] == "post":
+        form = {"gid": edit["gid"], "title": edit["title"], "body": edit["body"], "pinned": edit["pinned"],
+                "members_only": edit["members_only"],
+                "expires": datetime.fromtimestamp(edit["expires_at"]).strftime("%Y-%m-%dT%H:%M") if edit["expires_at"] else ""}
+    pg = news.page(g.db, a.get("page", "")) if a.get("page") else None
+    if pform is None and pg:
+        pform = {"slug": pg["slug"], "title": pg["title"], "body": pg["body"], "members_only": pg["members_only"],
+                 "sort": pg["sort"]}
+    rooms_ = [r["name"] for r in webtalk.my_rooms(g.db, s["user_id"], s["role"])
+              if r.get("here", True) and not r.get("read_only")]
+    return {"all": news.all_posts(g.db), "pages": news.pages(g.db, True), "intro": news.intro(g.db),
+            "form": form or {}, "pform": pform or {}, "rooms": rooms_, "now": int(time.time())}
 
 
 def need_detail() -> dict:

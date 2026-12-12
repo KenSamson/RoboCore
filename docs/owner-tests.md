@@ -344,3 +344,7 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | you | `statreps all` by radio | each person on their own line, two or three per message, nothing cut off |
 | [ ] | you | tag someone `statrep` (not an owner); they sign in on the public address (one./two./zero.) from outside | 🧮 STATREPs link; the matrix, Reports in and review open there; owner pages don't; look for anything too sensitive to show outside (`set_config.py web outside_detail no` turns it off) |
 | [ ] | you | web Talk: open a room and a channel | newest post at the top; ⬆️ Oldest first flips it, ⬇️ Newest first flips it back |
+| [ ] | you | web Owner → 📰 News and info (admin address): write the introduction, two posts (one pinned, one members only, one with an end time) and an info page | 🏠 Home shows them, pinned on top; signed out (or the public `one.` address) the members-only post and page don't show; on Two's and Zero's Home within about a minute |
+| [ ] | you | `news`, then `news 1`, by radio and from Sideband | headlines one per line (pinned first); the post's text; members-only posts show for you (owner) |
+| [ ] | you | a post with "Also send to a room" | the room's members get `News: title - first words (send news to read it)` |
+| [ ] | you | change and delete a post on One | the change and the delete reach Two and Zero; Owner → 🧾 Audit, kind news, lists them with your name |

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }}{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head">
+    <h1>ℹ️ {{ p.title }}</h1>
+    <a class="btn ghost small" href="{{ url_for('home') }}">🏠 Home</a>
+  </div>
+  {% if p.members_only %}<p class="muted small">🔒 members only</p>{% endif %}
+  <div class="prose">{{ news_html(p.body) }}</div>
+  <p class="muted small">Updated {{ when(p.edited_at or p.posted_at) }}</p>
+</section>
+{% if pages|length > 1 %}
+<section class="card">
+  <h2>More info</h2>
+  <ul class="plain">
+    {% for pg in pages if pg.slug != p.slug %}<li><a href="{{ url_for('info_page', slug=pg.slug) }}">{{ pg.title }}</a></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

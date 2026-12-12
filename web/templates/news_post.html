@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }}{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head">
+    <h1>{{ p.title }}</h1>
+    <a class="btn ghost small" href="{{ url_for('news_list') }}">📰 All news</a>
+  </div>
+  <div class="muted small">{% if p.pinned %}📌 pinned · {% endif %}{{ when(p.posted_at) }}{% if p.posted_by %} · {{ p.posted_by }}{% endif %}
+    {% if p.edited_at %} · changed {{ when(p.edited_at) }}{% endif %}{% if p.members_only %} · 🔒 members only{% endif %}
+    {% if p.expires_at %} · {{ 'ended' if p.expires_at <= now else 'until' }} {{ when(p.expires_at) }}{% endif %}</div>
+  <div class="prose">{{ news_html(p.body) }}</div>
+</section>
+{% endblock %}

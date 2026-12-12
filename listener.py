@@ -107,6 +107,7 @@ import groupsettings
 import grouprooms
 import groupweb
 import groupheard
+import news
 from delivery import DeliveryEngine, fit
 from robodb import YES, RoboDB, channel_kind, mask_codes, split_sender
 from sync_radio_time import ntp_synced, wait_for_ntp
@@ -225,6 +226,7 @@ folk.settings = gset
 grooms = grouprooms.GroupRooms(db, fed, fsync, gset, engine, log)  # rooms group-wide (F6)
 gweb = groupweb.GroupWeb(db, fed, gset, log)  # web accounts group-wide (F7)
 gheard = groupheard.GroupHeard(db, fed, fsync, gset, log)  # who heard whom group-wide (F8)
+gnews = news.GroupNews(db, fed, gset, log)  # landing page and news group-wide (spec 25)
 
 
 def load_settings() -> None:
@@ -781,6 +783,7 @@ def own_commands(prefix: str) -> set[str] | None:
 
 STATREP_COMMANDS = {"st", "ok", "statrep", "statreps"}  # anyone ([statrep] guests), spec 22.5b
 WEB_COMMANDS = {"web"}  # anyone: answers only people an owner invited (webinvite)
+NEWS_COMMANDS = {"news"}  # anyone (members-only posts: users and owners), spec 25
 
 
 def commands_for(role: str, prefix: str = "") -> list[str]:
@@ -788,8 +791,8 @@ def commands_for(role: str, prefix: str = "") -> list[str]:
     if user is None:
         user = USER_COMMANDS
     sr = STATREP_COMMANDS if db.state is not None and db.get_bool("statrep", "guests", True) else set()
-    allowed = {"owner": set(COMMANDS), "user": user | PUBLIC_COMMANDS | {"help"} | sr | WEB_COMMANDS,
-               "guest": PUBLIC_COMMANDS | sr | WEB_COMMANDS}.get(role, set())
+    allowed = {"owner": set(COMMANDS), "user": user | PUBLIC_COMMANDS | {"help"} | sr | WEB_COMMANDS | NEWS_COMMANDS,
+               "guest": PUBLIC_COMMANDS | sr | WEB_COMMANDS | NEWS_COMMANDS}.get(role, set())
     if role == "owner" and not pi_owner(prefix):
         allowed = allowed - PI_ONLY  # a group owner: not this bot's hardware
     return [c for c in COMMANDS if c in allowed]
@@ -811,7 +814,7 @@ USAGE = {  # how to use the commands that take something; help shows those you h
     "contacts": "contacts [tidy|drop|add|keep name]",
     "peer": "peer add TAG addr | del TAG", "group": "group [owners|owner add NAME|merge]", "sync": "sync [audit [PEER]|full PEER]",
     "st": "st g|y|r a few words", "statrep": "statrep [same|me|NAME|call]",
-    "statreps": "statreps [all|missing]", "tag": "tag name TAG", "untag": "untag name TAG",
+    "statreps": "statreps [all|missing]", "tag": "tag name TAG", "untag": "untag name TAG", "news": "news [N]",
     "web": "web [reset]", "webinvite": "webinvite name", "webcode": "webcode name",
 }
 
@@ -1758,6 +1761,22 @@ async def cmd_tags(mc: MeshCore, msg: dict) -> list[str]:
     return ["\n".join(statrep.tag_list(db))] if msg.get("_lxmf") else pack_lines(statrep.tag_list(db))
 
 
+async def cmd_news(mc: MeshCore, msg: dict) -> list[str]:
+    """news | news N: the group's news headlines (pinned first), or one post
+    (spec 25). Members-only posts: users and owners only."""
+    if db.state is None:
+        return ["No database."]
+    members = msg.get("_role") in ("user", "owner")
+    a = (msg.get("text") or "").split()[1:]
+    if a and a[0].isdigit():
+        lines = news.mesh_one(db, int(a[0]), members)
+        if lines is None:
+            return [f"No news {a[0]}. news lists them."]
+    else:
+        lines = news.mesh_list(db, members)
+    return ["\n".join(lines)] if msg.get("_lxmf") else news.chunks(lines, MAX_REPLY)
+
+
 # --- Web accounts (webauth.py; spec 22.8) --------------------------------------
 
 async def cmd_webinvite(mc: MeshCore, msg: dict) -> str:
@@ -2312,6 +2331,7 @@ COMMANDS = {
     "ok": cmd_ok,
     "statrep": cmd_statrep,
     "statreps": cmd_statreps,
+    "news": cmd_news,
     "tag": cmd_tag,
     "untag": cmd_untag,
     "tags": cmd_tags,
@@ -2343,7 +2363,7 @@ LXMF_COMMANDS = {
     "unpark", "allow", "deny", "block", "perms", "member",
     "last", "days", "stop", "post", "use", "mute", "join", "leave",
     "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
-    "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags",
+    "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags", "news",
     "web", "webinvite", "webcode", "where", "group", "sync",
 }
 # ... and of those, the ones that don't need the radio connected
@@ -2353,7 +2373,7 @@ RADIO_FREE = {"sync", "group", "where", "ping", "temp", "help", "rooms", "who", 
               "last", "days", "stop", "post", "use", "mute", "join", "leave",
               "relay", "re", "receipts", "me", "set", "clear", "vis", "share", "forget",
               "allow", "deny", "block", "perms", "unpark", "ban", "unban", "kick", "member",
-              "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags",
+              "peers", "peer", "st", "ok", "statrep", "statreps", "tag", "untag", "tags", "news",
               "web", "webinvite", "webcode"}
 LXMF_PREFIX = "lxmf:"  # msg["pubkey_prefix"] for LXMF senders (roles, own command lists)
 _mc: MeshCore | None = None  # the connected radio, None while it's away

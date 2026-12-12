@@ -60,15 +60,6 @@ owner can veto a group setting on their own bot.
 
 ## Asked, after federation (no hurry)
 
-- **Landing page and news** (owner, 2026-12-11; **design: spec §25**,
-  approved by the owner 2026-12-11, build later): `/` becomes the
-  group's front page for anyone: an intro the owners write, news posts
-  (pinned, expiring, members-only switch), a small status strip and
-  buttons; today's home page moves to `/bot`; info pages (frequencies,
-  nets, contacts). Group-wide like profiles; owners write on the admin
-  address; `news` / `news N` over radio and Sideband; optional "also
-  send to a room".
-
 - **Web codes for people without a radio** (owner, 2026-12-11): a
   check box on the web sign-in / setup / reset pages, "I don't have a
   radio: my code goes to the helper". The one-time code then goes over
@@ -160,6 +151,8 @@ owner can veto a group setting on their own bot.
 - **Spec §22** web screens/profiles not yet built: see the spec.
 
 ## Done
+
+- **Landing page and news** (spec §25; asked and approved 2026-12-11, built 2026-12-12): `/` is the group's front page (intro, news, counts, info pages), the old home is `/bot`, owners write on Owner → 📰 News and info, `news` / `news N` over radio and Sideband, group-wide (schema v28, `news.py`).
 - **Owner notices on radio-less bots** (2026-12-11): handed to the bot that heard the owner's radio, marked `[Two] ...`; Sideband owners as before; the 3 stuck ones cleared.
 
 - **B4. Tests for what changed** (asked and built 2026-12-11):

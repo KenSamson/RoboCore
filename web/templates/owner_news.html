@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}News{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head">
+    <h1>📰 News and info</h1>
+    <a class="btn ghost small" href="{{ url_for('owner') }}">🛠️ Owner</a>
+  </div>
+  <p class="muted">What everyone sees on the landing page (<a href="{{ url_for('home') }}">🏠 Home</a>) and gets with
+    <code>news</code> over the mesh. Shared with every bot of the group within about a minute. Public posts are on the
+    internet: no exact locations or private details there (tick <b>members only</b> for those).</p>
+</section>
+
+<section class="card" id="post">
+  <h2>{{ '✏️ Change the post' if form.gid else '➕ New post' }}</h2>
+  <form method="post" action="{{ url_for('owner_news') }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="action" value="post">
+    {% if form.gid %}<input type="hidden" name="gid" value="{{ form.gid }}">{% endif %}
+    <label>Title <small>(up to 80 characters; the headline over the mesh)</small>
+      <input type="text" name="title" maxlength="80" required value="{{ form.title or '' }}"></label>
+    <label>Text <small>(plain text; a blank line starts a paragraph; https:// addresses become links)</small>
+      <textarea name="body" rows="7" maxlength="3000" required>{{ form.body or '' }}</textarea></label>
+    <label class="check"><input type="checkbox" name="pinned" value="1" {{ 'checked' if form.pinned }}> 📌 Pinned: stays on top</label>
+    <label class="check"><input type="checkbox" name="members_only" value="1" {{ 'checked' if form.members_only }}> 🔒 Members only: signed in on the web, users and owners over the mesh</label>
+    <label>Ends <small>(optional: then it leaves the landing page and goes to "older news")</small>
+      <input type="datetime-local" name="expires" value="{{ form.expires or '' }}"></label>
+    {% if not form.gid and rooms %}
+    <label>Also send to a room <small>(optional: its members get a short notice)</small>
+      <select name="room"><option value="">(no)</option>{% for r in rooms %}<option{{ ' selected' if form.room == r }}>{{ r }}</option>{% endfor %}</select></label>
+    {% endif %}
+    <div class="buttons">
+      <button class="btn">{{ 'Save the change' if form.gid else 'Post it' }}</button>
+      {% if form.gid %}<a class="btn ghost" href="{{ url_for('owner_news') }}">Cancel</a>{% endif %}
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Posts</h2>
+  {% for p in all %}
+  <div class="news-row">
+    <div>
+      <b><a href="{{ url_for('news_post', gid=p.gid) }}">{{ p.title }}</a></b>
+      <div class="muted small">{{ when(p.posted_at) }}{% if p.posted_by %} · {{ p.posted_by }}{% endif %}
+        {% if p.pinned %} · 📌 pinned{% endif %}{% if p.members_only %} · 🔒 members only{% endif %}
+        {% if p.expires_at %} · {{ 'ended' if p.expires_at <= now else 'ends' }} {{ when(p.expires_at) }}{% endif %}</div>
+    </div>
+    <div class="row-actions">
+      <a class="btn ghost small" href="{{ url_for('owner_news', edit=p.gid) }}#post">Change</a>
+      <form method="post" action="{{ url_for('owner_news') }}" class="inline" onsubmit="return confirm('Delete this post on every bot?')">
+        <input type="hidden" name="csrf" value="{{ csrf() }}">
+        <input type="hidden" name="action" value="delete"><input type="hidden" name="gid" value="{{ p.gid }}">
+        <button class="btn ghost small">Delete</button>
+      </form>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">No posts yet.</p>
+  {% endfor %}
+</section>
+
+<section class="card" id="intro">
+  <h2>🏠 Introduction <small class="muted">(the top of the landing page)</small></h2>
+  {% if intro.default %}<p class="muted small">Showing the default until you write one.</p>{% endif %}
+  <form method="post" action="{{ url_for('owner_news') }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="action" value="intro">
+    <label>Heading <small>(blank: the bot's name)</small>
+      <input type="text" name="title" maxlength="80" value="{{ intro.title or '' }}"></label>
+    <label>Text<textarea name="body" rows="7" maxlength="3000">{{ intro.body }}</textarea></label>
+    <div class="buttons">
+      <button class="btn">Save the introduction</button>
+      {% if not intro.default %}<button class="btn ghost" name="reset" value="1" onclick="return confirm('Back to the default introduction?')">Back to the default</button>{% endif %}
+    </div>
+  </form>
+</section>
+
+<section class="card" id="page">
+  <h2>ℹ️ Info pages</h2>
+  {% for pg in pages %}
+  <div class="news-row">
+    <div><b><a href="{{ url_for('info_page', slug=pg.slug) }}">{{ pg.title }}</a></b>
+      <span class="muted small">/info/{{ pg.slug }}{% if pg.members_only %} · 🔒 members only{% endif %} · order {{ pg.sort }}</span></div>
+    <div class="row-actions">
+      <a class="btn ghost small" href="{{ url_for('owner_news', page=pg.slug) }}#page">Change</a>
+      <form method="post" action="{{ url_for('owner_news') }}" class="inline" onsubmit="return confirm('Delete this page on every bot?')">
+        <input type="hidden" name="csrf" value="{{ csrf() }}">
+        <input type="hidden" name="action" value="delete"><input type="hidden" name="gid" value="{{ pg.gid }}">
+        <button class="btn ghost small">Delete</button>
+      </form>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">No info pages yet: frequencies, the net schedule, contacts, how to join...</p>
+  {% endfor %}
+  <h3>{{ 'Change ' ~ pform.slug if pform.slug and pform.title else 'Add or change a page' }}</h3>
+  <form method="post" action="{{ url_for('owner_news') }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="action" value="page">
+    <label>Address <small>(small letters, digits, -: /info/frequencies; the same address changes that page)</small>
+      <input type="text" name="slug" maxlength="30" required pattern="[a-z0-9][a-z0-9\-]*" value="{{ pform.slug or '' }}"></label>
+    <label>Title<input type="text" name="title" maxlength="80" required value="{{ pform.title or '' }}"></label>
+    <label>Text<textarea name="body" rows="8" maxlength="3000">{{ pform.body or '' }}</textarea></label>
+    <label class="check"><input type="checkbox" name="members_only" value="1" {{ 'checked' if pform.members_only }}> 🔒 Members only</label>
+    <label>Order <small>(smaller first)</small><input type="text" name="sort" inputmode="numeric" value="{{ pform.sort or 100 }}"></label>
+    <div class="buttons"><button class="btn">Save the page</button></div>
+  </form>
+</section>
+{% endblock %}

@@ -1006,7 +1006,18 @@ can see the board there, and if you have a web account you can sign in
 browser is trusted for 7 days, STATREPs need an account, and the owners'
 pages are on a separate address. People tagged `statrep` (net control)
 get **🧮 STATREPs** (the full matrix, who's in, review) from outside too,
-once signed in. Today: a home page,
+once signed in.
+
+**🏠 Home** is the group's front page: the owners' introduction, the
+**📰 News** (pinned posts first, then newest; *All news* has the older
+ones), the red/yellow/green counts, and the **ℹ️ Info** pages
+(frequencies, nets, ...). Some posts and pages are for members only: you
+see them once signed in. The same news by radio or Sideband: send `news`
+for the headlines, `news 2` for that post. **🤖 Bot & status** (link at
+the bottom) is what the bot is and how to use it. Owners write news, the
+introduction and the info pages on **🛠️ Owner → 📰 News and info**; it
+shows on every bot of the group within about a minute. Public posts are
+on the internet: tick *members only* for anything private. Also:
 signing in, and **Me** (your account and the browsers you're signed in
 on). **Me** shows your profile, rooms, channels and current STATREP;
 **Edit** opens the profile form: every field, grouped (Identity, Contact,

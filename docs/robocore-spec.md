@@ -1976,11 +1976,14 @@ identity and moves parked messages on a switch; the link code proof
 raise needs an owner; every bot of the group agrees on the link and on
 the route.
 
-## 25. Landing page and news (design approved, not built)
+## 25. Landing page and news (built 2026-12-12)
 
 *Asked by the owner 2026-12-11: the base web page becomes an
 introduction with news and info for anyone, with a link to today's page.
-**Approved by the owner 2026-12-11, to build later.***
+**Approved by the owner 2026-12-11; built 2026-12-12** (`news.py`, schema v28,
+web/app.py, `tests/test_news.py`). As built: posts' text up to 3000
+characters; the room push is a room post `News: title - first words (send
+news to read it)`; net control posting (25.4) not built.*
 
 ### 25.1 The pages
 

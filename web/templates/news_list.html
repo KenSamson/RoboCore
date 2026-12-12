@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}News{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head">
+    <h1>📰 News</h1>
+    <a class="btn ghost small" href="{{ url_for('home') }}">🏠 Home</a>
+  </div>
+  {% for p in posts %}
+  <article class="news-item{{ ' pinned' if p.pinned }}">
+    <h3><a href="{{ url_for('news_post', gid=p.gid) }}">{{ p.title }}</a></h3>
+    <div class="muted small">{% if p.pinned %}📌 pinned · {% endif %}{{ when(p.posted_at) }}{% if p.members_only %} · 🔒 members only{% endif %}</div>
+    <p>{{ first_line(p.body, 240) }}</p>
+  </article>
+  {% else %}
+  <p class="muted">No news right now.</p>
+  {% endfor %}
+</section>
+{% if old %}
+<section class="card">
+  <h2>Older news</h2>
+  {% for p in old %}
+  <article class="news-item old">
+    <h3><a href="{{ url_for('news_post', gid=p.gid) }}">{{ p.title }}</a></h3>
+    <div class="muted small">{{ when(p.posted_at) }} · ended {{ when(p.expires_at) }}</div>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

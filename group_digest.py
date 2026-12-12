@@ -24,6 +24,7 @@ import groupsettings
 import grouprooms
 import groupweb
 import groupheard
+import news
 from delivery import DeliveryEngine
 
 
@@ -44,6 +45,7 @@ def main() -> None:
     grouprooms.GroupRooms(db, fed, fsync, gset, engine, log=quiet)
     groupweb.GroupWeb(db, fed, gset, log=quiet)
     groupheard.GroupHeard(db, fed, fsync, gset, log=quiet)
+    news.GroupNews(db, fed, gset, log=quiet)
 
     print(f"bot {fed.tag()}  group {db.get('federation', 'group') or '-'}")
     for name, (digest, count) in sorted(faudit.digests().items()):

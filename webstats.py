@@ -25,7 +25,7 @@ TYPES = {1: "chat", 2: "repeater", 3: "room server", 4: "sensor"}
 IN_KINDS = ("cmd", "chan", "room", "lxmf")
 OUT_KINDS = ("reply", "dm", "relay", "room", "chan", "playback", "webcode", "receipt", "welcome",
              "reboot-notice", "lxmf", "expiry")
-AUDIT_KINDS = ("config", "role", "tag", "fields", "web", "member", "statrep", "profile", "ban", "room")
+AUDIT_KINDS = ("config", "role", "tag", "fields", "web", "member", "statrep", "profile", "ban", "room", "news")
 
 # settings an owner changes elsewhere (or never on a web page)
 READ_ONLY = {("bot", "allowed_senders"): "who the owners are: change with set_config.py on the Pi",

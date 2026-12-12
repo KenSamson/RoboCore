@@ -266,6 +266,14 @@ CMDS = {
                  [("statreps", "STATREPs (7d): R1 Y2 G5 none3 / R 2h  Bob: tree on house / Y 1d  Ann: no water"),
                   ("statreps missing", "Not since the call: / Carol (last 8d) / Dan (never)")],
                  "In the examples, / is a new line."),
+    "news": (G_SR, "news  |  news N",
+             "The group's news headlines (the same as the web landing page), numbered, pinned first, one per "
+             "line. <b>news 2</b> sends that post's text (in several messages if it is long; one over Sideband). "
+             "Posts marked members only show to users and owners, not guests. Owners write news on the web "
+             "(Owner, News and info); it is the same on every bot of the group.",
+             [("news", "News (2): news N for one / 1 Net Tue 7pm (pinned) / 2 Storm watch"),
+              ("news 1", "Net Tue 7pm (12-11) / Weekly net on the repeater. / All welcome.")],
+             "In the examples, / is a new line."),
 
     # ---------- owner: people
     "allow": (G_OPEOPLE, "allow NAME",
@@ -456,6 +464,7 @@ SHORT = {
     'ok': 'STATREP: all fine (st g)',
     'statrep': "Step-by-step STATREP; view one; owner's STATREP call",
     'statreps': "Everyone's STATREPs; who's missing",
+    'news': 'The group\'s news headlines, or one post',
     'allow': 'Let someone use the bot',
     'deny': 'Back to guest',
     'block': 'Ignore someone',
