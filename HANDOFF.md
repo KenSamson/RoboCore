@@ -69,6 +69,9 @@ domain stays out of git).
      [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) for Pi work.
    - [SESSION_NOTES.md](SESSION_NOTES.md): full history and commit list;
      search it (e.g. for a feature name), don't read it all.
+11. Old session transcripts (only if a detail is missing everywhere
+   else): `transcripts/` in the project folder, gitignored (zips from
+   the app's Export; they hold private details: never commit or share).
 10. The assistant's memory file (`MEMORY.md` in the Claude project folder,
    loaded automatically): run test suites visibly in a Terminal tab.
 

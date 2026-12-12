@@ -13,3 +13,6 @@ test-results.txt
 pi-test-results.txt
 pi-health.txt
 all-checks.txt
+
+# Session transcripts (private: IPs, positions, names). Never commit.
+transcripts/
