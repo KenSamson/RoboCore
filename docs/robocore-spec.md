@@ -1438,6 +1438,7 @@ missed):
 | `tunnel` | no | loopback traffic is the tunnel (22.12.3) |
 | `outside` | off | off / public / members (22.12.4) |
 | `admin_host` | (empty) | hostname that may serve detail and owner pages from outside |
+| `outside_detail` | yes | with `members`: the detail pages (matrix, Reports in, review, enter for) also open on the public address, for signed-in owners and the `statrep` tag (owner's choice 2026-12-11) |
 | `outside_anonymous` | no | signed-out STATREPs from outside |
 | `outside_anonymous_per_day` | 30 | cap on them |
 | `outside_fails_per_hour` | 10 | wrong passwords per visitor address |
@@ -1445,7 +1446,7 @@ missed):
 | `access_team`, `access_aud` | (empty) | later: verify the Access token |
 
 Settings shows them read-only except `outside_anonymous` and the
-numbers; `tunnel`, `outside` and `admin_host` change with
+numbers; `tunnel`, `outside`, `admin_host` and `outside_detail` change with
 `set_config.py` on the Pi, so a web session can't open the bot to the
 internet.
 

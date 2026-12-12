@@ -119,7 +119,8 @@ def create_app() -> Flask:
             host = (request.host or "").split(":")[0].lower()
             admin = g.db.get("web", "admin_host", "").strip().lower()
             g.admin = bool(admin) and host == admin
-            why = outside_refusal(request.endpoint, g.db.get("web", "outside", "off").strip().lower(), g.admin)
+            why = outside_refusal(request.endpoint, g.db.get("web", "outside", "off").strip().lower(), g.admin,
+                                  g.db.get_bool("web", "outside_detail", True))
             if why:
                 weblog(f"outside refused {request.path} from {g.ip}")
                 return render_template("message.html", title="From home only", text=why, s=None), 403
@@ -170,7 +171,8 @@ def create_app() -> Flask:
     def forbidden(e):
         if not lan_ok(request.remote_addr):
             return "Home network only.", 403
-        if getattr(g, "where", "home") == "outside" and not getattr(g, "admin", False):
+        if (getattr(g, "where", "home") == "outside" and not getattr(g, "admin", False)
+                and not detail_outside(request.endpoint)):
             return render_template("message.html", title="From home only",
                                    text="That page opens only at home or on the owners' address."), 403
         return render_template("message.html", title="Not for you",
@@ -901,11 +903,18 @@ def outside_can(what: str) -> bool:
     return False
 
 
+def detail_outside(endpoint: str | None) -> bool:
+    """May this full-STATREP page open on the public address ([web]
+    outside_detail, on by default, with outside = members)?"""
+    return (audience(endpoint) == "detail" and g.db.get("web", "outside", "off").strip().lower() == "members"
+            and g.db.get_bool("web", "outside_detail", True))
+
+
 def admin_link(endpoint: str) -> str | None:
     """A link to a detail/owner page: as usual at home or on the owners'
     address; from the public address, the same page on the owners'
     address (behind Cloudflare Access), or None if there isn't one."""
-    if getattr(g, "where", "home") != "outside" or g.admin:
+    if getattr(g, "where", "home") != "outside" or g.admin or detail_outside(endpoint):
         return url_for(endpoint)
     host = g.db.get("web", "admin_host", "").strip()
     return f"https://{host}{url_for(endpoint)}" if host else None
@@ -929,14 +938,17 @@ def where_from(remote: str | None, cf_ip: str | None, tunnel: bool) -> tuple[str
         return "outside", ip
 
 
-def outside_refusal(endpoint: str | None, mode: str, admin: bool) -> str | None:
-    """Why this page can't be opened from outside, or None if it can."""
+def outside_refusal(endpoint: str | None, mode: str, admin: bool, detail: bool = False) -> str | None:
+    """Why this page can't be opened from outside, or None if it can.
+    detail ([web] outside_detail, with outside = members): the full-STATREP
+    pages open on the public address too; the page itself still lets in
+    only signed-in owners and the statrep tag (need_detail)."""
     if mode not in ("public", "members"):
         return "This bot's pages open only on its home network."
     if endpoint is None:          # unknown address: let it 404
         return None
     a = audience(endpoint)
-    if admin or a == "public" or (a == "members" and mode == "members"):
+    if admin or a == "public" or (a in ("members", "detail") and mode == "members" and (a == "members" or detail)):
         return None
     if a == "members":
         return "Signing in opens only at home for now."

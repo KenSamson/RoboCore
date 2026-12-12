@@ -717,7 +717,12 @@ async def main():
     db.set("web", "outside_anonymous", "no", "t")
     # members: sign in from outside
     db.set("web", "outside", "members", "t")
-    ok(og("/login").status_code == 200 and og("/statreps").status_code == 403, "outside members: sign-in yes, STATREPs no")
+    ok(og("/login").status_code == 200 and og("/statreps").status_code in (302, 303) and og("/owner").status_code == 403,
+       "outside members: sign-in yes; the matrix asks to sign in first ([web] outside_detail on by default); owner pages no")
+    db.set("web", "outside_detail", "no", "t")
+    ok(og("/statreps").status_code == 403 and "From home only" in og("/statreps").get_data(as_text=True),
+       "...with outside_detail off, the matrix is home-only again")
+    db.state.execute("DELETE FROM config WHERE topic = 'web' AND field = 'outside_detail'")
     WAPP._fails_ip.clear(); WAPP._fails_user.clear()
     db.state.execute("UPDATE web_accounts SET fails = 0, locked_until = NULL WHERE user_id = ?", (uid(BOB),))
     tok_ = csrf_of(og("/login").get_data(as_text=True))
@@ -741,6 +746,22 @@ async def main():
     ok(r.status_code == 302 and all("Secure" in c for c in ck if c.startswith(("rc_session=", "rc_trust=", "rc_form=")))
        and any(c.startswith("rc_trust=") and "Max-Age=604800" in c for c in ck), "...cookies are Secure; trust for 7 days", ck)
     ok(og("/me").status_code == 200, "...Bob's Me page from outside")
+    r = og("/statreps")
+    ok(r.status_code == 403 and "Not for you" in r.get_data(as_text=True) and "🧮 STATREPs" not in og("/me").get_data(as_text=True),
+       "outside_detail: Bob signed in but not tagged: no matrix, no link")
+    import statrep as SR
+    SR.tag(db, uid(BOB), "Bob", "statrep", "t", True)
+    ok(all(og(p_).status_code == 200 for p_ in ("/statreps", "/statreps/in", "/statreps/review")),
+       "...tagged statrep: the matrix, who's in and review open on the public address")
+    ok('href="/statreps"' in og("/me").get_data(as_text=True), "...and his STATREPs link stays on the public address")
+    ok(og("/owner").status_code == 403 and og("/people").status_code == 403 and og("/settings").status_code == 403,
+       "...owner pages still not (a tag isn't an owner)")
+    db.set("web", "outside_detail", "no", "t")
+    ok(og("/statreps").status_code == 403 and "🧮 STATREPs" not in og("/me").get_data(as_text=True),
+       "...outside_detail off: tagged or not, home (or the owners' address) only")
+    db.state.execute("DELETE FROM config WHERE topic = 'web' AND field = 'outside_detail'")
+    SR.tag(db, uid(BOB), "Bob", "statrep", "t", False)
+    ok(og("/statreps").status_code == 403, "...untagged again: no matrix")
     ok(db.state.execute("SELECT 1 FROM web_sessions WHERE user_id = ? AND ip = '203.0.113.7 (outside)'",
                         (uid(BOB),)).fetchone(), "...his session shows where he signed in from")
     ok(db.logdb.execute("SELECT count(*) FROM events WHERE kind = 'web' AND info LIKE ?", ('%"where":"outside"%',)).fetchone()[0] >= 5,

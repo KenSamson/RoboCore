@@ -35,6 +35,7 @@ READ_ONLY = {("bot", "allowed_senders"): "who the owners are: change with set_co
              ("web", "tunnel"): "opening the bot to the internet: change with set_config.py on the Pi",
              ("web", "outside"): "opening the bot to the internet: change with set_config.py on the Pi",
              ("web", "admin_host"): "opening the bot to the internet: change with set_config.py on the Pi",
+             ("web", "outside_detail"): "opening the bot to the internet: change with set_config.py on the Pi",
              ("web", "lan_only"): "opening the bot to the internet: change with set_config.py on the Pi"}
 
 

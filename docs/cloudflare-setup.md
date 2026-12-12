@@ -98,6 +98,12 @@ Board; sign-in says "From home only". Then:
 ./set_config.py web outside members
 ```
 
+With `members`, people tagged `statrep` also get the full-STATREP pages
+(matrix, Reports in, review, enter for someone) on the public address once
+signed in (`[web] outside_detail`, on by default; `./set_config.py web
+outside_detail no` keeps them home / owners' address only). Owner pages
+stay on the owners' address.
+
 Sign in from the phone (password, then the code on your radio). Then
 `https://one-admin.DOMAIN`: Cloudflare's email code first, then the bot's
 sign-in; the Owner pages open there.

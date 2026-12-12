@@ -342,3 +342,4 @@ Built 2026-12-10; only the suites have tried them.
 | [ ] | you | `peer places Two off` on One, advert from your radio, wait 30 min, `where RadioManAlpha` to Two | Two still shows the older place (none new taken); `peer places Two on` again |
 | [ ] | you | `statreps all` from Sideband | one message: the counts, then one person per line, each line `Y 2h  Name: words`, the same as by radio (dots, tabs and padded columns tried first: Sideband's font spoils them) |
 | [ ] | you | `statreps all` by radio | each person on their own line, two or three per message, nothing cut off |
+| [ ] | you | tag someone `statrep` (not an owner); they sign in on the public address (one./two./zero.) from outside | 🧮 STATREPs link; the matrix, Reports in and review open there; owner pages don't; look for anything too sensitive to show outside (`set_config.py web outside_detail no` turns it off) |
