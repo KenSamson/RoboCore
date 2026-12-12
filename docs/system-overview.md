@@ -429,6 +429,21 @@ Shared by every bot of the group (change it on any bot, the others follow within
 **Which bot should I message?**
 Any of them: they give the same answers about the group. A bot without a radio still answers over Sideband; what it has to send to someone's radio it passes to the bot that heard that radio.
 
+**What's the difference between a channel and a room?**
+A **channel** (Public, #test, Geeks) is MeshCore radio only: a name and a key, and a message is **one broadcast** that any radio in range holding the key hears. Nothing is stored, resent or confirmed. A **room** is a group the bots keep: each post goes to **each member on their own**, by MeshCore DM to radio people and by LXMF to Sideband people, and waits up to 15 days for anyone who's away. For a group with Sideband people in it, or people who may be off the air, use a room; for open radio chatter, a channel (one packet, however many listen).
+
+**Does a channel message reach Sideband people?**
+No, never, from any bot. Channels exist only on MeshCore radios; the bots don't copy channel messages to LXMF. Sideband people can read a channel's log afterwards (**last #test 20**, **days #test 1**) from a bot that logs that channel, today only One.
+
+**Which radio sends a channel message?**
+Usually not a bot at all: when you type in a channel in the MeshCore app, **your own radio** broadcasts it and repeaters pass it on. A bot that has the channel only hears and logs it. A bot transmits on a channel in just two cases, a post from its web **Talk** page and an answer to **!info**, and then always from **its own radio**, on channels in that radio's slots.
+
+**Are channels shared by the group like rooms are?**
+No. Each bot's channels are the slots on its own radio: One having #test doesn't give Two or Zero #test. Each bot with a radio needs a channel added itself (**addchan #name**, or **add_channel.py** on the Pi for a private one). "Created on a bot" just means "on that bot's radio"; any radio holding the key is in the channel.
+
+**Can a bot without a radio use channels?**
+No. It can't join one (**addchan** needs the radio), and a channel post on its web Talk page fails with "The radio isn't connected right now"; it isn't handed to a bot that has a radio. It has no channel log either, since it never heard any. Today One is the only bot with a radio, so every channel message a bot sends comes from One.
+
 **Who sees what in a STATREP?**
 Everyone, even signed out: the board, each person's colour, few words and how long ago. Owners and people tagged **statrep** (net control): every answer, where it was sent from, who hasn't reported. Over the mesh nobody ever gets an exact position. Guests are marked *(guest)*; a STATREP sent on the web without signing in is marked *(web, not verified)*.
 
