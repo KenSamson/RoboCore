@@ -2197,8 +2197,10 @@ One: 0.4 km at 92 deg E | radio 2h ago | EM28rr 38.73557,-94.53004 | you: phone 
 
 - Measured from you, the same way and in the same units as `where NAME`.
 - A bot's position is its radio's (`positions`, source `self`). Each bot
-  passes its own in its SYNC heartbeat, so every bot of the group knows
-  the others' (a few bytes; no new message).
+  also writes it as the group setting `[places] bot_<tag>` =
+  `lat,lon,unix time` (`[places]` is already group-wide, `("places", "*")`
+  in `groupsettings.GROUP`), so every bot of the group knows the others'
+  with no new message type and no schema change (26.10).
 - A bot without a radio has no position: `Two: no position (no radio)`.
   Later an owner may set one by hand (`[bot] location`, in the database
   only, never in git); until then, none.
@@ -2211,10 +2213,107 @@ One: 0.4 km at 92 deg E | radio 2h ago | EM28rr 38.73557,-94.53004 | you: phone 
 `telemetry_text`, `place_text`, `distance_text` goes), `places.py`
 (newest position over all sources, ages, the 50 m rule, heading with
 degrees and compass point, km or mi), `groupsettings` (`[places]
-units`), `federation.py` (bot positions in SYNC), the web Seen and
-person pages (from the signed-in person). Help text, user guide, command
-reference PDF. Tests: `where bot` / `where One` / a bot without a radio,
-miles, the web columns signed in with and without a position, you-to-them by radio and Sideband, old positions with dates,
-close together, no position for you or them, bots without a radio give
-the same answer as One, nothing mentions the bot's position, the 150-byte
-cut.
+units`), the web Seen and person pages (from the signed-in person).
+Help text, user guide, command reference PDF. Tests: `where bot` /
+`where One` / a bot without a radio, miles, the web columns signed in
+with and without a position, you-to-them by radio and Sideband, old
+positions with dates, close together, no position for you or them, bots
+without a radio give the same answer as One, nothing mentions the bot's
+position, the 150-byte cut.
+
+### 26.10 Build guide (for whoever builds it; written 2026-12-12)
+
+**How it works today** (all in the repo as of 99beb69):
+
+- Positions: table `positions` (schema v17), one row per *stay*
+  (`pubkey, lat, lon, alt, source, first_at, last_at, times`); a move of
+  more than `[places] same_m` (100 m) starts a new row
+  (`places.record(db, pubkey, lat, lon, source, alt, at)`). `pubkey` is
+  the radio's 64-hex key, or `lxmf:` + the 32-hex LXMF address.
+  Sources: `advert` (the listener, from a contact's advert), `telemetry`
+  (an answer to `req_telemetry_sync`), `sideband` (lxmf_bot reads the
+  location Sideband puts in every message), `self` (the bot's own radio,
+  recorded at connect in `listener.py` near "the bot's own position"),
+  and `via TAG` (from a peer: `groupheard.py` / `federation._heard` when
+  `[federation] share_places` is on). Kept `[places] keep_days` (90).
+- `places.last(db, pubkey)` already returns the **newest row of any
+  source except self**: that is "their position" for 26.2 as is.
+  `places.describe()` adds `grid` and, from `places.home(db)` (the bot's
+  `self` row), `km`, `dir`, `deg`: **this is the bot-relative part to
+  remove** (or to turn into "from a given point").
+  `places.last_all()` (Seen page) and `places.history()` (person page)
+  call `describe` with the bot's home.
+- `places.away(lat1, lon1, lat2, lon2)` gives "3.7 km away at 205
+  degrees"; `degrees()`, `bearing()` (8 points), `km_between()`
+  (haversine), `grid()` (6-char Maidenhead) are there to reuse.
+- `listener.py`: `cmd_where` (about yourself; owners with an argument go
+  to `where_other`), `where_other` (owners: `find_people(mc, arg,
+  known=True)`, then `places.last`, then asks the radio), 
+  `telemetry_followup` (the second message), `telemetry_text` and
+  `distance_text` ("km from me" from `_self_info`, the radio's own
+  advert position: remove), `place_text` ("of me": remove),
+  `places_of_asker(prefix)` (the asker's newest place: MeshCore prefix ->
+  `users.pubkey`, or the lxmf: address), `device()` / `yours()` (source
+  words), `ago_short()`. Over LXMF `msg["pubkey_prefix"]` is
+  `lxmf:<address>` (`LXMF_PREFIX`). Owners-only for `where NAME` is the
+  `msg.get("_role") == "owner"` check at the top of `cmd_where`; `where`
+  itself is in `[bot] user_commands` and in `RADIO_FREE` and
+  `LXMF_COMMANDS`.
+- Web: `/seen` (`web/app.py` -> `webstats.seen()` -> `places.last_all`,
+  template `seen.html`, "Last place" column) and `/people/<uid>`
+  (`places.history(g.db, key)`, template `person.html`, places table with
+  `km dir (deg)` and `moved_km`). Both are owner pages (`need_owner()`);
+  the session dict `s` has the signed-in person's id as `s["user_id"]` (`webadmin.person_page(g.db, uid)` gives `key` and `kind`); their places
+  key is built like the person page does (`p["key"]` for meshcore,
+  `places.LXMF + p["key"]` for lxmf).
+- Docs that show the current wording: `docs/make_command_reference.py`
+  (the `where` entry, with an example reply), the user guide's `where`
+  text, the overview FAQ ("where" isn't in it yet).
+- Tests: `tests/test_places.py` (most `where` cases, places, web Seen),
+  `tests/test_lxmf.py` (where over Sideband), `tests/test_web.py` (pages);
+  `tests/run_tests.py --changed` picks them.
+
+**Suggested shape:**
+
+1. `places.py`: `leg(me, them, units)` -> `"2.3 km at 205 deg SW"`, or
+   `"within 50 m of you"` (`"within 50 yd"` in mi), using `km_between` /
+   `degrees` / `bearing`; `fmt_age(ts)` (`5m ago`, `3h ago`, from 2 days
+   `12-10 14:05`); `units(db)` = `[places] units` (`km` default, `mi`);
+   `describe(db, p, me=None)` gets **no default to the bot's home**: it
+   measures from `me` when given (the viewer), else only adds the grid.
+   Keep `home()` for `where bot`.
+2. `listener.py`: rewrite `where_other` / `place_text` /
+   `telemetry_followup` per 26.3; `cmd_where` per 26.4; delete
+   `distance_text` and every "of me" / "from me". Parse `where bot`,
+   `where <bot tag>` before the people lookup (26.8): this bot's own
+   `places.home(db)`; other bots from `[places] bot_<tag>`; tags from the
+   `bots` table (`is_self` for this one). Let users (not guests) use
+   `where bot`/`where TAG`; keep `where NAME` for owners. Order the reply
+   parts and cut at `MAX_REPLY` per 26.5.
+3. Bot positions: at connect (where `self` is recorded), if the radio
+   has a position and it moved more than `same_m` from
+   `[places] bot_<own tag>` (or it's unset), `db.set("places",
+   f"bot_{tag}", f"{lat:.5f},{lon:.5f},{int(time.time())}", ...)`; the
+   group-settings triggers carry it. Nothing for a bot without a radio.
+   (Coordinates live only in the databases, never in git; the web
+   Settings page will list them, owners only.)
+4. Seed `[places] units km` in `db/seed_config.sql` (INSERT OR IGNORE)
+   with a description; it is group-wide already.
+5. Web: Seen and person pages measure from the signed-in owner's newest
+   position (`places.last(db, their key)`), same `leg()` text; no
+   position: grid only and a note (26.7).
+6. Docs: user guide (`where`), command reference entry and PDF, the
+   overview FAQ (add "How far is someone from me?"), owner-tests rows
+   (`where NAME` by radio and Sideband on One and Two, `where bot`,
+   `where One` from Two, miles, the web columns), testing-guide counts,
+   HANDOFF, SESSION_NOTES, backlog item to Done.
+7. No schema change; deploy is a normal pull + listener restart (+
+   robocore-lxmf is not needed; robocore-web restart for the pages) on
+   all three bots.
+
+**Watch out for:** the 150-byte radio cut (test the longest name);
+`find_people` returning a bot's own name as a person (bot tags win,
+26.8); owners asking from Sideband are a different person from their
+radio (RadioManAlpha vs RadioManAlpha_p: "you" is the identity that
+asked); `via TAG` positions count as theirs (they are, just heard by
+another bot); positions far apart in time (show both ages).

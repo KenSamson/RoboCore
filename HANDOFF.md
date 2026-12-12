@@ -37,15 +37,19 @@ domain stays out of git).
 5. **[docs/owner-tests.md](docs/owner-tests.md)**: what the owner still has
    to try on air / Sideband / browser. Add a row for anything new that
    only the suites cover.
-6. **[docs/testing-guide.md](docs/testing-guide.md)** before running or
+6. **[docs/backups-and-sync.md](docs/backups-and-sync.md)**: how the
+   nightly backups (Pi copies, Mega) and the group sync work, and how to
+   check both. Read it before touching either.
+7. **[docs/testing-guide.md](docs/testing-guide.md)** before running or
    adding tests (counts and suite table must stay current).
-7. Skim **§1-§6 and §11-§15 of this file**: code map (§4), settings (§5),
+8. Skim **§1-§6 and §11-§15 of this file**: code map (§4), settings (§5),
    and how rooms, relay, contacts, LXMF and federation work.
-8. **Only for the task at hand:**
+9. **Only for the task at hand:**
    - [docs/robocore-spec.md](docs/robocore-spec.md): §22 web screens,
      §23 one system per group (built: v1.0.0), §24 linked identities
      (design, **don't build**), §25 landing page and news (built),
-     **§26 `where` from you to them (approved, build later)**.
+     **§26 `where` from you to them (approved, build later; §26.10 is a
+     build guide with the current code, file by file)**.
    - [docs/federation-build.md](docs/federation-build.md) before touching
      federation (add to its log as you go).
    - [docs/user-guide.md](docs/user-guide.md) when users see the change
@@ -59,7 +63,7 @@ domain stays out of git).
      [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) for Pi work.
    - [SESSION_NOTES.md](SESSION_NOTES.md): full history and commit list;
      search it (e.g. for a feature name), don't read it all.
-9. The assistant's memory file (`MEMORY.md` in the Claude project folder,
+10. The assistant's memory file (`MEMORY.md` in the Claude project folder,
    loaded automatically): run test suites visibly in a Terminal tab.
 
 ### 0.3 State (checked 2026-12-12 morning)

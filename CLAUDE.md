@@ -12,15 +12,15 @@ the tests and health checks themselves (PC and Pis).
 still needs trying in the real world** (on air, Sideband, browser): add a
 row when something new is only covered by the suites; tick rows the
 owner confirms.
-Spec §26 is the design for **`where` from you to them** (no distances from a bot; `where bot`; km/mi; approved, build later).
+Spec §26 is the design for **`where` from you to them** (no distances from a bot; `where bot`; km/mi; approved, build later; §26.10 is the build guide).
 Spec §25 is the **landing page and news** (built 2026-12-12: `news.py`, schema v28; `/` is the landing page, the old home is `/bot`).
 Spec §24 is the design for **linked identities** (one person with a radio and Sideband; sending to the device heard last; not built, owner: don't build yet).
 Spec §23 is **one system per federation group** (people, profiles, STATREPs, rooms, web logins shared by every bot; built as backlog B3 F0-F9, v1.0.0).
 Spec §22 is the design for the web screens, profiles and STATREP (mostly
 built as W1-W7 and T1-T4; see HANDOFF §4 `web/`).
 [docs/cloudflare-setup.md](docs/cloudflare-setup.md) is how the owner opens One's web pages to the internet (Cloudflare Tunnel; only One; the domain stays out of git).
-[docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) is the plan for
-off-site backups to Mega (future work, not built).
+[docs/backups-and-sync.md](docs/backups-and-sync.md) is **how backups and the group sync work** (schedule per Pi, copies, Mega, checks; how a change travels, audits, full syncs, what to look at when they disagree).
+[docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) is the Mega backup in detail (live since 2026-12-11).
 [docs/system-overview.md](docs/system-overview.md) is the big picture:
 MeshCore + LXMF + several bots, who waits where, with diagrams; its printable version is `docs/RoboCore-overview.pdf` (rebuild with `python docs/make_overview_pdf.py` when federation, rooms or relays change). [docs/new-pi-setup.md](docs/new-pi-setup.md)
 is how to set up another Pi the same way; [docs/rebuild-a-bot.md](docs/rebuild-a-bot.md) is how to bring a wiped, replaced or restored bot back into its group; `bash check_setup.sh` on a Pi
