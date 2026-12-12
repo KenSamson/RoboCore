@@ -61,6 +61,7 @@ INSERT OR IGNORE INTO config (topic, field, value, note, updated_by) VALUES
 ('places', 'same_m', '100', 'a move of more than this many metres starts a new place', 'seed'),
 ('places', 'keep_days', '90', 'positions are deleted after this many days', 'seed'),
 ('places', 'units', 'km', 'distances in where and on the web: km or mi (spec 26)', 'seed'),
+('places', 'share_min', '5', 'a newer position of someone who has not moved goes to the other bots at most this often (minutes); a move of more than same_m goes at once', 'seed'),
 ('federation', 'share_places', 'yes', 'positions go to peer bots with HEARD (and theirs are kept); per peer: peer places TAG on|off', 'seed'),
 
 -- [playback]  'last' and 'days' commands

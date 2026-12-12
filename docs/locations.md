@@ -40,7 +40,11 @@ Only from the person's own device; the bot never guesses.
 - kept `[places] keep_days` (90), then deleted (`places.tidy`);
 - **per bot**: the full history isn't copied between bots. Only each
   bot's newest own position of a person travels (as `via TAG`), so each
-  bot's history differs. One has the advert history from its radio; Two
+  bot's history differs. It travels **as it changes** (owner 2026-12-12):
+  a move of more than `same_m` at once, a newer fix of the same place at
+  most every `[places] share_min` (5 min; raise it if the bots chatter
+  too much). Telemetry answers and adverts the radio kept by itself
+  count too. A stay extended by a newer fix takes that fix's source. One has the advert history from its radio; Two
   and Zero mostly have Sideband and `via` rows;
 - in the nightly backups like everything else. The coordinates never go
   in git.

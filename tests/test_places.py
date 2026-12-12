@@ -219,12 +219,22 @@ async def main():
     r, _ = await dm("Carol", "where", wait=2.5)
     ok(r.startswith("You: no position yet (send an advert with your location) | asking your radio"), "where with no position: how to get one", r)
 
+    # an advert the radio kept by itself (newer than the bot's): taken in, the stay says so
+    n_rows = db.state.execute("SELECT count(*) FROM positions WHERE pubkey = ?", (bob,)).fetchone()[0]
+    CONTACTS[bob].update(adv_lat=45.0502, adv_lon=10.0501, last_advert=int(time.time()) + 5)
+    r, _ = await dm("Bob", "where", wait=2.5)
+    row = db.state.execute("SELECT source, last_at FROM positions WHERE pubkey = ? ORDER BY last_at DESC LIMIT 1", (bob,)).fetchone()
+    ok(r.startswith("You: radio advert 0m ago") and row[1] == CONTACTS[bob]["last_advert"]
+       and db.state.execute("SELECT count(*) FROM positions WHERE pubkey = ?", (bob,)).fetchone()[0] == n_rows,
+       "the radio's newer advert is kept (same stay extended, its device now 'radio advert')", (r, row))
+    CONTACTS[bob].update(adv_lat=0.0, adv_lon=0.0)
+
     # --- where bot / where TAG (spec 26.8) ---
     db.set("federation", "tag", "One", "t"); L.fed.self_id()
     db.state.execute("INSERT INTO bots (tag, name, trust) VALUES ('Two', 'RoboCore-Two', 'peer'), ('Zero', 'RoboCore-Zero', 'peer')")
     places.record(db, okey, 45.0, 10.0, "telemetry")
     r, _ = await dm("Bob", "where bot")
-    ok(re.match(r"One: \d+\.\d km at \d+ deg [NESW]+ \| radio \dm ago \| " + places.grid(*HOME) + r" 45\.00000,10\.00000 \| you: radio \dm ago$", r),
+    ok(re.match(r"One: \d+\.\d km at \d+ deg [NESW]+ \| radio \dm ago \| " + places.grid(*HOME) + r" 45\.00000,10\.00000 \| you: radio( advert)? \dm ago$", r),
        "where bot: this bot's radio position measured from you (users too)", r)
     r, _ = await dm("Owner", "where one"); ok(r.startswith("One: same place as you | radio"), "where One (any case): the same (here at the very spot)", r)
     r, _ = await dm("Owner", "where Two"); ok(r == "Two: no position (no radio)", "a bot without a radio", r)

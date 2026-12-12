@@ -462,12 +462,9 @@ async def cmd_where(mc: MeshCore, msg: dict) -> str:
             return (f"No position from your Sideband yet. Turn on its telemetry (location) for {me};"
                     " it then comes with your messages.")
         return where_line("You", p, None, True, device(p["source"]), you=False)
-    p = places_of_asker(prefix)
     contact = await fresh_contact(mc, prefix) if mc is not None else None
-    if contact and has_loc(contact.get("adv_lat"), contact.get("adv_lon")) and (
-            p is None or (contact.get("last_advert") or 0) > p["last_at"]):
-        p = places.describe(db, {"lat": contact["adv_lat"], "lon": contact["adv_lon"], "source": "advert",
-                                 "last_at": contact.get("last_advert") or int(time.time())})
+    note_contact_place(contact)
+    p = places_of_asker(prefix)
     if p:
         head = where_line("You", p, None, False, device(p["source"]), you=False)
     else:
@@ -504,9 +501,29 @@ async def ask_position(mc: MeshCore, contact: dict):
                         if i.get("type") == "gps" and isinstance(i.get("value"), dict)), None)
             try:
                 places.record(db, contact.get("public_key", ""), gps[0], gps[1], "telemetry", alt)
+                fed.heard(contact.get("public_key", ""), name)  # the group gets the new place now
             except Exception as exc:
                 log(f"places: {exc}")
     return lpp
+
+
+def note_contact_place(contact: dict | None) -> None:
+    """The radio's contact may hold a newer advert position than the bot
+    logged (adverts the radio took in by itself): keep it, tell the group."""
+    if not contact or (contact.get("type") or 1) != contacts.CHAT:
+        return
+    key = contact.get("public_key", "")
+    if len(key) != 64 or not has_loc(contact.get("adv_lat"), contact.get("adv_lon")):
+        return
+    at = int(contact.get("last_advert") or 0)
+    have = places.last(db, key)
+    if not at or (have and have["last_at"] >= at):
+        return  # nothing newer than what the bot has
+    try:
+        places.record(db, key, contact["adv_lat"], contact["adv_lon"], "advert", at=at)
+        fed.heard(key, contact.get("adv_name") or key[:12])
+    except Exception as exc:
+        log(f"places: {exc}")
 
 
 async def telemetry_followup(mc: MeshCore, contact: dict, prefix: str, to: str | None = None) -> None:
@@ -646,9 +663,13 @@ async def where_other(mc: MeshCore | None, msg: dict, arg: str) -> str:
         return f"{name} doesn't share their location with you."
     asker = msg.get("pubkey_prefix", "")
     lx = asker.startswith(LXMF_PREFIX)
+    contact = (mc.contacts or {}).get(key) if mc and not key.startswith(LXMF_PREFIX) else None
+    note_contact_place(contact)
+    if mc is not None and not lx:
+        me_c = (mc.contacts or {}).get(next((k for k in (mc.contacts or {}) if k.startswith(asker.lower())), ""))
+        note_contact_place(me_c)
     mine = places_of_asker(asker)
     p = places.last(db, key, mine)
-    contact = (mc.contacts or {}).get(key) if mc and not key.startswith(LXMF_PREFIX) else None
     if key.startswith(LXMF_PREFIX):
         tail = "" if p else "their Sideband hasn't sent one: its telemetry is off"
     elif contact is None:

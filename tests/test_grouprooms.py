@@ -314,6 +314,18 @@ ok(not any(t == "HEARD" for _, t in SENT), "no HEARD message between bots of the
 pl = DBS["Two"].state.execute("SELECT source FROM positions WHERE pubkey = ?", (DAVE,)).fetchall()
 ok(pl == [("via One",)], "...with his place (share_places yes), kept as via One", pl)
 ok(DBS["Two"].state.execute("SELECT name FROM users WHERE addr = ?", (DAVE,)).fetchone()[0] == "Dave", "...and his name")
+# a newer position goes to the group at once, not after the 30-min heard limit (owner 2026-12-12)
+def two_dave(): return DBS["Two"].state.execute("SELECT round(lat, 3), last_at FROM positions WHERE pubkey = ? ORDER BY last_at DESC LIMIT 1", (DAVE,)).fetchone()
+t0 = int(T[0])
+places.record(DBS["One"], DAVE, 51.5001, -0.12, "telemetry", at=t0 + 400)   # the same stay, a newer fix
+FED["One"].heard(DAVE, "Dave"); tick(5)
+ok(two_dave() == (51.5, t0 + 400), "a newer fix of the same place reaches Two at once (seconds after the last heard)", two_dave())
+places.record(DBS["One"], DAVE, 51.5001, -0.12, "advert", at=t0 + 500)
+FED["One"].heard(DAVE, "Dave"); tick(5)
+ok(two_dave() == (51.5, t0 + 400), "...but not again within 5 min when he hasn't moved", two_dave())
+places.record(DBS["One"], DAVE, 51.6, -0.12, "advert", at=t0 + 520)   # 11 km on
+FED["One"].heard(DAVE, "Dave"); tick(5)
+ok(two_dave() == (51.6, t0 + 520), "a move goes at once", two_dave())
 DBS["Two"].set("federation", "share_places", "no", "t"); tick(5)
 ok(DBS["One"].get("federation", "share_places") == "no", "share_places is a group setting: off on Two, off on One")
 heard("One", FRED, "Fred", T[0])

@@ -51,7 +51,7 @@ that last heard that person. Bots talk to each other over **LXMF**
 | **Rooms** | rooms, members, bans, posts, read positions: all rooms are group-wide | `grouprooms.py` |
 | **Room delivery** | exactly one bot sends each post to each member: **the bot that heard that person last** (none heard: the bot where it was posted). Sideband members get it over LXMF; radio members from a bot with a radio that heard them | `grouprooms.deliverer_here`, `fanout`, catch-up every minute |
 | **Relays** (`@name text`) | the message goes to the bot that heard the person most recently, which delivers by its radio; receipts and `re` work across bots; LXMF people are sent from the bot where it was written | `federation.route()`, DM type, `hand_over()` |
-| **Who heard whom** | each bot's "I heard X at T, by radio/Sideband" (at most every 30 min per person), with that bot's newest position of X when `share_places` is on | `groupheard.py` |
+| **Who heard whom** | each bot's "I heard X at T, by radio/Sideband" (at most every 30 min per person), with that bot's newest position of X when `share_places` is on; **a newer position goes at once** when X moved more than `[places] same_m`, else at most every `[places] share_min` (5 min) (owner 2026-12-12) | `groupheard.py` |
 | **Web accounts** | one account works on every bot's web pages (username, password hash, state, lock); sessions and codes stay per site | `groupweb.py` |
 | **Web sign-in codes** | the code goes by whatever reaches the person: Sideband from here, a radio through the bot that heard it | `webauth.notify` |
 | **Owner notices** | to every owner's Sideband, and to an owner's radio through the bot that heard it (marked `[Zero] ...`) | `tell_owners` → `webauth.notify` |

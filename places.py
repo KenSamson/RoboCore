@@ -203,9 +203,11 @@ def record(db, pubkey: str, lat, lon, source: str, alt=None, at: int | None = No
     last = db.state.execute("SELECT id, lat, lon FROM positions WHERE pubkey = ? ORDER BY last_at DESC, id DESC"
                             " LIMIT 1", (pubkey,)).fetchone()
     if last and km_between(last[1], last[2], lat, lon) <= same:
-        db.state.execute("UPDATE positions SET last_at = MAX(last_at, ?), times = times + 1,"
+        # the same stay; the newest fix says which device it came from now
+        db.state.execute("UPDATE positions SET source = CASE WHEN ? >= last_at THEN ? ELSE source END,"
+                         " last_at = MAX(last_at, ?), times = times + 1,"
                          " alt = COALESCE(?, alt), user_id = COALESCE(?, user_id) WHERE id = ?",
-                         (at, alt, uid[0] if uid else None, last[0]))
+                         (at, source, at, alt, uid[0] if uid else None, last[0]))
         return last[0]
     return db.state.execute("INSERT INTO positions (pubkey, user_id, lat, lon, alt, source, first_at, last_at)"
                             " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

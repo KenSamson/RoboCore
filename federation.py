@@ -59,6 +59,7 @@ SEEN_KEEP_S = 14 * 86400
 SENT_KEEP_S = 2 * 86400
 BATCH = 10                             # most messages handed to lxmf_bot per peer at once
 HEARD_EVERY_S = 1800                   # tell peers about the same person at most this often
+PLACE_EVERY_S = 300                    # ...but a newer position goes after [places] share_min (5; a move at once)
 GROUP_RE = re.compile(r"[A-Za-z0-9_-]{1,20}")
 SHARED_ROLES = ("user", "admin", "blocked", "guest")
 
@@ -89,6 +90,7 @@ class Federation:
         self.started = time.time()
         self.hello_sent = False
         self.heard_sent: dict[str, float] = {}
+        self.place_sent: dict[str, list] = {}   # key -> the place last told the others
         self.on("HELLO", self._hello)
         self.on("ROLE", self._role)
         self.on("ROLES", self._roles)
@@ -538,7 +540,10 @@ class Federation:
         if self.sql is None or not _key_ok(key or ""):
             return
         now = time.time()
-        if now - self.heard_sent.get(key, 0) < HEARD_EVERY_S:
+        place = self._own_place(key)
+        # a newer position goes at once (owner 2026-12-12: "location info
+        # federated as it gets updated"); otherwise at most every 30 min
+        if now - self.heard_sent.get(key, 0) < HEARD_EVERY_S and not self._place_news(key, place):
             return
         gh = getattr(self, "group_heard", None)
         in_group = gh is not None and gh.active()
@@ -546,7 +551,8 @@ class Federation:
         if not ps and not in_group:
             return
         self.heard_sent[key] = now
-        place = self._own_place(key)
+        if place:
+            self.place_sent[key] = place
         if in_group:
             share = str(self.db.get("federation", "share_places", "yes")).strip().lower() in ("yes", "on", "1", "true")
             gh.note(key, name, how, int(now), place if share else None)
@@ -572,6 +578,24 @@ class Federation:
         self.db.event("config", "sys", peer_name=p["tag"], text=f"share places with {p['tag']}: {'on' if on else 'off'}")
         return (f"Places shared with {p['tag']}: " + ("on. Positions go both ways with HEARD." if on else
                 "off. None sent, none taken from them (theirs already here stay until tidied)."))
+
+    def _place_news(self, key: str, place: list | None) -> bool:
+        """Is this place worth telling the others now? A first one, a move of
+        more than [places] same_m, or a newer fix of the same place (at most
+        every PLACE_EVERY_S, so adverts every minute don't flood the group)."""
+        if not place:
+            return False
+        last = self.place_sent.get(key)
+        if last is None:
+            return True
+        try:
+            import places
+            if places.km_between(last[0], last[1], place[0], place[1]) * 1000 > self.db.get_int("places", "same_m", 100):
+                return True
+        except Exception:
+            return True
+        every = max(0, self.db.get_int("places", "share_min", PLACE_EVERY_S // 60)) * 60
+        return int(place[4]) - int(last[4]) >= every
 
     def _own_place(self, key: str) -> list | None:
         """The newest position this bot got itself (not one a peer passed on)."""

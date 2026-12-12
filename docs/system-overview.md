@@ -177,7 +177,7 @@ What the bots share:
 | Shared | How |
 |---|---|
 | **People** | roles, names, aliases, tags, profiles: the group's; the latest change wins; Pi owners stay per bot, group owners are owners everywhere |
-| **Who is near whom** | each bot's "my radio heard Ann at 22:05" (at most every 30 min per person), with the place if `share_places`; peers outside the group get `HEARD` |
+| **Who is near whom** | each bot's "my radio heard Ann at 22:05" (at most every 30 min per person), with the place if `share_places`; a newer place goes sooner (a move at once, else every `[places] share_min`, 5 min); peers outside the group get `HEARD` |
 | **Relays** | `@name` goes to the bot that heard that person **most recently** (its radio, a peer's radio, or the bot their last relay came from); notes come back; `re` works back |
 | **Rooms** | in a group, every room, member, post, ban and read position is on every bot; one bot delivers each post (whoever heard the person last). Peers outside the group: only rooms shared with `rset ROOM federate yes` |
 | **STATREPs, settings, web logins** | the group's; one password works on every bot's pages |
