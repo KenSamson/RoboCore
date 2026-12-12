@@ -687,15 +687,24 @@ def _bad_cats(d: dict, labels: dict) -> str:
     return ", ".join(f"{labels.get(f, f)} {v}" for f, (v, _) in d["cats"].items() if v != "G")
 
 
-def summary(db, show_green: bool = False) -> list[str]:
-    """statreps: counts, then reds and yellows (and greens with all)."""
+DOT = {"R": "\U0001F534", "Y": "\U0001F7E1", "G": "\U0001F7E2"}  # red, yellow, green circles
+
+
+def summary(db, show_green: bool = False, lxmf: bool = False) -> list[str]:
+    """statreps: counts, then reds and yellows (and greens with all), one
+    person per item. lxmf: a coloured dot and tab-separated fields (Sideband
+    has room); otherwise the ASCII letter (MeshCore counts bytes)."""
     cur = current(db)
     have = {d["user_id"] for d in cur}
     none = [u for u in expected(db) if u not in have]
     n = {c: sum(1 for d in cur if d["overall"] == c) for c in GYR}
     head = f"STATREPs ({db.get_int('statrep', 'current_days', 7)}d): R{n['R']} Y{n['Y']} G{n['G']} none{len(none)}"
-    items = [f"{d['overall']} {d['label']} {age(d['at'])}: {d['text']}"
-             for d in cur if show_green or d["overall"] != "G"]
+    if lxmf:
+        items = [f"{DOT.get(d['overall'], d['overall'])}\t{d['label']}\t{age(d['at'])}\t{d['text']}"
+                 for d in cur if show_green or d["overall"] != "G"]
+    else:
+        items = [f"{d['overall']} {d['label']} {age(d['at'])}: {d['text']}"
+                 for d in cur if show_green or d["overall"] != "G"]
     return [head] + items
 
 

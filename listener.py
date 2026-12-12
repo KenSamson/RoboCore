@@ -1725,9 +1725,13 @@ async def cmd_statreps(mc: MeshCore, msg: dict) -> list[str]:
         if not statrep.may_see_details(db, uid, msg.get("_role", "guest")):
             return ["statreps missing is for owners and the statrep tag."]
         miss = statrep.missing(db)
-        head = "Not since the call: " if statrep.call_open(db) else "No current STATREP: "
-        return pack(miss, head) if miss else ["Everyone expected has reported."]
-    return pack_bar(statrep.summary(db, show_green=bool(a and a[0].lower() == "all")))
+        if not miss:
+            return ["Everyone expected has reported."]
+        head = "Not since the call:" if statrep.call_open(db) else "No current STATREP:"
+        return ["\n".join([head] + miss)] if msg.get("_lxmf") else pack_lines([head] + miss)
+    lx = bool(msg.get("_lxmf"))
+    parts = statrep.summary(db, show_green=bool(a and a[0].lower() == "all"), lxmf=lx)
+    return ["\n".join(parts)] if lx else pack_lines(parts)
 
 
 async def _tag(msg: dict, on: bool) -> str:
@@ -1749,7 +1753,9 @@ async def cmd_untag(mc: MeshCore, msg: dict) -> str:
 
 
 async def cmd_tags(mc: MeshCore, msg: dict) -> list[str]:
-    return pack_bar(statrep.tag_list(db)) if db.state else ["No database."]
+    if db.state is None:
+        return ["No database."]
+    return ["\n".join(statrep.tag_list(db))] if msg.get("_lxmf") else pack_lines(statrep.tag_list(db))
 
 
 # --- Web accounts (webauth.py; spec 22.8) --------------------------------------
@@ -1843,6 +1849,25 @@ def pack_bar(parts: list[str]) -> list[str]:
         p = p[:MAX_REPLY]
         if cur and len(cur) + 3 + len(p) <= MAX_REPLY:
             cur += " | " + p
+        else:
+            if cur:
+                out.append(cur)
+            cur = p
+    return out + ([cur] if cur else [])
+
+
+def pack_lines(parts: list[str]) -> list[str]:
+    """One part per line, as many lines per reply as fit in MAX_REPLY bytes
+    (a new line costs 1 byte where ' | ' costs 3). A part too long for one
+    reply is cut at a character boundary."""
+    def nbytes(t: str) -> int:
+        return len(t.encode("utf-8"))
+    out, cur = [], ""
+    for p in parts:
+        if nbytes(p) > MAX_REPLY:
+            p = p.encode("utf-8")[:MAX_REPLY - 3].decode("utf-8", "ignore") + "..."
+        if cur and nbytes(cur) + 1 + nbytes(p) <= MAX_REPLY:
+            cur += "\n" + p
         else:
             if cur:
                 out.append(cur)

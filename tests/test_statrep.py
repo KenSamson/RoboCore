@@ -91,6 +91,29 @@ async def main():
     await dm(BOB, "ok")
     r = await dm(GUS, "statreps"); ok("G Bob" not in r and "G3" in r, "statreps: greens only counted", r)
     r = await dm(GUS, "statreps all"); ok("G Bob" in r and "Gus (guest)" in r, "statreps all: greens listed, guests marked", r)
+    ok(" | " not in r and "\nG " in r and all(len(m.encode()) <= L.MAX_REPLY for m in out),
+       "statreps over MeshCore: one person per line, several per message, each <= max_reply bytes", r)
+    for i in range(12):  # many people: more messages, none too long, every one listed
+        k = f"{i:02d}" * 32; CONTACTS[k] = {"adv_name": f"Person{i}", "public_key": k, "type": 1}
+        L.db.user_heard(k, f"Person{i}"); await dm(k, f"st g fine here number {i}")
+    r = await dm(OWNER, "statreps all")
+    ok(len(out) > 1 and all(len(m.encode()) <= L.MAX_REPLY for m in out) and all(f"Person{i} " in r for i in range(12)),
+       "a long board: split over several messages, nobody lost", [len(m.encode()) for m in out])
+    ok(all(l[:2] in ("R ", "Y ", "G ") for m in out for l in m.split("\n") if not l.startswith("STATREPs")),
+       "...each line one person, starting with the letter", out)
+    L.lxmf_owners = lambda: set()
+    lx = await L.handle_lxmf(None, {"id": 0, "peer": "c" * 32, "text": "statreps all", "name": "Sid_p"})
+    rows = lx.split("\n")
+    ok(rows[0].startswith("STATREPs") and len(rows) >= 15 and all(r_.count("\t") == 3 for r_ in rows[1:] if not r_.startswith("You ")),
+       "statreps over LXMF: one message, one person per line, tab-separated fields", ascii(rows[:4]))
+    ok("\U0001F7E2\tBob" in lx and "G Bob" not in lx, "...a coloured dot instead of the letter", ascii(rows[:4]))
+    long = "st y " + "x" * 58; await dm(BOB, long)
+    lx = await L.handle_lxmf(None, {"id": 0, "peer": "c" * 32, "text": "statreps", "name": "Sid_p"})
+    ok("x" * 58 in lx and "\U0001F7E1\tBob" in lx, "...yellow dot, and nobody's words are cut", ascii(lx[:200]))
+    await dm(BOB, "ok")
+    for i in range(12):
+        L.db.state.execute("DELETE FROM statreps WHERE user_id = (SELECT id FROM users WHERE pubkey = ?)", (f"{i:02d}" * 32,))
+        L.db.state.execute("UPDATE users SET role = 'blocked' WHERE pubkey = ?", (f"{i:02d}" * 32,))
     r = await dm(GUS, "statrep ann"); ok("Ann: G" in r and "Water" not in r, "statrep NAME for a guest: short form only", r)
     r = await dm(OWNER, "statrep ann"); ok("Ann: G" in r and "Power R" in r and "Water R" in r, "for an owner: the details too", r)
     r = await dm(OWNER, "statrep bob"); ok("Power R" in r and "OK" in r, "details: a category from an older report shows under the newest", r)
@@ -113,6 +136,8 @@ async def main():
     r = await dm(BOB, "statrep ann"); ok("Power R" in r, "a tagged user sees the details", r)
     r = await dm(BOB, "statreps missing"); ok("Gus" in r and "RadioManAlpha" in r, "missing: who hasn't (Gus too old, owner never)", r)
     r = await dm(OWNER, "tags"); ok("statrep: Bob" in r, "tags lists them", r)
+    lx = await L.handle_lxmf(None, {"id": 0, "peer": "c" * 32, "text": "statreps missing", "name": "Sid_p"})
+    ok("for owners" in lx, "missing over LXMF: still for owners and the tag only", lx)
     r = await dm(OWNER, "tag bob bad!"); ok("A tag is" in r, "a bad tag name refused", r)
     r = await dm(OWNER, "untag bob statrep"); ok("removed" in r, "untag", r)
 

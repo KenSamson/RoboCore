@@ -260,9 +260,12 @@ CMDS = {
                  "Everyone's current STATREPs (last 7 days): counts of red, yellow and green, then the reds "
                  "and yellows with their few words. <b>all</b> lists the greens too. <b>missing</b> (owners and "
                  "the statrep tag): who hasn't reported (since the call, if one is open). In a federation group "
-                 "it covers reports filed on every bot of the group.",
-                 [("statreps", "STATREPs (7d): R1 Y2 G5 none3 | R Bob \"tree on house\" | Y Ann \"no water\" | ..."),
-                  ("statreps missing", "Not since the call: Carol (last 8d), Dan (never)")], ""),
+                 "it covers reports filed on every bot of the group. One person per line: by radio two or three "
+                 "lines in each message; over Sideband (LXMF) the whole list in one message, with a coloured dot "
+                 "and the name, age and words separated by tabs.",
+                 [("statreps", "STATREPs (7d): R1 Y2 G5 none3 / R Bob 2h: tree on house / Y Ann 1d: no water"),
+                  ("statreps missing", "Not since the call: / Carol (last 8d) / Dan (never)")],
+                 "In the examples, / is a new line."),
 
     # ---------- owner: people
     "allow": (G_OPEOPLE, "allow NAME",
