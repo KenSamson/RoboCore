@@ -283,6 +283,17 @@ def footer(canvas, doc):
     canvas.restoreState()
 
 
+# The FAQ (also in system-overview.md section 8; keep the two the same).
+FAQ = [('How does a bot know who someone is?', "By their cryptographic identity, never their name. Each person's record is keyed by <b>addr</b>: a MeshCore radio's public key (64 hex, Ed25519), or <b>lxmf:</b> plus the LXMF address (32 hex, a hash of their Reticulum identity) for Sideband. Messages on both networks are signed and encrypted with these keys, so copying someone's name doesn't make you them. Federation uses the same keys, so every bot in the group agrees on who is who."),
+    ('Does MeshCore have something like the LXMF address?', "Yes: the radio's public key. A direct message carries only its first 6 bytes; the bot looks up the full key in the radio's contacts, which fill in when the person's radio sends an advert. That's why someone brand new is sometimes asked to send an advert first."),
+    ('What happens when someone renames their radio or Sideband profile?', 'Nothing changes but the label. The bot updates the name on the same record; role, tags, profile, STATREPs and web account stay with them.'),
+    ('Are my radio and my phone one person?', "No: two. RadioManAlpha (radio) and RadioManAlpha_p (Sideband) are separate people in the bot. That's the owner's choice for now (2026-12-11); linking them is not planned."),
+    ('What if someone gets a new phone or radio?', 'The identity lives on the device. A new phone or a Sideband reinstall without restoring its identity, or a radio reflashed with a new key or replaced, shows up as a new person. The old record keeps its history; role, tags and web account have to be moved over by hand.'),
+    ("How is a web account linked to someone's radio or Sideband?", "It is born attached; it is never linked afterwards. (1) The person reaches any bot of the group first (a DM, an advert, or a Sideband message such as <b>help</b>); that makes their record, shared with the other bots. (2) An owner sends <b>webinvite NAME</b> (or Invite on the web Person page): the account is made on that record. (3) The setup code goes to that radio or Sideband; typing it in proves they hold the device, then they pick a username and password. (4) Every later sign-in is the password plus a code sent to the same device. <b>webinvite</b> for a name no bot has heard says it doesn't know them."),
+    ('What about someone with no radio and no Sideband?', "They can send a STATREP on the web without an account; it shows as <i>Name (web, not verified)</i>, and an owner can link it to the real person on Review once they turn up on the mesh. They can't have a web account until then (accounts without a device: not planned)."),
+    ('Who can see the full STATREPs from outside the home?', "Signed-in owners and people tagged <b>statrep</b> (net control), on the bot's public address (<b>[web] outside_detail</b>, on by default). Everyone else sees the board. Owner pages stay on the owners' address.")]
+
+
 def build() -> None:
     s = []
     s.append(Paragraph("RoboCore system overview", TITLE))
@@ -504,6 +515,10 @@ def build() -> None:
         "Everything an owner does on the web follows the same rules as the mesh commands (owners can't be "
         "changed, roles go to the other bot) and is logged with their name. A STATREP is the same report "
         "whether it came by radio (" + c("st y power out") + "), Sideband or the web.", SMALL))
+
+    s.append(Paragraph("FAQ: identity and web accounts", H1))
+    for q, a in FAQ:
+        s.append(KeepTogether([Paragraph("<b>" + q + "</b>", BODY), Paragraph(a, BODY), Spacer(1, 3)]))
 
     s.append(Spacer(1, 8))
     s.append(Paragraph(
