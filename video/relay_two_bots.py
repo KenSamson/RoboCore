@@ -53,8 +53,9 @@ def phone(pen: Pen, cx, cy, key, p=1.0, color=INK):
     pen.circle(cx, cy + 40, 6, (key, "btn"), prog(p, 0.8, 1.0), color=color, width=2.2)
 
 
-def bot(pen: Pen, cx, cy, key, p=1.0, lora=True):
-    """A RoboCore Pi; with lora=False no radio on it (RoboCore-Two)."""
+def bot(pen: Pen, cx, cy, key, p=1.0, lora=True, side=1):
+    """A RoboCore Pi; with lora=False no radio on it (RoboCore-Two).
+    side=-1 puts the radio on the left."""
     pen.rect(cx - 85, cy - 50, 170, 100, (key, "board"), prog(p, 0, 0.4), color=GREEN, width=3.2)
     pen.rect(cx - 28, cy - 23, 56, 46, (key, "chip"), prog(p, 0.4, 0.6), width=2.6)
     pen.fill_hatch(cx - 26, cy - 21, 52, 42, (key, "chiph"), prog(p, 0.6, 0.75), color=(110, 110, 120), gap=11)
@@ -62,9 +63,10 @@ def bot(pen: Pen, cx, cy, key, p=1.0, lora=True):
     for i, pin in enumerate(pins[:int(11 * prog(p, 0.6, 0.85))]):
         pen.stroke(pin, (key, "pin", i), 1, width=2.4, amp=0.5)
     if lora:
-        pen.stroke([(cx + 85, cy - 10), (cx + 105, cy - 10)], (key, "usb"), prog(p, 0.7, 0.8), width=2.4)
-        pen.rect(cx + 105, cy - 26, 34, 32, (key, "lora"), prog(p, 0.75, 0.9), width=2.4)
-        pen.stroke([(cx + 127, cy - 26), (cx + 131, cy - 70)], (key, "lant"), prog(p, 0.85, 1.0), width=3.5)
+        s = side
+        pen.stroke([(cx + 85 * s, cy - 10), (cx + 105 * s, cy - 10)], (key, "usb"), prog(p, 0.7, 0.8), width=2.4)
+        pen.rect(min(cx + 105 * s, cx + 139 * s), cy - 26, 34, 32, (key, "lora"), prog(p, 0.75, 0.9), width=2.4)
+        pen.stroke([(cx + 127 * s, cy - 26), (cx + 131 * s, cy - 70)], (key, "lant"), prog(p, 0.85, 1.0), width=3.5)
 
 
 def note(pen: Pen, x, y, text, key, p=1.0, color=GREEN):
