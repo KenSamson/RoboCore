@@ -156,3 +156,10 @@ made up (Ken, Fred); never real call signs or positions.
    video in any editor (or ffmpeg).
 
 `video/out/` isn't kept in git (only the scripts and this page).
+
+## Videos made so far
+
+| Script | Length | What it shows |
+|---|---|---|
+| `video/sample_relay.py` | 15 s | the first sample: a relay that waits (one bot) |
+| `video/relay_two_bots.py` | 2:19 | Ken on Sideband (LXMF) to Fred on a MeshCore radio through RoboCore-Two and RoboCore-One; then Fred's radio is off, the message waits at One for days and goes when his radio adverts ("Delivered (was held)"). Slow for talking over: 10 s at each end, ~6 s per hop. Reuses the sample's paper, pen and pieces; adds a phone and a bot without a radio. `--at 20,95` renders the frames at those seconds |

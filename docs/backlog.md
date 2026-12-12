@@ -152,7 +152,7 @@ owner can veto a group setting on their own bot.
   when several relays to a parked person are delivered.
 - **Explainer / training videos** (2026-12-10): `video/sample_relay.py`
   has a 15-second sample; the look to keep is written down in
-  [video-style.md](video-style.md) (owner liked it, 2026-12-11). More later.
+  [video-style.md](video-style.md) (owner liked it, 2026-12-11). `video/relay_two_bots.py` (2026-12-12): LXMF to MeshCore across two bots, then parked. More later.
 - **Spec §22** web screens/profiles not yet built: see the spec.
 
 ## Done
