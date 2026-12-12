@@ -55,11 +55,18 @@ if crontab -l 2>/dev/null | grep -q "# robocore-backup-copy$"; then
 else
     note "no off-Pi copy of backups" "docs/new-pi-setup.md, Off-Pi backups"
 fi
-if crontab -l 2>/dev/null | grep -q "# robocore-backup-prune$"; then
-    rdir=$(crontab -l | sed -n 's/.*--prune \([^ ]*\) .*/\1/p' | head -1)
+for rdir in $(crontab -l 2>/dev/null | sed -n 's/.*--prune \([^ ]*\) .*# robocore-backup-prune$/\1/p'); do
+    rdir=${rdir/#\$HOME/$HOME}; rdir=${rdir/#\~/$HOME}
     newest=$(ls -1d "$rdir"/20* 2>/dev/null | tail -1)
-    if [ -n "$newest" ] && [ $(( $(date +%s) - $(stat -c %Y "$newest") )) -lt 172800 ]; then ok "receiving backups: newest $(basename "$newest")"
+    if [ -n "$newest" ] && [ $(( $(date +%s) - $(stat -c %Y "$newest") )) -lt 172800 ]; then ok "receiving backups in $(basename "$rdir"): newest $(basename "$newest")"
     else bad "receiving backups: nothing in $rdir from the last 2 days" "check the sending Pi's logs/backup.log"; fi
+done
+if crontab -l 2>/dev/null | grep -q "# robocore-backup-cloud$"; then
+    chk "cloud backup: rclone installed" 'command -v rclone' "docs/cloud-backup-plan.md"
+    chk "cloud backup: remote mega-crypt: set up" 'rclone listremotes | grep -qx "mega-crypt:"' "rclone config (you): docs/cloud-backup-plan.md"
+    if [ -f logs/cloud_backup.last ] && [ $(( $(date +%s) - $(date -d "$(cat logs/cloud_backup.last)" +%s) )) -lt 172800 ]; then ok "cloud backup: last good run $(cat logs/cloud_backup.last)"
+    elif [ -f logs/cloud_backup.last ]; then bad "cloud backup: last good run $(cat logs/cloud_backup.last), over 2 days ago" "grep cloud logs/backup.log | tail"
+    else note "cloud backup: no good run yet" "runs 04:00; or bash cloud_backup.sh now"; fi
 fi
 
 echo "== Data"
