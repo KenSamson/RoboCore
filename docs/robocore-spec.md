@@ -2449,8 +2449,12 @@ room").*
 - It's an ordinary room post, author the bot, so members get it as their
   own message `[statreps] RoboCore-Zero: STATREP Y Ken: power out (#57)`
   by radio or Sideband, held for them if they're away, like any post.
-  (Over MeshCore the colour could be the ball, as in `statreps`; to
-  decide when built.)
+  **Over MeshCore the colour is the coloured ball** (owner, 2026-12-12),
+  as in `statreps`: `[statreps] RoboCore-Zero: STATREP 🟡 Ken: power out
+  (#57)`; over Sideband/LXMF the letter (no coloured emoji there). One
+  post, two spellings: the post is stored with the letter and the ball
+  is put in when it is sent to a MeshCore member (members of one room can
+  be on either).
 
 ### 27.2 Which bot posts
 
@@ -2484,10 +2488,15 @@ on the web (*Enter for them*) counts as coming in on that bot.
 - The room name could be a group setting (`[statrep] alert_room`,
   default `statreps`) so another room can be used; empty = alerts off.
 
+The open questions in 27.3 (the `statrep` tag joining by itself,
+reopening a closed room, a setting for the room name) are **set aside
+by the owner** (2026-12-12): not now.
+
 ### 27.4 Tests when built
 
 A yellow and a red from radio, Sideband and the web each give one post
 in `statreps` on the bot that got it and none on the others; a repeat Y
-posts again; a G doesn't; during a call the same; the room made on a
+posts again; a G doesn't; during a call the same; a MeshCore member
+gets the ball and a Sideband member the letter, from the same post; the room made on a
 fresh bot, not made twice in a group of three, an existing room kept as
 it is; closed room: owners told, nothing posted.
