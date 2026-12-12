@@ -32,7 +32,7 @@ INSERT INTO profile_fields (field, label, help, type, choices, max_len, default_
 ('first',         'First name',                '',                                   'text',   '', 30, 'local',   'Identity', 30, 1),
 ('last',          'Last name',                 '',                                   'text',   '', 30, 'private', 'Identity', 40, 1),
 ('tactical',      'Tactical call',             'e.g. Shelter 2',                     'text',   '', 20, 'local',   'Identity', 50, 1),
-('license',       'License class',             '',                                   'choice', 'none,Tech,General,Extra,GMRS,other', 20, 'local', 'Identity', 60, 1),
+('license',       'License class',             '',                                   'choice', 'none,Tech,General,Advanced,Extra,GMRS,other', 20, 'local', 'Identity', 60, 1),
 ('phone',         'Phone',                     '',                                   'phone',  '', 30, 'private', 'Contact', 110, 0),
 ('email',         'Email',                     '',                                   'email',  '', 80, 'private', 'Contact', 120, 0),
 ('alt_contact',   'Other way to reach me',     'e.g. Winlink KA0XXX',                'text',   '', 60, 'private', 'Contact', 130, 1),

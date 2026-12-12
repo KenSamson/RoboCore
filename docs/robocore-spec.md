@@ -841,7 +841,7 @@ bot, `whois`), **S** shared (peer bots too, if they `share on`).
 | 3 | `first` | First name | text 30 | L | yes | |
 | 4 | `last` | Last name | text 30 | P | yes | |
 | 5 | `tactical` | Tactical call (e.g. "Shelter 2") | text 20 | L | yes | |
-| 6 | `license` | License class | choice: none, Tech, General, Extra, GMRS, other | L | yes | |
+| 6 | `license` | License class | choice: none, Tech, General, Advanced, Extra, GMRS, other (Advanced added 2026-12-11: no longer issued, still held) | L | yes | |
 | **Contact** |
 | 7 | `phone` | Phone | phone | P | no | |
 | 8 | `email` | Email | email | P | no | |
