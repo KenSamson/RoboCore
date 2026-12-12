@@ -242,6 +242,7 @@ async def pages(bob, carol, eve):
     old = (await get(cb, "/talk/room/lobby?order=old")).get_data(as_text=True)
     ok(new.index("&lt;b&gt;from") < new.index("hello from the web") and "newest first" in new and "?order=old" in new,
        "a room: newest first by default, with an Oldest first button")
+    ok(new.index("<textarea") < new.index("hello from the web"), "...and the post box above the posts")
     ok(old.index("&lt;b&gt;from") > old.index("hello from the web") and "oldest first" in old and "Newest first" in old,
        "...?order=old flips it, and the button flips it back")
     r = await asyncio.to_thread(lambda: cb.post("/talk/room/lobby", data={"text": "no token"}))
@@ -291,6 +292,7 @@ async def pages(bob, carol, eve):
     ok("newest first" in body and "/talk/channel/Public?order=old" in body
        and "oldest first" in (await get(cb, "/talk/channel/Public?order=old")).get_data(as_text=True),
        "a channel: newest first by default, Oldest first flips it")
+    ok(body.index("Posting to Public from the web is off") < body.index("ram only hello"), "...the post box (or why not) above the lines")
     ok(db.state.execute("SELECT count(*) FROM web_actions WHERE kind = 'read'").fetchone()[0] == 0, "the read's answer is deleted once shown")
     ok("ram only hello" not in LOGBUF.getvalue(), "the lines aren't written to the listener's log")
     ok("Posting to Public from the web is off" in body and "<textarea" not in body, "web posts off: no box")

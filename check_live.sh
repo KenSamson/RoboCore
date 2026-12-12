@@ -107,7 +107,7 @@ if [ -n "$b" ]; then
 else
     prob "no backups in ~/RoboCore/backups" "see docs/new-pi-setup.md (backup cron)"
 fi
-grep -q "integrity ok" <(tail -5 logs/backup.log 2>/dev/null) && ok "last backup: integrity ok" || note "no 'integrity ok' in the last backup.log lines" "tail logs/backup.log"
+grep -q "integrity ok" <(tail -12 logs/backup.log 2>/dev/null) && ok "last backup: integrity ok" || note "no 'integrity ok' in the last backup.log lines" "tail logs/backup.log"
 
 echo "== Pi"
 t=$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2)

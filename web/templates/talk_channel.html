@@ -10,17 +10,6 @@
   {% if why %}<p class="muted">{{ why }}</p>
   {% else %}<p class="muted">The newest {{ lines|length }} line(s), {{ 'oldest' if order == 'old' else 'newest' }} first: what <code>last {{ c.name }}</code> gives over the mesh.</p>{% endif %}
 </section>
-{% if lines %}
-<section class="card">
-  <div class="card-head"><span></span>{{ order_button(url_for('talk_channel', name=c.name), order) }}</div>
-  {% for l in (lines if order == 'old' else lines|reverse) %}
-  <div class="msg in">
-    <div class="muted small"><b>{{ l.who }}</b> · {{ when(l.ts) }}</div>
-    <div>{{ l.text }}</div>
-  </div>
-  {% endfor %}
-</section>
-{% endif %}
 <section class="card">
   {% if c.web_post %}
   <form method="post">
@@ -35,4 +24,15 @@
   <p class="muted">Posting to {{ c.name }} from the web is off. An owner can turn it on (Channels and rooms).</p>
   {% endif %}
 </section>
+{% if lines %}
+<section class="card">
+  <div class="card-head"><span></span>{{ order_button(url_for('talk_channel', name=c.name), order) }}</div>
+  {% for l in (lines if order == 'old' else lines|reverse) %}
+  <div class="msg in">
+    <div class="muted small"><b>{{ l.who }}</b> · {{ when(l.ts) }}</div>
+    <div>{{ l.text }}</div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 {% endblock %}

@@ -16,17 +16,6 @@
     <p class="muted">The newest {{ v.posts|length }} of {{ v.total }} post(s), {{ 'oldest' if order == 'old' else 'newest' }} first: what <code>last {{ v.name }}</code> gives over the mesh.</p>
   {% endif %}
 </section>
-{% if v.posts %}
-<section class="card">
-  <div class="card-head"><span></span>{{ order_button(url_for('talk_room', name=v.name), order) }}</div>
-  {% for p in (v.posts if order == 'old' else v.posts|reverse) %}
-  <div class="msg in">
-    <div class="muted small"><b>{{ p.who }}</b> · {{ when(p.ts) }}</div>
-    <div>{{ p.text }}</div>
-  </div>
-  {% endfor %}
-</section>
-{% endif %}
 {% macro join_form() %}
 <form method="post" action="{{ url_for('talk_member', name=v.name, op='join') }}">
   <input type="hidden" name="csrf" value="{{ csrf() }}">
@@ -61,6 +50,17 @@
     <button class="btn">📤 Post</button>
   </form>
   {% endif %}
+</section>
+{% endif %}
+{% if v.posts %}
+<section class="card">
+  <div class="card-head"><span></span>{{ order_button(url_for('talk_room', name=v.name), order) }}</div>
+  {% for p in (v.posts if order == 'old' else v.posts|reverse) %}
+  <div class="msg in">
+    <div class="muted small"><b>{{ p.who }}</b> · {{ when(p.ts) }}</div>
+    <div>{{ p.text }}</div>
+  </div>
+  {% endfor %}
 </section>
 {% endif %}
 {% if v.my_role or not v.here %}
