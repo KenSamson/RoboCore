@@ -1,4 +1,53 @@
-# Cloud backups to Mega — plan (future work, not built)
+# Cloud backups to Mega
+
+**Status 2026-12-11: built, waiting for the owner's Mega login.**
+`cloud_backup.sh` is in the repo and its 04:00 job is on **RoboCore-Zero
+only** (one Pi holds the Mega login). Zero holds the newest backups of all
+three bots: its own, Two's (copied from Two at 03:35) and One's (copied
+from One at 03:35). It uploads the newest of each, encrypted, to
+`mega-crypt:RoboCore-<Bot>/<date-time>/` and keeps 30 per bot. The
+Pi-to-Pi copies (One to Two and Zero, Zero to Two, Two to Zero) stay as
+they are; Mega is the extra copy off the premises. Tried against a local
+encrypted fake cloud (upload, skip, prune, tampering caught). rclone is
+v1.76.1 from rclone.org on Zero (Debian's 1.60 is too old for Mega).
+
+### The owner's part: `rclone config` on Zero
+
+From the PC: `ssh -t radiomanalpha@192.168.216.82 rclone config`. Use an
+account **without two-factor login**: rclone signs in afresh every
+night and can't type a 2FA code. A separate free Mega account just for
+these backups is best. Answers:
+
+| rclone asks | answer |
+|---|---|
+| `n/s/q>` | `n` (new remote) |
+| name | `mega` |
+| Storage | `mega` |
+| user | the Mega account's email |
+| password | `y`, then type it twice (hidden) |
+| 2fa | Enter (empty) |
+| advanced config | `n` |
+| keep this remote | `y` |
+| `n/s/q>` | `n` |
+| name | `mega-crypt` |
+| Storage | `crypt` |
+| remote | `mega:RoboCore` |
+| filename_encryption | `1` (standard) |
+| directory_name_encryption | `1` (true) |
+| password | `y`, type a new one twice, **save it in your password manager** |
+| password2 (salt) | `y`, type another twice, **save it too** |
+| advanced config | `n` |
+| keep this remote | `y` |
+| `e/n/d/r/c/s/q>` | `q` |
+
+Without the two crypt passwords the cloud copy can't be read by anyone,
+including you after losing all three Pis. Then tell the assistant: it
+runs `bash cloud_backup.sh` once, looks at the names in Mega (encrypted),
+and does a restore test into a scratch folder.
+
+---
+
+Original plan (2026-12-09), kept for the reasoning:
 
 Decided 2026-12-09 22:40 by the owner: **off-site backups go to Mega**
 ("it's future work, but I don't want it to get lost"). Nothing here is
