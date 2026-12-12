@@ -40,6 +40,7 @@ Calm, warm and readable; never slick or glossy.
 | Ink | 38, 42, 64 | `#262A40` | outlines, people, captions (a soft navy, not black) |
 | Blue | 40, 92, 170 | `#285CAA` | messages (speech bubbles) |
 | Green | 40, 130, 70 | `#288246` | the bot (RoboCore board), success, "Delivered", ticks |
+| Amber | 200, 150, 30 | `#C8961E` | STATREP yellow (Y = some problems): the tag on a bot, the ball on the Board |
 | Red | 196, 60, 52 | `#C43C34` | problems and waiting: the red X, the dashed "waits" box, advert rings |
 | Grey | 150, 150, 150 | `#969696` | things that are off or asleep (Fred's radio, the "z z z"), radio links |
 | Screen hatch | 120, 170, 210 | `#78AAD2` | a radio's screen when it's on |
@@ -167,3 +168,4 @@ tool (`video/make_video.py`): [video-pipeline.md](video-pipeline.md).
 | `video/sample_relay.py` | 15 s | the first sample: a relay that waits (one bot) |
 | `video/relay_two_bots.py` | 2:19 | Ken on Sideband (LXMF) to Fred on a MeshCore radio through RoboCore-Two and RoboCore-One; then Fred's radio is off, the message waits at One for days and goes when his radio adverts ("Delivered (was held)"). Slow for talking over: 10 s at each end, ~6 s per hop. Reuses the sample's paper, pen and pieces; adds a phone and a bot without a radio. `--at 20,95` renders the frames at those seconds |
 | `video/room_three_bots.py` | 1:54 | a room across three bots at three places: Ken (Sideband) at Zero (no radio), Chris (MeshCore) at One, Fred (MeshCore) at Two. Ken sends `radd geeks`, `member add geeks Chris` / `Fred` (they needn't join or `use` it), `use geeks`, then plain `hi all`; Zero sends a copy for each to the bot that hears them; each gets `[geeks] Ken: hi all`. Ends on "The end". `bot(side=-1)` puts a bot's radio on its left |
+| `video/statrep_three_bots.py` | 1:28 | a STATREP on the same three bots: Ken (Sideband) sends `st y power out` to Zero, it's saved (#57, yellow) and every bot has it; Chris sends `statreps` to One by radio and gets `Y 2m  Ken: power out`; Fred (laptop) opens Two's web Board. Adds `laptop()`, an amber STATREP tag and a big browser window. 10 s to take in the layout; ends on "The end" |

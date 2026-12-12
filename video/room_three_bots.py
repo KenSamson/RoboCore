@@ -87,7 +87,7 @@ def draw_frame(frame: int, paper: Image.Image) -> Image.Image:
     # ---- the cast (drawn on over the first ~7 s, then held) ----
     phone(pen, *KEN, "ken", prog(t, 0.4, 1.6))
     pen.text("Ken", KEN[0], KEN[1] + 85, 34, "lken", prog(t, 1.4, 1.9))
-    pen.text("LXMF (Sideband)", KEN[0], KEN[1] + 105, 24, "sken", prog(t, 1.8, 2.5), color=BLUE)
+    pen.text("LXMF (Sideband)", KEN[0], KEN[1] + 99, 24, "sken", prog(t, 1.8, 2.5), color=BLUE)
     bot(pen, *ZERO, "zero", prog(t, 1.2, 2.8), lora=False)
     pen.text("RoboCore-Zero", ZERO[0], ZERO[1] + 85, 34, "lzero", prog(t, 2.6, 3.2))
     pen.text("no radio", ZERO[0], ZERO[1] + 112, 24, "szero", prog(t, 3.0, 3.5), color=GREY)
