@@ -3,7 +3,7 @@
 Read this first, then **[HANDOFF.md](HANDOFF.md) §0 "Start here"** (where everything is, what to read in what order, current state, what's open, how the owner works), then the rest of HANDOFF as a reference (code map, settings, how things work). [SESSION_NOTES.md](SESSION_NOTES.md)
 is the full history (timeline, learnings, commits) — search it as needed.
 [README.md](README.md) is usage; [docs/user-guide.md](docs/user-guide.md)
-is for the people using the bot ([docs/rooms-quick-guide.md](docs/rooms-quick-guide.md) is the one-page rooms version); [docs/robocore-spec.md](docs/robocore-spec.md)
+is for the people using the bot ([docs/rooms-quick-guide.md](docs/rooms-quick-guide.md) is the one-page rooms version; `docs/RoboCore-rooms-card.pdf` the printable card, `python docs/make_rooms_card.py`); [docs/robocore-spec.md](docs/robocore-spec.md)
 is the design for what's not built yet.
 [docs/testing-guide.md](docs/testing-guide.md) is how the owner runs all
 the tests and health checks themselves (PC and Pis).

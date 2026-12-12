@@ -4,6 +4,8 @@ A **room** is a group chat the bot keeps. You talk to it by DM, from
 MeshCore or from Sideband (LXMF), and every member gets every post as
 their own DM, even if they were away when it was sent. (The full story is
 in the [user guide, §6](user-guide.md#6-rooms).)
+A printable one-page card of the commands: [RoboCore-rooms-card.pdf](RoboCore-rooms-card.pdf)
+(rebuild with `python docs/make_rooms_card.py`).
 
 You need to be allowed to use the bot first (guests can't use rooms).
 
