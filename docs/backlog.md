@@ -95,7 +95,9 @@ owner can veto a group setting on their own bot.
   - ~~Two's web pages and log rotation~~: done 2026-12-11 (owner ran
     `install_web.sh` and `install_service.sh` on Two); home network only.
     Web pages now on all three Pis.
-  - Two's own backups have no off-Pi copy yet (Two -> Zero would close it).
+  - Two's own backups: copied to Zero every night since 2026-12-11
+    (`~/RoboCore-Two-backups/`, Zero keeps 60). Each Pi's backups now
+    live on another Pi: One -> Two, Zero -> Two, Two -> Zero.
   - Zero's radio (when there is one). Zero's backups are copied to Two
     every night since 2026-12-11 (03:35, Two keeps 60).
   - Owner tests (owner-tests.md): sign in on Zero's pages from outside;
