@@ -66,7 +66,8 @@ owner can veto a group setting on their own bot.
   and whether a search-and-rescue / emergency override is wanted.
   Decide before wider use.
 - **STATREP alerts to a room** (owner, 2026-12-12; **log only, don't
-  build yet**): when a yellow or red STATREP comes in, the bot posts it to
+  build yet**; designed in **spec §27**: the room is **`statreps`**, which
+  exists now and every bot will make sure of, seeded): when a yellow or red STATREP comes in, the bot posts it to
   a chosen room, so its members (e.g. net control, a search team) hear at
   once instead of having to ask `statreps`. Idea: a group setting such as
   `[statrep] alert_room` (empty = off); the post like

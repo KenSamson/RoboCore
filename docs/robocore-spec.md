@@ -2421,3 +2421,73 @@ shared, sharing shown) and Profile (who may find me). `where` about
 yourself by radio still answers from what's known when the radio or
 your contact isn't there. Tests: test_places (98), test_people +2,
 test_web +4.
+
+## 27. STATREP alerts to the `statreps` room (design, not built)
+
+*Asked by the owner 2026-12-12: when a yellow or red STATREP comes in, a
+message goes out to a room, so the people watching (net control, a
+search team) hear at once instead of having to ask `statreps`. Then: "it
+should use the statreps group that now already exists" (the room
+`statreps`, made by the owner, 2 members on 2026-12-12), and that room
+"should probably go into the seed data for the database so it is always
+there". **Log only, don't build yet** (backlog: "STATREP alerts to a
+room").*
+
+### 27.1 What happens
+
+- Every **yellow or red** STATREP that comes in is posted to the room
+  **`statreps`**, once per report: repeats included (a second Y is
+  posted again), whether or not a STATREP call is open (section on
+  `statrep call` in the user guide; a call only nags people who haven't
+  reported, it doesn't change the alerts).
+- A report **back to green is not posted**; people can look
+  (`statreps`, the web Board).
+- The post is the colour and the few words only, for example
+  `STATREP Y Ken: power out (#57)`: what is already public on the Board.
+  The details (category answers, where it was sent from) stay with owners
+  and the `statrep` tag, as today.
+- It's an ordinary room post, author the bot, so members get it as their
+  own message `[statreps] RoboCore-Zero: STATREP Y Ken: power out (#57)`
+  by radio or Sideband, held for them if they're away, like any post.
+  (Over MeshCore the colour could be the ball, as in `statreps`; to
+  decide when built.)
+
+### 27.2 Which bot posts
+
+Only the bot that **first got the report from the person**, however it
+came in (MeshCore radio, Sideband/LXMF, or the web), posts it. The bots
+the report syncs to (spec 23, F5) never post it: one alert per report
+in the group, not one per bot. A report entered by an owner for someone
+on the web (*Enter for them*) counts as coming in on that bot.
+
+### 27.3 The `statreps` room is always there (seed)
+
+- Every bot makes sure a room named `statreps` exists, the way the
+  owners' `searchteam` tag is made sure of (spec 26.11): at start, and
+  if it was deleted. Rooms are group-wide by name (spec 23.5, F6), so the
+  group ends up with one `statreps` room, not one per bot; a bot that
+  finds the room already there (as now, made by the owner) leaves it as
+  it is, members and settings included. A new bot joining the group
+  waits for its first sync before making it, so it doesn't race the
+  group's own room.
+- Made empty, by the bot (`created_by` the bot), owned by the bot
+  owners; owners add who should hear the alerts with
+  `member add statreps NAME` (net control, the search team). Whether
+  people with the `statrep` tag should be added by themselves is open.
+- If it is **closed** (`rdel statreps`) or somehow missing when a report
+  comes in, the alert isn't lost silently: the **owners are told** (an
+  owner notice saying which report couldn't be posted and why). Whether
+  the bot should reopen a closed `statreps` room by itself or leave that
+  to the owners is open (closing it may be how an owner turns alerts
+  off; a setting such as `[statrep] alerts on|off` would make that
+  clearer).
+- The room name could be a group setting (`[statrep] alert_room`,
+  default `statreps`) so another room can be used; empty = alerts off.
+
+### 27.4 Tests when built
+
+A yellow and a red from radio, Sideband and the web each give one post
+in `statreps` on the bot that got it and none on the others; a repeat Y
+posts again; a G doesn't; during a call the same; the room made on a
+fresh bot, not made twice in a group of three, an existing room kept as
+it is; closed room: owners told, nothing posted.
