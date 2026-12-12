@@ -117,14 +117,12 @@ owner can veto a group setting on their own bot.
   is written per day (`/proc/diskstats` or `iostat` over a day) before
   choosing; a good card writing a few MB a day lasts years.
 
-- **Web security basics** (owner, 2026-12-11) — done except One and Two's
-  part: HSTS (6 months, subdomains, no preload), Always Use HTTPS,
+- **Web security basics** (owner, 2026-12-11) — **done 2026-12-11** on all three Pis: HSTS (6 months, subdomains, no preload), Always Use HTTPS,
   No-Sniff, and a sign-in rate limit in Cloudflare (all three sites);
   automatic security updates and SSH keys only on Zero
-  (`systemd/install_security.sh`). **Left: the owner runs
-  `sudo bash ~/RoboCore/systemd/install_security.sh` on One and on Two**
-  (One has ~35 updates waiting; a full `sudo apt full-upgrade` once is
-  worth it too). Later: if Two moves away from home, make its web pages
+  (`systemd/install_security.sh`, the owner ran it on One and Two;
+  checked: key login works, passwords refused, all services up). One had
+  ~35 updates waiting; a full `sudo apt full-upgrade` once is worth it. Later: if Two moves away from home, make its web pages
   listen on 127.0.0.1 only (the tunnel still reaches them) so the other
   network's devices can't; remove Zero's full sudo file when the owner says.
 

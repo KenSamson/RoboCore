@@ -331,7 +331,7 @@ sudo bash ~/RoboCore/systemd/install_security.sh   # (you) automatic security up
 
 Safe to re-run; it won't switch off SSH passwords unless this user has
 a key in `~/.ssh/authorized_keys` (no lock-out). Raspberry Pi Connect
-isn't affected. Done on Zero 2026-12-11.
+isn't affected. Done on all three Pis 2026-12-11.
 
 ## 14. Check
 
