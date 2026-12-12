@@ -4,7 +4,7 @@ Three kinds of checks, all of which you can run without Claude:
 
 | | What it checks | Where | Time | Touches anything? |
 |---|---|---|---|---|
-| **1. Test suites** (`tests/run_tests.py`) | the code: 1157 cases with simulated radios and throwaway databases; **regression** tier by default (1136 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
+| **1. Test suites** (`tests/run_tests.py`) | the code: 1160 cases with simulated radios and throwaway databases; **regression** tier by default (1139 cases), `--full` for all | PC or any Pi | ~2 min (full ~2½ min on the PC; longer on a Pi) | **No.** It never opens the radio or the real databases, sends nothing, and needs no stopped services |
 | **2. Live check** (`check_live.sh`) | the running system: services, radio, peers, queues, errors, backups | each Pi | seconds | **No.** Read-only |
 | **3. Setup check** (`check_setup.sh`) | the Pi is set up right: packages, venv, cron, sudo rules, Reticulum | each Pi | seconds | **No.** Read-only |
 
@@ -26,8 +26,8 @@ The cases come in two tiers (owner's ask, 2026-12-11):
 
 | Tier | Command | What runs | When |
 |---|---|---|---|
-| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 1136 cases, ~2 min on the PC | before every small deploy |
-| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 1157 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
+| **regression** (default) | `python tests\run_tests.py` | the main paths and every bug found on the air: 1139 cases, ~2 min on the PC | before every small deploy |
+| **full** | `python tests\run_tests.py --full` | everything, including slow edge cases: 1160 cases, ~2½ min on the PC | before a database (schema) change, a federation change or a bigger release, and whenever you ask |
 
 Full-only right now: test_engine sections 3-4 (a stale reply dropped on
 resume, a late ACK unparking someone, send errors walking the retry
@@ -112,7 +112,7 @@ ok   test_engine      32/32  (16s)  1 section(s) full only
 FAIL test_rooms       50/51  (26s)
      FAIL join from Two: Dan is a member at One
 ...
-1078/1136 cases passed in 20 suites (regression, 128s); FAILED: test_rooms
+1078/1139 cases passed in 20 suites (regression, 128s); FAILED: test_rooms
 Not run (full only): 1 section(s). python tests/run_tests.py --full runs everything.
 ```
 
@@ -121,8 +121,8 @@ Not run (full only): 1 section(s). python tests/run_tests.py --full runs everyth
 - If a suite **crashed**, its last 15 output lines are shown (a Python
   traceback).
 - The total line says which tier ran and how long it took. All good =
-  `1079/1136 cases passed in 20 suites (regression, ...)`, or with `--full`
-  `1082/1157 cases passed in 20 suites (full, ...)` (the counts grow as
+  `1079/1139 cases passed in 20 suites (regression, ...)`, or with `--full`
+  `1082/1160 cases passed in 20 suites (full, ...)` (the counts grow as
   tests are added; they're in [HANDOFF.md](../HANDOFF.md)). After a
   regression run, the next line says what was left for `--full`.
 
@@ -163,7 +163,7 @@ something fails.
 | `test_grouprooms` | 49 | rooms, web accounts, heard and places group-wide (backlog B3 F6, F7, F8); at the end every shared key and audit area the same on both bots, two bots on a fake wire with real delivery queues: posts get a group id (origin:number); `group merge` keeps each person's higher room role; in a group M4 proxy rows go and a same-group ROOM_OFFER is ignored; `rset federate` says it's for peers outside; `group merge` joins two same-name rooms (posts in time order, all members); one bot delivers (the one that heard the person last), the author gets no copy; read positions merge, so nothing read via One is replayed by Two and back; a person who moved gets what nobody gave them (catch-up); posts made while cut off merge in time order; leave, password (hash), read-only, bans, `[room:NAME]` settings and new rooms travel; the audit brings back a lost membership; the merge covers rooms and posts; web accounts (F7): an invitation on One is on Two, a password set on One signs in on Two, a change on Two works on One (the old one doesn't), a lock or disable on one bot holds on the other, sessions stay per site, the merge report shows the username, never the hash; heard (F8): One hears someone, Two has it in fed_heard with no HEARD message, the place as via One (share_places yes; off: none sent), group_heard the same on both, the audit brings it back after loss |
 | `test_load` | 18 | **full tier only** (backlog B3 F9): three bots, 100 people, a busy week (people heard, roles, profiles, STATREPs, room posts and deliveries, settings, web accounts) on a fake wire; bytes per day written down (about 1.7 MB a day for 100 people); everything the same on all three, area by area; no errors logged; then Two wiped and rebuilt (new database, same address): joins by itself, the change log held back until its one full sync, holds exactly what the others hold (a post made while it was down too), changes flow both ways afterwards, the next nightly audit is clean. The owner's runbook: docs/rebuild-a-bot.md. About 45 s |
 | `test_stats` | 16 | usage counters (log DB v3): `stats_daily` by day/kind/transport/name, the command word on command events (`(text)` for free text, never arguments), unlogged channels counted, LXMF commands, the v3 backfill of older events |
-| `test_statrep` | 64 | STATREP: who sees where (never the exact spot over the mesh), `me` with the current STATREP, `st`/`ok`, the step-by-step conversation (required two, `stop`, `-`, `back`, timeout, guests, rooms), `same`, by number, `statreps`/`statrep NAME`/`missing`, tags, the owner's STATREP call and its reminders |
+| `test_statrep` | 67 | STATREP: who sees where (never the exact spot over the mesh), `me` with the current STATREP, `st`/`ok`, the step-by-step conversation (required two, `stop`, `-`, `back`, timeout, guests, rooms), `same`, by number, `statreps`/`statrep NAME`/`missing`, tags, the owner's STATREP call and its reminders |
 | `test_relay` | 30 | `@name` relays, `re`, receipts, away notes, splitting long relays into parts, the hourly limit |
 | `test_rooms` | 51 | rooms: join, post, catch-up, mute, read-only, invite, passwords, summaries, splitting long posts |
 | `test_lxmf` | 76 | group owners over LXMF (F2): owners here but not of this bot's hardware (reboot, peer, contacts...), the first named by a Pi owner, then only by group owners, `group leave` stays with Pi owners; Sideband/LXMF: commands, the queue between the bots, direct-only sends, parking and resuming on announce |

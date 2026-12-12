@@ -630,14 +630,18 @@ def tag_list(db) -> list[str]:
 # ---------- views ----------
 
 def _label(db, uid: int) -> str:
-    row = db.state.execute("SELECT u.name, u.role, (SELECT value FROM user_info WHERE user_id = u.id"
-                           " AND field = 'call'), COALESCE(u.remote_id, '') FROM users u WHERE u.id = ?",
-                           (uid,)).fetchone()
-    name, role, call, rid = row
+    row = db.state.execute("SELECT u.name, (SELECT value FROM user_info WHERE user_id = u.id"
+                           " AND field = 'call'), COALESCE(u.remote_id, ''), COALESCE(u.group_owner, 0)"
+                           " FROM users u WHERE u.id = ?", (uid,)).fetchone()
+    name, call, rid, gowner = row
     if rid.startswith(WEB_PREFIX):
         return name + " (web, not verified)"
+    # The role the way the listener decides it (owners come from [bot] allowed_senders,
+    # not the stored role: a bot that never heard its owner on the radio stores "guest").
+    import webauth
+    guest = not gowner and webauth.role(db, uid) == "guest"
     return name + (f" {call}" if call and call.lower() not in name.lower() else "") + \
-        (" (guest)" if role == "guest" else "")
+        (" (guest)" if guest else "")
 
 
 def current(db, since_s: int | None = None) -> list[dict]:

@@ -139,6 +139,19 @@ async def main():
     L.db.state.execute("UPDATE statrep_expect SET last_reminded_at = NULL")
     r = await dm(ANN, "ping"); ok("please send yours" not in r, "after call off: no reminders", r)
 
+    # --- the owner is never labelled a guest, even where the stored role says so
+    # (on air 2026-12-11: Two and Zero have no radio, never heard the owner, stored "guest") ---
+    import statrep as S
+    ouid = L.db.state.execute("SELECT id FROM users WHERE pubkey = ?", (OWNER,)).fetchone()[0]
+    L.db.state.execute("UPDATE users SET role = 'guest' WHERE id = ?", (ouid,))
+    lab = S._label(L.db, ouid); ok("(guest)" not in lab, "owner (allowed_senders) not labelled guest though stored role is guest", lab)
+    guid = L.db.state.execute("SELECT id FROM users WHERE pubkey = ?", (GUS,)).fetchone()[0]
+    lab = S._label(L.db, guid); ok(lab.endswith("(guest)"), "a real guest still is", lab)
+    L.db.state.execute("UPDATE users SET group_owner = 1 WHERE id = ?", (guid,))
+    lab = S._label(L.db, guid); ok("(guest)" not in lab, "a group owner isn't labelled guest", lab)
+    L.db.state.execute("UPDATE users SET group_owner = 0 WHERE id = ?", (guid,))
+    L.db.state.execute("UPDATE users SET role = 'owner' WHERE id = ?", (ouid,))
+
     # --- guests off ---
     L.db.set("statrep", "guests", "no", "t"); L._public_reply_at.clear()
     r = await dm(GUS, "st g hello"); ok(r == "", "[statrep] guests no: a guest's st is ignored", r)
