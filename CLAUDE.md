@@ -19,6 +19,8 @@ Spec §23 is **one system per federation group** (people, profiles, STATREPs, ro
 Spec §22 is the design for the web screens, profiles and STATREP (mostly
 built as W1-W7 and T1-T4; see HANDOFF §4 `web/`).
 [docs/cloudflare-setup.md](docs/cloudflare-setup.md) is how the owner opens One's web pages to the internet (Cloudflare Tunnel; only One; the domain stays out of git).
+[docs/federation-overview.md](docs/federation-overview.md) is **how the bots work as one system** (peers, groups, what's shared and what stays per bot, who delivers to whom).
+[docs/locations.md](docs/locations.md) is **locations**: where positions come from, the `positions` table, the history on the web person page, how `where` and STATREPs use them.
 [docs/backups-and-sync.md](docs/backups-and-sync.md) is **how backups and the group sync work** (schedule per Pi, copies, Mega, checks; how a change travels, audits, full syncs, what to look at when they disagree).
 [docs/cloud-backup-plan.md](docs/cloud-backup-plan.md) is the Mega backup in detail (live since 2026-12-11).
 [docs/system-overview.md](docs/system-overview.md) is the big picture:

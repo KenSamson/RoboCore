@@ -32,6 +32,9 @@ domain stays out of git).
    (MeshCore + LXMF + three bots, who delivers what) and the **FAQ**
    (§8: identity, web accounts, what's shared, channels vs rooms...).
    Read it all; it's the quickest way to the mental model.
+   Then **[docs/federation-overview.md](docs/federation-overview.md)**:
+   how the three bots act as one system, what is shared and what stays
+   per bot, who delivers to whom.
 4. **[docs/backlog.md](docs/backlog.md)**: everything asked for and not
    built. New asks go there.
 5. **[docs/owner-tests.md](docs/owner-tests.md)**: what the owner still has
@@ -50,6 +53,9 @@ domain stays out of git).
      (design, **don't build**), §25 landing page and news (built),
      **§26 `where` from you to them (approved, build later; §26.10 is a
      build guide with the current code, file by file)**.
+   - [docs/locations.md](docs/locations.md) for anything about `where`,
+     places, the Seen/person pages or STATREP locations (sources,
+     storage, the history view, privacy).
    - [docs/federation-build.md](docs/federation-build.md) before touching
      federation (add to its log as you go).
    - [docs/user-guide.md](docs/user-guide.md) when users see the change
@@ -988,6 +994,12 @@ phone <--LXMF (direct, else node)-- lxmf_bot.py <--(lxmf_queue 'out')----+ COMMA
   LXMF, joined over MeshCore, MeshCore post reached Sideband (1.9 s).
 
 ## 15. Federation: how it works
+
+*The current overview (groups, what's shared, who delivers) is
+[docs/federation-overview.md](docs/federation-overview.md); the daily sync is
+[docs/backups-and-sync.md](docs/backups-and-sync.md). The notes below are from
+the first build (2026-12-09/10) and still describe the message types and
+relays.*
 
 Built 2026-12-09 22:00–22:23; full design, decisions and gotchas in
 [docs/federation-build.md](docs/federation-build.md) (read it first).
