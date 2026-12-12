@@ -1976,11 +1976,11 @@ identity and moves parked messages on a switch; the link code proof
 raise needs an owner; every bot of the group agrees on the link and on
 the route.
 
-## 25. Landing page and news (design, not built)
+## 25. Landing page and news (design approved, not built)
 
 *Asked by the owner 2026-12-11: the base web page becomes an
 introduction with news and info for anyone, with a link to today's page.
-Written up for the owner to approve; not built.*
+**Approved by the owner 2026-12-11, to build later.***
 
 ### 25.1 The pages
 

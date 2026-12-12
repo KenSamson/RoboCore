@@ -61,7 +61,7 @@ owner can veto a group setting on their own bot.
 ## Asked, after federation (no hurry)
 
 - **Landing page and news** (owner, 2026-12-11; **design: spec §25**,
-  written up for the owner to approve, not built): `/` becomes the
+  approved by the owner 2026-12-11, build later): `/` becomes the
   group's front page for anyone: an intro the owners write, news posts
   (pinned, expiring, members-only switch), a small status strip and
   buttons; today's home page moves to `/bot`; info pages (frequencies,
