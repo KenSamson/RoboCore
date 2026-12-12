@@ -289,6 +289,20 @@ def code_route(db, fed, addr: str) -> tuple[dict | None, str]:
     return peer, (f"by radio through {peer['tag']}" if peer else "by radio")
 
 
+def notify(db, fed, engine, key: str, name: str, text: str, max_len: int = 150) -> str:
+    """A bot's note (group news, clock, ...) to one owner, the way that
+    reaches them: this radio, or the bot that heard them (marked "[Two] ..."
+    so they know which bot it's about), or nowhere ("none") rather than
+    queued here for a radio this bot doesn't have. Returns how, in words."""
+    peer, how = code_route(db, fed, key)
+    if peer is not None:
+        me = fed.tag()
+        fed.send_dm(peer, key, name, [f"[{me}] " + text[:max_len - len(me) - 3]], "report")
+    elif how != "none":
+        engine.enqueue(key, name, text[:max_len], "report")
+    return how
+
+
 def share_code(db, fed, uid: int, purpose: str, code: str) -> int:
     """Send a setup or reset code to the other bots of the group, so it works
     on any bot's pages. Over the bots' encrypted link; each stores only its

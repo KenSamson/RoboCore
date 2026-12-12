@@ -2150,15 +2150,22 @@ async def cmd_sync(mc: MeshCore, msg: dict) -> str:
     return out[:MAX_REPLY]
 
 
-def tell_owners(text: str) -> None:
-    """A note to every owner: MeshCore owners over the radio, LXMF owners
-    over Reticulum (federation group news, ...)."""
+def tell_owners(text: str) -> str:
+    """A note to every owner (federation group news, clock, ...): LXMF owners
+    over Reticulum; MeshCore owners by this radio, or, on a bot without one,
+    handed to the bot that heard them (marked "[Two] ..." so they know whose
+    it is), or not at all if no bot can reach them (never left queued here
+    for a radio this bot doesn't have). Returns how each went, for the log."""
+    import webauth
+    went = []
     for k in sorted(owner_keys()):  # key prefixes: the full key is in users
         row = db.state.execute("SELECT pubkey, name FROM users WHERE pubkey LIKE ?", (k.lower() + "%",)).fetchone() \
             if db.state is not None else None
-        if row:
-            engine.enqueue(row[0], row[1], text[:MAX_REPLY], "report")
-    tell_lxmf_owners(text)
+        if not row:
+            continue
+        went.append(f"{row[1]} {webauth.notify(db, fed, engine, row[0], row[1], text, MAX_REPLY)}")
+    n = tell_lxmf_owners(text)
+    return ", ".join(went + ([f"{n} over Sideband"] if n else []))
 
 
 async def cmd_unpark(mc: MeshCore, msg: dict) -> str:

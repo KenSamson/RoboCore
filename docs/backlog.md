@@ -139,7 +139,6 @@ owner can veto a group setting on their own bot.
   on Sideband (owner by `[lxmf] owner_address`) is labelled "(guest)" in
   STATREPs because the label reads `users.role`. Only the label is wrong;
   they still see full details. Small fix.
-- **Owner notices stuck on radio-less bots** (2026-12-11 health check): Two and Zero queue system notices ("joined group", "Sync ...") for the owner's MeshCore radio, which they have no radio to send; they sit queued until they expire (7 days). Better: hand them to a peer with a radio, or send only to the LXMF owners. Harmless meanwhile.
 - **Two's Wi-Fi chip hiccups** (2026-12-11): brcmfmac SDIO errors and an mmc 'inhibit bit' at 18:52 and 21:06; recovered by itself. Watch `journalctl -k | grep brcmf` on Two; if it grows or Two drops off Wi-Fi, check its power supply and SD card.
 - **Radio and phone stay two people** (owner's decision, 2026-12-11):
   RadioManAlpha and RadioManAlpha_p are separate on purpose. Don't link
@@ -154,6 +153,7 @@ owner can veto a group setting on their own bot.
 - **Spec §22** web screens/profiles not yet built: see the spec.
 
 ## Done
+- **Owner notices on radio-less bots** (2026-12-11): handed to the bot that heard the owner's radio, marked `[Two] ...`; Sideband owners as before; the 3 stuck ones cleared.
 
 - **B4. Tests for what changed** (asked and built 2026-12-11):
   `run_tests.py --changed` / `--since REF`, `tests/changed.py`: git diff

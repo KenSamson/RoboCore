@@ -80,7 +80,7 @@ def told_heard(tag, by, addr, at):
 def code_msgs(tag, addr):
     return [t for (t,) in DBS[tag].state.execute(
         "SELECT g.text FROM deliveries d JOIN messages g ON g.id = d.message_id JOIN users u ON u.id = d.recipient_id"
-        " WHERE u.addr = ? AND g.log_kind = 'webcode' ORDER BY g.id", (addr,))]
+        " WHERE u.addr = ? AND g.log_kind = 'webcode' ORDER BY d.id", (addr,))]
 def code_in(text):
     m = re.search(r"code (\d{6})", text or "")
     return m.group(1) if m else None
@@ -184,6 +184,25 @@ left += [(t, b[:60]) for t in NAMES for (b,) in DBS[t].state.execute(
 ok(left == [], "tidy: no code left in the bots' queues or outboxes", left)
 logs = "\n".join(LOG)
 ok(not any(c and c in logs for c in (code,)), "the code never reaches a log line")
+
+# --- owner notices (tell_owners -> W.notify): never stuck on a bot without a radio ---
+def reports(tag, addr):
+    return [(t, st) for t, st in DBS[tag].state.execute(
+        "SELECT g.text, d.state FROM deliveries d JOIN messages g ON g.id = d.message_id JOIN users u ON u.id = d.recipient_id"
+        " WHERE u.addr = ? AND g.log_kind = 'report' ORDER BY d.id", (addr,))]
+how = W.notify(DBS["Zero"], f0, EN["Zero"], BOB, "Bob", "Sync audit with One: repaired: people 1")
+ok(how == "by radio through One" and reports("Zero", BOB) == [], "a notice on Zero (no radio): handed to One, nothing queued on Zero", how)
+tick(61, 10)
+got = reports("One", BOB)
+ok(got and got[-1][0] == "[Zero] Sync audit with One: repaired: people 1",
+   "...One queues it for its radio, marked with the bot it's from", got)
+ok(W.notify(DBS["One"], FED["One"], EN["One"], BOB, "Bob", "clock synced") == "by radio"
+   and reports("One", BOB)[-1][0] == "clock synced", "on the bot with the radio: its own radio, unmarked")
+ok(W.notify(DBS["Zero"], f0, EN["Zero"], CAROL, "Carol", "news") == "none" and reports("Zero", CAROL) == [],
+   "nobody can reach them by radio: not queued at all (the LXMF owners still get it)")
+long = "x" * 200
+W.notify(DBS["Two"], FED["Two"], EN["Two"], BOB, "Bob", long, 150); tick(61, 10)
+ok(len(reports("One", BOB)[-1][0]) <= 150 and reports("One", BOB)[-1][0].startswith("[Two] x"), "...a handed-over notice still fits one message", [(t[:20], len(t)) for t, _ in reports("One", BOB)])
 
 print(f"\n{sum(res)}/{len(res)} passed")
 sys.exit(0 if all(res) else 1)

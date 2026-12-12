@@ -715,7 +715,7 @@ class Federation:
 
     def _dm(self, bot: dict, msg: dict) -> None:
         to_key, texts = str(msg.get("to_key") or ""), [str(t) for t in (msg.get("texts") or []) if t]
-        kind = msg.get("kind") if msg.get("kind") in self.HANDOVER_KINDS + ("playback", "webcode") else "relay"
+        kind = msg.get("kind") if msg.get("kind") in self.HANDOVER_KINDS + ("playback", "webcode", "report") else "relay"
         if kind == "webcode" and int(msg.get("expires_at") or 0) <= time.time():
             self.log(f"   federation: web code from {bot['tag']} for {msg.get('to_name')} came too late, dropped")
             return
