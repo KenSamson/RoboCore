@@ -426,7 +426,7 @@ reach LXMF people; `allow`/`perms` find them by name. Verified from
 Sideband + RadioManAlpha 21:14–21:19. **C1 is done.** Long relays (21:30)
 and room posts (21:40) are split into numbered parts for MeshCore people
 (not yet tested on air). An LXMF person and a MeshCore person are two users even when they're the
-same human (linking them is an idea, not planned). RoboCore-Two's listener runs
+same human (linking them is designed, spec §24, not built). RoboCore-Two's listener runs
 without a radio since 21:00 and answers LXMF commands.
 
 **What the bot needs from the owner's side first.** At least one other

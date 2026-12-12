@@ -1889,3 +1889,89 @@ bot: everything ever (posts kept per room `ttl_s`, positions 90 days)
 The rule of §2 (extend through the bot, never the protocol); MeshCore
 DMs and channels; the delivery engine; one radio per bot; LXMF as the
 bot-to-bot wire.
+
+## 24. Linked identities: one person, several devices (design, not built)
+
+*Asked by the owner 2026-12-11: "do not build it yet". Until it is built,
+every person has exactly one identity, and RadioManAlpha (radio) and
+RadioManAlpha_p (Sideband) stay two people.*
+
+### 24.1 What it is
+
+A person can have more than one digital identity: a MeshCore radio key,
+an LXMF (Sideband) address, both, or later two radios. They are still
+**one person**: one name, role, tags, profile, STATREPs, rooms and web
+account. A person with only one identity (most people) works exactly as
+today, and everything is sent only to the identity they have.
+
+### 24.2 The model
+
+- Each identity keeps its own `users` row (its `addr`, `kind`,
+  `last_heard`, who heard it); that's how the radio and Reticulum code
+  finds people, and it stays as it is.
+- A person is one of those rows, the **person record**; a linked
+  identity points to it (e.g. `users.person_id`, NULL = a person of its
+  own). Every lookup that means "the person" (roles, `allow`/`perms`,
+  tags, profile, STATREPs, rooms, web account, group owner, alias,
+  share, receipts) resolves an identity to its person record first.
+- A message, command, STATREP or room post from either identity acts as
+  the person.
+
+### 24.3 Sending rule: last heard (owner's choice)
+
+- Everything for a person (DMs, relays, room posts, receipts, catch-up,
+  playback, owner notices, web codes) goes to **the identity heard most
+  recently**, group-wide (each identity's newest `last_heard` and
+  `fed_heard` across the group's bots). If they switch from the radio to
+  Sideband, what comes next follows them.
+- Each identity then takes its usual route: an LXMF address from this
+  bot over Reticulum; a radio key by this radio or the bot that heard it
+  (as `code_route` does today).
+- **Switching moves what's waiting:** messages parked for one identity
+  move to the other when the other is heard (like the hand-over of
+  §4b), so nothing waits for a device the person isn't using.
+- People with one identity: nothing changes.
+- Possible later (not asked): a per-person override, `prefer radio` /
+  `prefer sideband`; and a "send it to my other device" button on the
+  web sign-in code page.
+
+### 24.4 Linking has to be proven
+
+- **By the person:** from the device they already have, `link` → the
+  bot answers "send `link 123456` from your other device within 10 min".
+  The code proves they hold both devices. The bot confirms on both.
+- **By an owner:** on the web Person page, pick the other identity;
+  logged with who did it. A link that would raise someone's role (a
+  guest identity joining a user) needs an owner.
+- A **blocked** identity can't be linked. **Unlink** (`unlink`, or an
+  owner on the web): the identity becomes a person of its own again,
+  starting fresh; the person record keeps its history.
+- When both identities already have data: tags, profile and room
+  memberships combine (a clash: the newest value wins), STATREPs and
+  history stay attached to the person, and a person keeps at most one
+  web account (the person record's; the other is turned off).
+
+### 24.5 Federation
+
+A link travels like any other person field (`person.set`, last change
+wins, part of the people audit), so every bot of the group resolves an
+identity to the same person and picks the same "last heard" identity.
+`group_digest.py` covers it.
+
+### 24.6 What people see
+
+One name everywhere. `whois` and the web Person and People pages list
+the person's devices ("radio + Sideband") with when each was last
+heard. Owner notices say nothing new; they just arrive on the device
+last used.
+
+### 24.7 Build notes
+
+A schema change (the link column, its replication), then routing in the
+delivery engine, rooms, relays, receipts, web codes and `tell_owners`,
+the `link` / `unlink` commands, the web Person page, `whois`. Tests:
+single-identity people unchanged; sending follows the last-heard
+identity and moves parked messages on a switch; the link code proof
+(wrong code, too late, from the same device); blocked refused; role
+raise needs an owner; every bot of the group agrees on the link and on
+the route.

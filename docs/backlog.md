@@ -140,9 +140,7 @@ owner can veto a group setting on their own bot.
   STATREPs because the label reads `users.role`. Only the label is wrong;
   they still see full details. Small fix.
 - **Two's Wi-Fi chip hiccups** (2026-12-11): brcmfmac SDIO errors and an mmc 'inhibit bit' at 18:52 and 21:06; recovered by itself. Watch `journalctl -k | grep brcmf` on Two; if it grows or Two drops off Wi-Fi, check its power supply and SD card.
-- **Radio and phone stay two people** (owner's decision, 2026-12-11):
-  RadioManAlpha and RadioManAlpha_p are separate on purpose. Don't link
-  them unless the owner asks.
+- **Linked identities: one person, several devices** (designed with the owner 2026-12-11; spec §24; **don't build yet**): a person may have a MeshCore radio key, an LXMF address, or both; people with one identity work as today. Sending rule (owner's choice): **last heard**, group-wide, so if they switch devices, messages and notices follow them; parked ones move on a switch. Linking is proven (`link` code from the other device, or an owner on the web); a blocked identity can't link; raising a role needs an owner. Until built, RadioManAlpha and RadioManAlpha_p stay two people: don't link them unless the owner asks.
 - **Federation weak spots** (2026-12-10): sliding window, order of
   messages after a failed send, a load test.
 - **Combined "held" note** (offered 2026-12-10, not chosen): one note

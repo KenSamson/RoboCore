@@ -394,8 +394,8 @@ Known gaps (also in [federation-build.md](federation-build.md)):
 - Built 2026-12-10 (not yet on air): waiting messages move to the bot
   that hears the person; `mute`, `last`/`days`, catch-up and room admin
   (room owners only) from another bot; post summaries from each bot.
-- Ann's radio and Ann's Sideband are two people; linking them is an idea,
-  not planned.
+- Ann's radio and Ann's Sideband are two people; linking them into one
+  person (sending to the device heard last) is designed (spec §24), not built.
 
 ## 8. FAQ: identity and web accounts
 
@@ -409,7 +409,7 @@ Yes: the radio's public key. A direct message carries only its first 6 bytes; th
 Nothing changes but the label. The bot updates the name on the same record; role, tags, profile, STATREPs and web account stay with them.
 
 **Are my radio and my phone one person?**
-No: two. RadioManAlpha (radio) and RadioManAlpha_p (Sideband) are separate people in the bot. That's the owner's choice for now (2026-12-11); linking them is not planned.
+No: two. RadioManAlpha (radio) and RadioManAlpha_p (Sideband) are separate people in the bot. That's the owner's choice for now (2026-12-11). Linking a radio and a phone into one person is designed (spec §24: messages go to whichever device was heard last) but not built.
 
 **What if someone gets a new phone or radio?**
 The identity lives on the device. A new phone or a Sideband reinstall without restoring its identity, or a radio reflashed with a new key or replaced, shows up as a new person. The old record keeps its history; role, tags and web account have to be moved over by hand.
