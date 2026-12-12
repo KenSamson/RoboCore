@@ -2029,8 +2029,8 @@ public address.
 ### 25.5 Over the mesh
 
 - **`news`** (anyone who may use the bot): the current headlines, one
-  line each, numbered, pinned first (`1 Net Tue 7pm (pinned) | 2 Storm
-  watch till Fri`); members-only ones only to people the bot knows as
+  line each, numbered, pinned first, one per line like `statreps`
+  (`1 Net Tue 7pm (pinned)` / `2 Storm watch till Fri`); members-only ones only to people the bot knows as
   users or owners. Same lines on MeshCore and Sideband (Sideband shows
   plain text only: no tabs, no coloured emoji).
 - **`news 2`**: that post's text, in parts if long.
