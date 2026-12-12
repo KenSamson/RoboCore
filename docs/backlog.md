@@ -65,19 +65,20 @@ owner can veto a group setting on their own bot.
   someone's location sharing (allowed now for debugging, spec 26.11),
   and whether a search-and-rescue / emergency override is wanted.
   Decide before wider use.
-- **STATREP alerts to a room** (owner, 2026-12-12; not designed yet):
-  when a yellow or red STATREP comes in, the bot posts it to a chosen
-  room, so its members (e.g. net control, a search team) hear at once
-  instead of having to ask `statreps`. Idea: a group setting such as
-  `[statrep] alert_room` (empty = off) and which colours (`Y R` or just
-  `R`); the post like `[net] STATREP Y Ken: power out (#57)`, the colour
-  and few words only (already public on the Board; details stay with
-  owners and the `statrep` tag). To settle: only the bot where the report
-  was filed posts (not every bot as it syncs in); once per report, and
-  maybe only when someone's colour changes or gets worse (so `statrep
-  same` or a repeat Y doesn't re-alert); whether a later green ("back to
-  G") is posted too; whether reports during a `statrep call` count; what
-  happens when the room is missing or closed (tell the owners).
+- **STATREP alerts to a room** (owner, 2026-12-12; **log only, don't
+  build yet**): when a yellow or red STATREP comes in, the bot posts it to
+  a chosen room, so its members (e.g. net control, a search team) hear at
+  once instead of having to ask `statreps`. Idea: a group setting such as
+  `[statrep] alert_room` (empty = off); the post like
+  `STATREP Y Ken: power out (#57)`, the colour and few words only (already
+  public on the Board; details stay with owners and the `statrep` tag).
+  **Owner's decisions:** one post **per yellow or red report** (every one,
+  repeats included); posted **only by the bot that first got the report
+  from the person**, however it came in (radio, Sideband or web), never by
+  the bots it syncs to; a change back to **green is not posted** (people
+  can look). Still open: whether reports during a `statrep call` matter
+  (probably not: every Y/R is posted anyway); what happens when the room
+  is missing or closed (tell the owners).
 - **Web codes for people without a radio** (owner, 2026-12-11): a
   check box on the web sign-in / setup / reset pages, "I don't have a
   radio: my code goes to the helper". The one-time code then goes over
