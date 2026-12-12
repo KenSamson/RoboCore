@@ -115,7 +115,9 @@ owner can veto a group setting on their own bot.
   fewer writes: drop `messages.log` (the DB has it all), lower log
   levels. SQLite stays on the card (it is the data). Check first how much
   is written per day (`/proc/diskstats` or `iostat` over a day) before
-  choosing; a good card writing a few MB a day lasts years.
+  choosing; a good card writing a few MB a day lasts years. 2026-12-11: found and stopped the
+  biggest needless writer on One: Pi Connect's screen sharing (WayVNC)
+  failing every 5 s on a Pi with no desktop.
 
 - **Web security basics** (owner, 2026-12-11) — **done 2026-12-11** on all three Pis: HSTS (6 months, subdomains, no preload), Always Use HTTPS,
   No-Sniff, and a sign-in rate limit in Cloudflare (all three sites);
