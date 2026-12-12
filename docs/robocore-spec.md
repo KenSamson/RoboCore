@@ -1975,3 +1975,80 @@ identity and moves parked messages on a switch; the link code proof
 (wrong code, too late, from the same device); blocked refused; role
 raise needs an owner; every bot of the group agrees on the link and on
 the route.
+
+## 25. Landing page and news (design, not built)
+
+*Asked by the owner 2026-12-11: the base web page becomes an
+introduction with news and info for anyone, with a link to today's page.
+Written up for the owner to approve; not built.*
+
+### 25.1 The pages
+
+| Address | Who | What |
+|---|---|---|
+| `/` **landing** | anyone (public address too) | the group's intro; news, pinned first, then newest; a small status strip (R/Y/G counts, an open STATREP call) linking to the board; buttons: Status board, Send a STATREP, Sign in; links to the info pages and to "Bot & status" |
+| `/bot` **Bot & status** | anyone | today's home page, unchanged (what the bot is, counts, buttons, "On the mesh") |
+| `/news/<id>` | anyone (members-only posts: signed in) | one post in full |
+| `/info/<slug>` | anyone (or signed in, per page) | info pages written once and updated now and then: frequencies, net schedule, contacts, links, how to join |
+| `/owner/news` | owners (admin address) | write, edit, pin, expire and delete posts; edit the intro and the info pages |
+
+The nav gets **🏠 Home** (landing) and keeps the rest. Signed-in people
+land on the same page (with their buttons). The landing page must stay
+light: it is what the public address serves first.
+
+### 25.2 News posts
+
+- **Fields:** title (1-80), text (up to ~2000, paragraphs), posted by,
+  posted at, edited at, **pinned** (yes/no), **expires** (none, or a date
+  and time; an expired post leaves the landing page but stays in the
+  owners' list and in "older news"), **members only** (yes/no).
+- **Order:** pinned first (newest pinned on top), then newest. The
+  landing page shows the newest ~5 with "older news" below.
+- **Text:** plain text: paragraphs, and web addresses made into links
+  (`https://` only). No HTML, no scripts (the pages' CSP already forbids
+  them). Everything escaped.
+- **Members only:** shown only to signed-in people; the public sees
+  neither the post nor that it exists. For anything that shouldn't be
+  on the internet (a meeting place, a phone tree). Public posts are on
+  the internet: never exact locations or private details.
+- **Logged:** every add, edit and delete in the audit, with who did it.
+
+### 25.3 Group-wide
+
+The intro, news and info pages belong to the federation group, like
+profiles and the field lists (§23): written on any bot, on every bot
+within about a minute (change log, last change wins, part of the audit
+and `group_digest.py`). Deleting is a change that travels too.
+
+### 25.4 Who writes
+
+Owners (Pi owners and group owners) on the owners' address. Later, if
+asked: a tag such as `news` so net control can post. Not from the
+public address.
+
+### 25.5 Over the mesh
+
+- **`news`** (anyone who may use the bot): the current headlines, one
+  line each, numbered, pinned first (`1 Net Tue 7pm (pinned) | 2 Storm
+  watch till Fri`); members-only ones only to people the bot knows as
+  users or owners. Same lines on MeshCore and Sideband (Sideband shows
+  plain text only: no tabs, no coloured emoji).
+- **`news 2`**: that post's text, in parts if long.
+- Optional, when posting on the web: **"also send to room NAME"**, so its
+  members get it pushed (as a room post by the owner, `[room] Name: title
+  - first line ... (news 2)`).
+
+### 25.6 First words
+
+Until an owner writes an intro, the landing page shows a short default
+(what RoboCore is, how to get on: radio, Sideband, web) so it is never
+empty.
+
+### 25.7 Build notes
+
+A schema change (tables for posts, info pages and the intro; their
+replication triggers), the landing and info pages, the owners' News page,
+`news` / `news N`, the room push, the help text and command reference.
+Tests: order (pinned, newest), expiry, members-only hidden from the
+public and from mesh guests, escaping and links, every bot of the group
+agrees, edits and deletes travel, the audit log.

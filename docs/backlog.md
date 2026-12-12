@@ -60,6 +60,15 @@ owner can veto a group setting on their own bot.
 
 ## Asked, after federation (no hurry)
 
+- **Landing page and news** (owner, 2026-12-11; **design: spec §25**,
+  written up for the owner to approve, not built): `/` becomes the
+  group's front page for anyone: an intro the owners write, news posts
+  (pinned, expiring, members-only switch), a small status strip and
+  buttons; today's home page moves to `/bot`; info pages (frequencies,
+  nets, contacts). Group-wide like profiles; owners write on the admin
+  address; `news` / `news N` over radio and Sideband; optional "also
+  send to a room".
+
 - **Web codes for people without a radio** (owner, 2026-12-11): a
   check box on the web sign-in / setup / reset pages, "I don't have a
   radio: my code goes to the helper". The one-time code then goes over
