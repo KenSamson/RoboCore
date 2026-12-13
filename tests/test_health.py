@@ -97,6 +97,10 @@ ok("3 to look at" in r.splitlines()[0] or "to look at" in r.splitlines()[0], "pr
 ok("- Zero: no check yet" in r and "group copies differ" in r and "Group: copies DIFFER" in r,
    "a bot with no check, and copies that differ", r)
 
+r = health.report({"One": good(), "two": good(), "Two": good(at=int(now) - 9 * 3600)}, now, expect=["One", "Two"])
+ok(r.count("Two: up") == 1 and "two" not in r and r.splitlines()[0].endswith("all OK"),
+   "a tag in another case is the same bot (the newest check counts)", r)
+
 # --- the group setting ---
 ok(groupsettings.is_group("health", "Zero") and groupsettings.is_group("report", "to"),
    "[health] and [report] are group settings (they reach every bot)")

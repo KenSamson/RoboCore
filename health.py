@@ -308,7 +308,16 @@ def bot_lines(tag: str, h: dict) -> list[str]:
 def report(checks: dict[str, dict], now: float | None = None, expect: list[str] | None = None) -> str:
     """The morning report from every bot's [health] check."""
     now = now or time.time()
-    tags = sorted(set(checks) | set(expect or []))
+    # tags in any case (a peer's copy of a group setting can be lower case): one per bot,
+    # shown as the group knows it (expect), the newest check
+    merged, names = {}, {}
+    for t in list(expect or []) + sorted(checks):
+        names.setdefault(t.lower(), t)
+    for t, h in checks.items():
+        if h and (t.lower() not in merged or h.get("at", 0) > merged[t.lower()].get("at", 0)):
+            merged[t.lower()] = h
+    checks = {names[k]: v for k, v in merged.items()}
+    tags = sorted({names[k] for k in names}, key=str.lower)
     probs = []
     for t in tags:
         probs += problems(t, checks[t], now) if checks.get(t) else [f"{t}: no check yet"]
