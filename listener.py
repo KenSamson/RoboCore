@@ -2819,6 +2819,25 @@ async def web_actions_step(mc: MeshCore | None) -> None:
             + (f"{len(json.loads(reply))} line(s)" if read else repr(reply[:80])))
 
 
+async def console_step() -> None:
+    """The owner's menu on the Pi (robomenu.py) asks for a sync here:
+    [console] sync = "<id> audit|full PEER" -> runs `sync audit|full PEER`
+    as the owner would over the mesh; the reply goes to [console]
+    sync_result = "<id> <reply>". Only someone who can write this bot's
+    database can ask (the menu runs as the Pi's user)."""
+    req = (db.get("console", "sync") or "").strip()
+    if not req:
+        return
+    db.unset("console", "sync", "listener (console)")
+    rid, _, cmd = req.partition(" ")
+    try:
+        reply = await cmd_sync(None, {"text": "sync " + cmd})
+    except Exception as exc:
+        reply = f"error: {exc}"
+    db.set("console", "sync_result", f"{rid} {reply}", "listener (console)")
+    log(f"   console: sync {cmd!r}: {reply[:100]!r}")
+
+
 async def lxmf_loop() -> None:
     """Answer LXMF messages from the queue (every second; settings every minute)."""
     last_settings = time.monotonic()
@@ -2848,6 +2867,7 @@ async def lxmf_loop() -> None:
             if db.state is not None:
                 await web_actions_step(_mc)  # posts people asked for on the web
                 statrep_alerts()             # yellow/red reports filed here -> the statreps room
+                await console_step()         # a sync the owner asked for in robomenu.py
             for row in lxmfq.take_in(db.state) if db.state is not None else []:
                 try:
                     reply = await handle_lxmf(_mc, row)

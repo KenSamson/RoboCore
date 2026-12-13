@@ -28,7 +28,7 @@ built as W1-W7 and T1-T4; see HANDOFF §4 `web/`).
 [docs/video-style.md](docs/video-style.md) is the look of the hand-drawn explainer videos and [docs/video-pipeline.md](docs/video-pipeline.md) how the code becomes an MP4 (`video/make_video.py`).
 [docs/system-overview.md](docs/system-overview.md) is the big picture:
 MeshCore + LXMF + several bots, who waits where, with diagrams; its printable version is `docs/RoboCore-overview.pdf` (rebuild with `python docs/make_overview_pdf.py` when federation, rooms or relays change). [docs/new-pi-setup.md](docs/new-pi-setup.md)
-is how to set up another Pi the same way; [docs/rebuild-a-bot.md](docs/rebuild-a-bot.md) is how to bring a wiped, replaced or restored bot back into its group; `bash check_setup.sh` on a Pi
+is how to set up another Pi the same way; [docs/rebuild-a-bot.md](docs/rebuild-a-bot.md) is how to bring a wiped, replaced or restored bot back into its group; `python3 ~/robomenu.py` on a Pi is the owner's menu of routine jobs (updates, backups, restarts, sync per peer; a new bot goes into its `NODES`, see `robomenu.md`); `bash check_setup.sh` on a Pi
 checks it (read-only); `group_digest.py` on every bot shows whether the group's copies agree.
 
 ## What this is

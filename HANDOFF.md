@@ -82,8 +82,8 @@ domain stays out of git).
 - **Version 1.0.0** (tag `v1.0.0`, 2026-12-11) plus: landing page and
   news (spec §25, schema v28), the LXMF 'sending' fix, spec §26, FAQ on
   channels. Last commit at handoff: see `git log` (99beb69 and this one).
-- **Tests:** 1410 cases full (`python tests/run_tests.py --full`, ~3 min),
-  1389 regression (default, ~2 min), all passing at the last run (2026-12-13, after spec 28; regression).
+- **Tests:** 1450 cases full (`python tests/run_tests.py --full`, ~3 min),
+  1429 regression (default, ~2 min), all passing at the last run (2026-12-13, after robomenu; regression).
 - **All three bots:** listener, robocore-lxmf, robocore-web, rnsd active;
   schema 28; `group_digest.py` identical on all three (every area:
   people, profiles, statreps, rooms, news, settings, web accounts,
@@ -226,7 +226,7 @@ Then ask the owner to send the test message from RadioManAlpha, and read
 the result with `./show_history.py` on the Pi.
 
 **Test without airtime first: `python tests/run_tests.py`** (regression
-tier, 1389 cases, about 2 min; `--full` = all 1410; `--changed` = only the suites for what changed (git), about 2½ min: before
+tier, 1429 cases, about 2 min; `--full` = all 1450; `--changed` = only the suites for what changed (git), about 2½ min: before
 schema/federation changes, releases, or when the owner asks; tiers in
 `tests/tier.py` and the testing guide; `python tests/run_tests.py rooms` for one suite, `-v`
 for every line). Each suite drives the real code against a fake radio in
@@ -281,6 +281,7 @@ tested).
 | `web/` | the web pages (Flask; `robocore-web` = Gunicorn 1 worker 4 threads, `web/gunicorn_conf.py`, port `[web] port` 8080, log `logs/web.log`): Home, Sign in, Code, Setup, Reset, Me (W4: profile by section, rooms, channels, current STATREP), Profile (W4: edit every field and who sees it; `profiles.save_form`, `profiles.by_section`), STATREP form (also without signing in: a known name is asked to sign in, others are saved web/not verified and linked on Review; `statrep.save_anonymous`, `known_person`, `link`), same-as-last and My STATREPs (W5; `statrep.web_questions`, `from_form`, `save_web`, `last_values`, `history`); W6: Board (anyone), STATREP matrix (filters, CSV, print), Reports in (open/end a call, enter for someone, not expected), Review (owners and the `statrep` tag; `statrep.board`, `matrix`, `reports_in`, `review`, `csv_rows`), People, Person, Fields (owners; `webadmin.py`); W7 (owners, from the 🛠️ Owner hub): Seen, Traffic and usage, Channels and rooms (with 📜 recorded history of logged channels/rooms only, and record on/off), System, Settings, Audit (`webstats.py`); owners delete web, not-verified STATREPs on Review (`statrep.delete_web`). Each request opens its own DB connections and never migrates (needs v12 from the listener). Code DMs go into the delivery queue; the listener sends them within a tick. LAN only, CSRF on every form, cookies HttpOnly + SameSite=Strict. Installed by `sudo bash systemd/install_web.sh` (unit, sudo rule, logrotate) |
 | `show_statreps.py` | Pi tool, read-only: RED/YELLOW/GREEN/NO REPORT, `NAME`, `--missing`, `--since`, `--area`, `--csv` |
 | `health_report.py` | the morning health report (spec 28): `--collect` (cron 07:05, every bot) stores `[health] <tag>`; `--send` (cron 07:20, Zero) queues the group's report for Sideband (`[report] to`, else `[lxmf] owner_address`); no option prints it; `--collect --show` prints this bot's facts |
+| `robomenu.py` | the owner's numbered menu of routine jobs on each Pi (linked as `~/robomenu.py`, notes `~/robomenu.md`): apt update/upgrade, backups, restarts, health, a compare and a full sync per other bot (`NODES`; through `[console] sync` -> `listener.console_step`), logs; each job logged to `logs/robomenu.log`, "When was each job last done". A new bot: add its tag to `NODES` (robomenu.md) |
 | `tell_lxmf.py` | a note to an LXMF (Sideband) person by name, through the running robocore-lxmf (`--list` shows who): `.venv/bin/python tell_lxmf.py RadioManAlpha_p "text"` |
 | `profiles.py` | profile commands: fields from `profile_fields` (v10: type, max_len, default visibility, `mesh` = settable over the air; plus any `[user-fields]`), `user_info` rows with visibility, `whois` (private hidden except to owner/self), `forget me` (keeps role), owner `user`/`setinfo`; changes logged as kind `profile` |
 | `playback.py` | `last`/`days` planning: parse, rights (channel `playback` setting, members for private), rate limit, fetch (log DB or RAM ring), `12/9 2:25p Name: text` lines packed into ≤150-byte DMs, `playback_requests` rows. Queued through the engine as kind `playback` (priority 2); `stop` = `engine.cancel()` |
