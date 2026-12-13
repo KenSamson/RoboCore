@@ -157,6 +157,13 @@ owner can veto a group setting on their own bot.
 
 ## Done
 
+- **Morning health report on Sideband** (owner, 2026-12-13; **built
+  2026-12-13**, spec §28): every bot checks itself at 07:05 (services,
+  disk, RAM, temperature, updates, backups and copies, audits, errors,
+  stuck messages, the group digest); Zero sends the group's report to
+  the owner on Sideband at 07:20. Later, maybe: an owner command
+  `health` to get it on demand; a weekly trend (disk, swap).
+
 - **STATREP alerts to a room** (owner, 2026-12-12; **built 2026-12-12**,
   spec §27; owner-tests §17;
   designed in **spec §27**: the room is **`statreps`**, which

@@ -226,6 +226,7 @@ scp $env:TEMP\rns-config radiomanalpha@RoboCore-Two.local:.reticulum/config
 
 ```bash
 bash ~/RoboCore/systemd/install_cron.sh    # 03:30 every night, keeps 30, log in logs/backup.log
+bash ~/RoboCore/systemd/install_cron.sh --health   # + 07:05 the morning health check (spec 28; give the other options again too)
 .venv/bin/python backup_db.py --keep 30 >> logs/backup.log 2>&1   # the first one now
 ```
 

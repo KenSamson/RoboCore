@@ -11,6 +11,10 @@
 #         + 03:50 keep the newest 60 received backups     (# robocore-backup-prune)
 #     bash ~/RoboCore/systemd/install_cron.sh --cloud 30
 #         + 04:00 newest backups of every bot here to Mega, keep 30 (# robocore-backup-cloud)
+#     bash ~/RoboCore/systemd/install_cron.sh --health
+#         + 07:05 the morning health check of this bot     (# robocore-health; every bot)
+#     bash ~/RoboCore/systemd/install_cron.sh --report
+#         + 07:20 send the group's morning report on Sideband (# robocore-health-report; one bot)
 #
 # Options can be combined and repeated (--copy-to A --copy-to B,
 # --receive D1 60 --receive D2 60): give ALL of a Pi's jobs in one call,
@@ -24,6 +28,8 @@ while [ $# -gt 0 ]; do
         --copy-to) add+=("35 3 * * * cd \$HOME/RoboCore && bash copy_backups.sh $2 >> logs/backup.log 2>&1  # robocore-backup-copy"); shift 2 ;;
         --receive) add+=("50 3 * * * cd \$HOME/RoboCore && bash copy_backups.sh --prune $2 ${3:-60} >> logs/backup.log 2>&1  # robocore-backup-prune"); shift 3 ;;
         --cloud) add+=("0 4 * * * cd \$HOME/RoboCore && bash cloud_backup.sh --keep ${2:-30} >> logs/backup.log 2>&1  # robocore-backup-cloud"); shift 2 ;;
+        --health) add+=("5 7 * * * cd \$HOME/RoboCore && .venv/bin/python health_report.py --collect >> logs/health.log 2>&1  # robocore-health"); shift ;;
+        --report) add+=("20 7 * * * cd \$HOME/RoboCore && .venv/bin/python health_report.py --send >> logs/health.log 2>&1  # robocore-health-report"); shift ;;
         *) echo "unknown option $1" >&2; exit 1 ;;
     esac
 done

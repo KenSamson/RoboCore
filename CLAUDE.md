@@ -12,6 +12,7 @@ the tests and health checks themselves (PC and Pis).
 still needs trying in the real world** (on air, Sideband, browser): add a
 row when something new is only covered by the suites; tick rows the
 owner confirms.
+Spec §28 is the **morning health report** (built 2026-12-13: `health_report.py`; every bot checks itself at 07:05 into the group setting `[health] <tag>`, Zero sends the report to Sideband at 07:20; `[report] to`).
 Spec §27 is **STATREP alerts to the `statreps` room** (built 2026-12-12: Y/R reports posted once by the bot that got them, a coloured ball by radio; the room always there; `tell_lxmf.py NAME "text"` sends a Sideband note through the running bot).
 Spec §26 is **`where` from you to them** (no distances from a bot; `where bot`; km/mi; built 2026-12-12) and §26.11 **location sharing** (private by default; `share location everyone|searchteam|off`; `searchteam` tag, owners always); [docs/location-sharing.md](docs/location-sharing.md) is how to set it (tags on the person).
 Spec §25 is the **landing page and news** (built 2026-12-12: `news.py`, schema v28; `/` is the landing page, the old home is `/bot`).

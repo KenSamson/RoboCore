@@ -28,13 +28,10 @@ import news
 from delivery import DeliveryEngine
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--keys", action="store_true", help="list every key's version hash too")
-    args = ap.parse_args()
+def setup(db):
+    """The group objects, wired the way the listener does it (read-only use).
+    Returns (fed, faudit)."""
     quiet = lambda *a, **k: None
-    db = robodb.RoboDB()
-    db.open()
     fed = federation.Federation(db, log=quiet)
     fsync = fedsync.FedSync(fed, log=quiet)
     faudit = fedaudit.FedAudit(fed, fsync, log=quiet)
@@ -46,7 +43,16 @@ def main() -> None:
     groupweb.GroupWeb(db, fed, gset, log=quiet)
     groupheard.GroupHeard(db, fed, fsync, gset, log=quiet)
     news.GroupNews(db, fed, gset, log=quiet)
+    return fed, faudit
 
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--keys", action="store_true", help="list every key's version hash too")
+    args = ap.parse_args()
+    db = robodb.RoboDB()
+    db.open()
+    fed, faudit = setup(db)
     print(f"bot {fed.tag()}  group {db.get('federation', 'group') or '-'}")
     for name, (digest, count) in sorted(faudit.digests().items()):
         print(f"{name:14} {count:5}  {digest}")

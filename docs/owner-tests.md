@@ -29,6 +29,7 @@ assistant, who records it in HANDOFF.md and SESSION_NOTES.md.
 | 15 | `where` from you, location sharing (spec 26) | you (radio + Sideband) | built 2026-12-12; not tried on air |
 | 16 | `statreps` with coloured balls by radio | you (radio + Sideband) | built 2026-12-12; not tried on air |
 | 17 | STATREP alerts to the `statreps` room (spec 27) | you (radio + Sideband) | built 2026-12-12; not tried on air |
+| 18 | Morning health report on Sideband (spec 28) | you (Sideband) | built 2026-12-13; sample sent |
 
 How to use this list:
 
@@ -394,3 +395,11 @@ if not, `member add statreps RadioManAlpha` and `member add statreps RadioManAlp
 | [ ] | you | `statrep same` after a yellow | posted again |
 | [ ] | you | web: file a yellow STATREP (📝 STATREP) | the post within a few seconds, from the bot whose web page you used |
 | [ ] | you | `rdel statreps`, then `st y room closed test`, then `radd statreps` | an owner notice `STATREP alert not posted: room statreps is closed. ...`; the room reopens with its members |
+
+## 18. The morning health report (spec 28, built 2026-12-13)
+
+| ✓ | Do | Expect |
+|---|---|---|
+| [ ] | read the sample sent when it was built | the report on Sideband: a headline, problems, five lines per bot, the group line; readable in Sideband's font |
+| [ ] | wait for 07:20 the next morning | the report arrives by itself |
+| [ ] | after Two's updates are installed | Two's "updates waiting" problem gone the next morning |

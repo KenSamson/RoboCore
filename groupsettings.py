@@ -31,6 +31,7 @@ GROUP = {
     ("statrep", "*"),                     # guests, current_days, remind_h, call_at, timeout_min
     ("room:*", "*"),                      # defaults for every room (rooms are group-wide)
     ("places", "*"),
+    ("health", "*"), ("report", "*"),     # each bot's morning check (health.py), who gets the report
     ("users", "*"),                       # profile limits, default visibility, open_signup
     ("relay", "*"),
     ("web", "signup"), ("web", "trust_days"), ("web", "admin_always_code"), ("web", "idle_h"),

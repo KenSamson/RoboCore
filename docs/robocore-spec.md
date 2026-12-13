@@ -2530,3 +2530,61 @@ it is; closed room: owners told, nothing posted.
 - Tests: `tests/test_statalerts.py` (20). Owner tests: owner-tests.md §17.
 - Tool: `tell_lxmf.py NAME "text"` queues a note to an LXMF person by name
   through the running robocore-lxmf (used to tell the owner this was ready).
+
+## 28. The morning health report (built 2026-12-13)
+
+*Owner, 2026-12-13: "a nice report for every morning that gets sent to
+RadioManAlpha_p over lxmf that says status, results of sync, results of
+backup... status of security updates... disk space check, ram check".
+"build it".*
+
+### 28.1 What it does
+
+- **07:05, every bot** (cron `robocore-health`, `health_report.py
+  --collect`): the bot checks itself (`health.collect`, read-only, no
+  sudo) and stores the result as the group setting **`[health] <tag>`**
+  (compact JSON). Group settings reach every bot of the group (spec
+  23.1b), so no new message type was needed.
+- **07:20, RoboCore-Zero** (cron `robocore-health-report`,
+  `health_report.py --send`): Zero writes the group's report from every
+  `[health]` row and queues it for Sideband: to **`[report] to`** (LXMF
+  person names, comma-separated, a group setting) or else the bot's
+  `[lxmf] owner_address`. The 15 minutes between are for the checks to
+  travel (a group change can take up to 10 minutes).
+- The times sit after the backups (03:30-04:00) and the system's
+  automatic updates (randomised 06:00-07:00).
+
+### 28.2 What's checked (per bot)
+
+Uptime and the listener's time since its last start; the services
+(listener, lxmf, web, rnsd, cloudflared where enabled); disk use and
+free space; RAM available and swap; temperature and power/heat
+throttling (`vcgencmd`); clock synced (NTP); updates waiting (`apt list
+--upgradable`: how many, from a security archive, notable ones such as
+openssl, libc6, the kernel, ssh, wpasupplicant) and whether a reboot is
+needed; the radio port present; last night's backup (integrity of both
+DBs, size), its copies to the other Pis and the Mega uploads (from
+`logs/backup.log`); today's audit with each peer; the last 24 hours:
+messages in, STATREPs, errors in the logs, deliveries not made, messages
+stuck over an hour, LXMF sends stuck, people away and what waits for
+them; the group digest (one hash of every audit area: the bots must
+match) and the last full sync.
+
+### 28.3 The report
+
+Plain ASCII (Sideband: no emoji, proportional font). First line
+`RoboCore morning YYYY-MM-DD: all OK` or `N to look at`, then one line
+per problem, then five lines per bot, then the group line. Problems:
+a service down, no backup or integrity not ok, a copy or upload
+failed, disk >= 85%, RAM < 40 MB free, swap >= 80%, >= 75 C, throttled,
+clock not synced, rebooted in the last day, security or notable updates
+waiting, reboot needed, an audit not ok, stuck messages, errors in the
+logs, a bot with no check in the last 6 hours, bots whose copies differ.
+Ordinary updates (none notable) show on the bot's line only.
+
+### 28.4 Tools and tests
+
+`health_report.py` (no option: print the report from the checks this
+bot has; `--collect --show`: check now and print the facts; `--send
+--to NAME`). Cron: `systemd/install_cron.sh --health` (every bot) and
+`--report` (the sender). Tests: `tests/test_health.py`.

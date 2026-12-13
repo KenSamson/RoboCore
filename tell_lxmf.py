@@ -23,6 +23,23 @@ import lxmfq
 from robodb import RoboDB, mask_codes
 
 
+def find(db, name: str) -> tuple[str, str] | str:
+    """(name, LXMF address) of the LXMF person called name, or why not."""
+    rows = db.state.execute("SELECT name, lxmf_hash FROM users WHERE kind = 'lxmf' AND lxmf_hash IS NOT NULL"
+                            " AND name = ? COLLATE NOCASE", (name,)).fetchall()
+    if len(rows) != 1:
+        return f"{'no' if not rows else 'more than one'} LXMF person called {name!r} (try --list)"
+    return rows[0]
+
+
+def send(db, name: str, peer: str, text: str, tool: str = "tell_lxmf") -> int | None:
+    """Queue it for robocore-lxmf and log it; the queue row id, or None."""
+    rid = lxmfq.put_out(db.state, peer, text)
+    if rid is not None:
+        db.event("dm", "out", peer_name=name, text=mask_codes(text), info={"via": "lxmf", "tool": tool})
+    return rid
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Send a note to an LXMF (Sideband) person by name.")
     ap.add_argument("name", nargs="?", help="their name, as the bot knows it (e.g. RadioManAlpha_p)")
@@ -39,17 +56,15 @@ def main() -> int:
         return 0
     if not args.name or not args.text:
         ap.error("give a name and the text (or --list)")
-    rows = db.state.execute("SELECT name, lxmf_hash FROM users WHERE kind = 'lxmf' AND lxmf_hash IS NOT NULL"
-                            " AND name = ? COLLATE NOCASE", (args.name,)).fetchall()
-    if len(rows) != 1:
-        print(f"{'no' if not rows else 'more than one'} LXMF person called {args.name!r} (try --list)")
+    found = find(db, args.name)
+    if isinstance(found, str):
+        print(found)
         return 1
-    name, peer = rows[0]
-    rid = lxmfq.put_out(db.state, peer, args.text)
+    name, peer = found
+    rid = send(db, name, peer, args.text)
     if rid is None:
         print("couldn't queue it")
         return 1
-    db.event("dm", "out", peer_name=name, text=mask_codes(args.text), info={"via": "lxmf", "tool": "tell_lxmf"})
     print(f"queued for {name} (lxmf_queue #{rid}); robocore-lxmf sends it")
     return 0
 
