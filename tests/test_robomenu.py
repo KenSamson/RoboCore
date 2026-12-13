@@ -78,6 +78,12 @@ with contextlib.redirect_stdout(buf):
 out = buf.getvalue()
 ok("Check for updates" in out and "never" in out and "Compare with Two" in out, "the last-done table lists jobs, 'never' for new ones")
 
+(M.LOGS / "backup.log").write_text("2026-12-12 03:35:05 copy to RoboCore-Two.local: ok, 4 new file(s)\n"
+                                    "secrets: 2 file(s) copied\n"
+                                    "2026-12-13 03:35:06 copy to RoboCore-Two.local: FAILED (no route)\n", encoding="utf-8")
+ok(M.known_elsewhere("backup-copy") == "2026-12-13 03:35 FAILED", "the last copy from backup.log, failed shown",
+   M.known_elsewhere("backup-copy"))
+
 # ---------- cron jobs ----------
 tab = ("30 3 * * * cd $HOME/RoboCore && .venv/bin/python backup_db.py --keep 30 >> logs/backup.log 2>&1  # robocore-backup\n"
        "35 3 * * * cd $HOME/RoboCore && bash copy_backups.sh RoboCore-Two.local >> logs/backup.log 2>&1  # robocore-backup-copy\n"

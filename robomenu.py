@@ -137,13 +137,22 @@ def me() -> str:
     return default_tag()
 
 
+def open_db():
+    """The bot's database through robodb (quietly: it prints its schema check)."""
+    import contextlib
+    import io
+    import robodb
+    db = robodb.RoboDB()
+    with contextlib.redirect_stdout(io.StringIO()):
+        db.open()
+    return db
+
+
 def group_peers() -> list[str]:
     """Tags of the bots this one syncs with (same group), from the database."""
     try:
         import health_report
-        import robodb
-        db = robodb.RoboDB()
-        db.open()
+        db = open_db()
         return health_report.expected(db)[1][1:]
     except Exception:
         return []
@@ -161,9 +170,7 @@ def missing_nodes(self_tag: str, peers: list[str]) -> list[str]:
 
 def ask_listener(cmd: str, wait_s: float = SYNC_WAIT_S) -> str:
     """Hand `sync <cmd>` to the running listener; its reply, or why there's none."""
-    import robodb
-    db = robodb.RoboDB()
-    db.open()
+    db = open_db()
     if db.state is None:
         return "No database."
     rid = uuid.uuid4().hex[:8]
@@ -238,6 +245,13 @@ def known_elsewhere(key: str) -> str:
     if key == "backup":
         b = last_backup()
         return f"{b[:10]} {b[11:13]}:{b[13:15]}" if b and len(b) >= 15 else (b or "")
+    if key == "backup-copy":
+        try:
+            lines = (LOGS / "backup.log").read_text(errors="replace").splitlines()
+        except OSError:
+            return ""
+        hits = [l for l in lines if " copy to " in l]
+        return (hits[-1][:16] + (" ok" if ": ok" in hits[-1] else " FAILED")) if hits else ""
     if key == "backup-cloud":
         try:
             return (HERE / "logs" / "cloud_backup.last").read_text().strip()[:16]
@@ -398,14 +412,14 @@ NOT_LOGGED = {"last", "show-log"}   # looking, not doing
 
 def print_last(sections) -> None:
     runs = last_runs()
-    print(f"\n{'Job':52} {'Last from this menu':26} Known on the Pi")
+    print(f"\n{'Job':58} {'Last from this menu':26} Known on the Pi")
     for title, js in sections:
         print(f"-- {title}")
         for j in js:
             if j.key in NOT_LOGGED:
                 continue
             m = runs.get(j.key)
-            print(f"   {j.label[:50]:50} {(m[0][:16] + ' ' + m[1]) if m else 'never':26} {known_elsewhere(j.key)}")
+            print(f"   {j.label[:55]:55} {(m[0][:16] + ' ' + m[1]) if m else 'never':26} {known_elsewhere(j.key)}")
 
 
 def do(job: Job) -> None:
