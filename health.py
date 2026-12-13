@@ -163,7 +163,13 @@ def digest(db) -> dict:
     import group_digest
     fed, faudit = group_digest.setup(db)
     d = faudit.digests()
-    h = hashlib.sha256(json.dumps(sorted(d.items())).encode()).hexdigest()[:10]
+    # every audit area's keys and versions, but not the morning checks themselves
+    # ([health] rows: each bot writes its own at a slightly different time)
+    parts = []
+    for area in sorted(d):
+        parts += [[area, k, str(v)] for k, v in sorted(faudit.entries(area).items())
+                  if not k.startswith(f"config:{TOPIC}.")]
+    h = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:10]
     return {"hash": h, "counts": {k: c for k, (_, c) in d.items() if k in ("statreps", "rooms", "people")},
             "full_sync": int(faudit.full_at() or 0)}
 
