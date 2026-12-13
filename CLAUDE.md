@@ -199,6 +199,11 @@ ssh radiomanalpha@RoboCore-One.local
   stalled that bot's federation for up to an hour (fixed 2026-12-12:
   lxmf_bot sends them again at start). After a deploy, check
   `lxmf_queue` for old 'sending' rows if changes don't arrive.
+- **A new group setting topic** (added to `groupsettings.GROUP`): restart
+  every bot's listener *before* writing the first value. A bot still on
+  the old code drops the change and marks it received, so it only
+  arrives with the 04:00 audit (the first `[health]` check from One,
+  2026-12-13).
 - **Waiting in tools**: a foreground `sleep` is blocked; use Monitor with
   an `until ...; do sleep N; done` loop (e.g. waiting for a change to
   reach the other bots, usually under a minute).
