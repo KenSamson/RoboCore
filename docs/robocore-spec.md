@@ -682,6 +682,7 @@ text) so a copy of it alone is enough for searches and recaps.
   channel of the same name.
 - Needs: a second companion radio (USB), power budget check on the Pi Zero
   (two radios at 20 dBm TX), and per-radio rate limits.
+- A **Meshtastic** radio as the second radio: §29 (design, 2026-12-13).
 
 ## 19. Security and abuse
 
@@ -2588,3 +2589,682 @@ Ordinary updates (none notable) show on the bot's line only.
 bot has; `--collect --show`: check now and print the facts; `--send
 --to NAME`). Cron: `systemd/install_cron.sh --health` (every bot) and
 `--report` (the sender). Tests: `tests/test_health.py`.
+
+## 29. Meshtastic: a third way in (design, not built)
+
+*Owner, 2026-12-13: "do we know if meshtastic would support a similar bot
+development and could also be supported on the same nodes? likely would
+require another radio, and there would be antenna concerns, but I can
+take care of those." Then: "fully spec out all the changes needed in spec
+29 now. think through changes in all areas, what all needs to change and
+what all needs to get built." And: "write no real python code for spec 29
+yet. this is just a full analysis and architecture design at this time."*
+
+Status: **design only.** Nothing here is built. Section 29.22 is the
+build order; 29.23 the questions for the owner.
+
+### 29.1 In one paragraph
+
+A bot can do on Meshtastic everything RoboCore does on MeshCore. A
+Meshtastic radio on a Pi becomes a **third way in**, next to the MeshCore
+radio and Sideband (LXMF). It is built the way Sideband was: a small
+service, **`robocore-mesht`** (`mesht_bot.py`), owns the radio and meets
+the listener in a queue table. Commands, roles, rooms, relays, STATREPs,
+`where`, the web and federation then work for Meshtastic people with
+little change: they become a third kind of person (`users.kind =
+'meshtastic'`, address `mt:!a1b2c3d4`) and a third delivery transport.
+The rule of spec §2 holds: **the bot never bridges packets between
+MeshCore and Meshtastic**. It ends a message on one mesh and starts a new
+one, under its own name, on the other. The biggest pieces of work are the
+database change (schema v29: three tables are rebuilt), identity (a
+Meshtastic node id can be faked, so a person is their **public key**,
+pinned), and delivery rules that respect Meshtastic's busier, shared
+airwaves. Rough size: like the LXMF work, about ten build steps
+(29.22), each testable on the PC with a fake radio before it goes on air.
+
+### 29.2 Meshtastic as a bot sees it (from the code)
+
+Read from the code copied to the PC on 2026-12-13 (29.24): the Python
+library `meshtastic` 2.7.11 (`meshtastic-python` c02cc55), the
+protobufs (c850826) and the firmware (1620563). File references are in
+those folders.
+
+**Talking to the radio.** The library connects over USB serial
+(`SerialInterface(devPath)`), TCP (`TCPInterface(host)`, port 4403: a
+Wi-Fi ESP32 radio, or `meshtasticd`, the Linux-native firmware with a LoRa
+board on the Pi's pins or a USB LoRa adapter) or Bluetooth. On connect it
+downloads the radio's settings, channels and **node database** (everyone
+the radio has heard). Incoming packets arrive as **pubsub events on the
+library's own thread** (`mesh_interface.py` `_handlePacketFromRadio`):
+`meshtastic.receive.text`, `.position`, `.user` (NodeInfo),
+`.telemetry`, `.routing`, `.traceroute`, plus `meshtastic.node.updated`,
+`meshtastic.connection.established` and `meshtastic.connection.lost`.
+Like Reticulum's callbacks: **no database work on that thread** (CLAUDE.md
+already says so for LXMF).
+
+**A packet** (`mesh.proto` MeshPacket) carries: `from` and `to` (32-bit
+node numbers; the id `!a1b2c3d4` is the same number in hex), `id`
+(packet id), `channel` (slot 0-7), `want_ack`, `hop_limit` and
+`hop_start` (hops taken = start - limit), `rx_snr`, `rx_rssi`, `rx_time`,
+`via_mqtt` (came in over the internet, not radio), `pki_encrypted` and
+`public_key` (a direct message encrypted to the bot's key), `relay_node`,
+`next_hop`, `xeddsa_signed`.
+
+**Sizes.** Payload at most **233 bytes** (`DATA_PAYLOAD_LEN`); a LoRa
+frame is 255 with a 16-byte header, and a public-key DM adds 12
+(`RadioInterface.h`), so a DM holds about **227 bytes of text**. RoboCore
+would cap Meshtastic replies at **200 bytes** (MeshCore: 150).
+
+**Delivery.** `sendText(text, destinationId, wantAck=True, channelIndex)`
+returns the packet with its id. The firmware retries for us: **5 attempts
+for a DM, 3 for a broadcast** (`NextHopRouter.h`
+`NUM_RELIABLE_UNICAST_ATTEMPTS`, `NUM_RELIABLE_RETX`), then reports a
+**routing ACK or NAK** carrying the packet id (`decoded.requestId`). NAK
+reasons (`mesh.proto` Routing.Error) that matter to the bot:
+`MAX_RETRANSMIT`, `NO_RESPONSE`, `TIMEOUT`, `NO_ROUTE`, `GOT_NAK`,
+`TOO_LARGE`, `NO_CHANNEL`, `DUTY_CYCLE_LIMIT`, `RATE_LIMIT_EXCEEDED`,
+`PKI_FAILED`, `PKI_UNKNOWN_PUBKEY`, `PKI_SEND_FAIL_PUBLIC_KEY`.
+
+**Rate limits in the firmware** (`PhoneAPI.cpp`): a text message from the
+computer is refused with `RATE_LIMIT_EXCEEDED` if it comes **within 2
+seconds** of the last one; position, telemetry, waypoint and alert
+requests within 10 s; traceroute within 30 s. The radio's send queue
+holds **16 packets** (`MAX_TX_QUEUE`) and reports free slots
+(`queueStatus`).
+
+**Private DMs need the other node's public key** (firmware 2.5 on). Current
+firmware **refuses to send a DM without it** (`Router.cpp`: "Unknown public
+key ... refuse legacy DM", `PKI_SEND_FAIL_PUBLIC_KEY`). Keys arrive in the
+other node's NodeInfo broadcast (every **3 hours** by default,
+`Default.h`) or when the bot asks for it.
+
+**The node database is small:** 100-250 nodes kept in full depending on
+the board, 120 on nRF52 (`mesh-pb-constants.h`). On a busy mesh old nodes
+are pushed out, **and their keys with them**, so DMs to them fail until
+they're heard again. **Favorite** nodes are never pushed out
+(`is_favorite`; the library's `setFavorite`).
+
+**Positions and telemetry come by themselves.** Client nodes broadcast
+their position every hour by default and device telemetry (battery,
+**channel utilisation, own airtime**) every hour. A position carries
+**`precision_bits`**: on public channels positions are often rounded on
+purpose (a few hundred metres to kilometres).
+
+**Roles** (`config.proto`): CLIENT (normal), CLIENT_MUTE (never
+rebroadcasts), CLIENT_BASE (firmware 2.7: "rooftop or attic node that
+rebroadcasts like Router Late for packets from or to favorited nodes, and
+like Client for all others"), ROUTER and others. **Hops:** 3 by
+default, 7 at most (`MeshTypes.h`).
+
+**MQTT.** A node can have an internet uplink; packets that came that way
+are marked `via_mqtt`. The radio can be told to ignore them
+(`lora.ignore_mqtt`) and to ask others not to upload its packets
+(`config_ok_to_mqtt` false).
+
+**The firmware has a tiny reply bot of its own** (`ReplyBotModule.cpp`:
+`/ping`, `/hello`, `/test`, a per-sender cooldown; off by default), which
+confirms the pattern: answer DMs, include hops/SNR, cool down per sender.
+
+### 29.3 What other bots taught us
+
+Copied to the PC (29.24) and read on 2026-12-13. What to take, and what
+not.
+
+| Bot (network) | Idea | For RoboCore |
+|---|---|---|
+| meshing-around (Meshtastic) | **Favorite every node you talk to** so the firmware keeps its key (their README, "Firmware 2.6 DM Key") | **Adopt** (29.9): the bot favorites its people, like `contacts.py` keeps MeshCore contacts |
+| meshing-around | Wait a moment before answering (`responseDelay`) so the reply doesn't collide with the ACK of the message just received | **Adopt**: a short gap, 29.9 |
+| meshing-around | Split long text at sentence/word boundaries, then merge short pieces (`modules/system.py`) | We already pack parts (`playback`, relay parts); use the same rule at 200 bytes |
+| meshing-around | Mail held for a node and given "when the device is next seen" | We already park and resume on heard; for Meshtastic any packet from the node counts as heard (29.9) |
+| meshing-around | Several radios at once (up to nine), messages between networks | Confirms the design; RoboCore keeps one service per radio type |
+| meshing-around | Emergency keyword watch, new-node greeting, scheduled messages, games, LLM | Not now. A greeting would spend airtime on strangers: **no** |
+| meshing-around | `cmd stop` locks non-admin commands | Interesting for emergencies: question 29.23 |
+| meshcore-bot (agessaman, MeshCore) | Rate limits global, per person and per channel | We have airtime budgets per radio and per person; give Meshtastic its own (29.9) |
+| meshcore-bot | Open the radio by its fixed `/dev/serial/by-id/` name (`fix-serial-device.sh`) | **Adopt** for both radios (29.5) |
+| meshcore-bot | Keyword templates with `{snr}`, `{path}`; web viewer of contacts, mesh graph, live packets; nightly digest | `ping` already answers with signal; mesh graph: later. The digest we have (spec 28) |
+| mcbot (MeshCore) | Commands as plugin files; contacts/channels/messages mirrored into SQLite | Mirror the Meshtastic node database into a table (`mt_nodes`, 29.15) |
+| TC2-BBS (Meshtastic) | Bulletins and mail; BBSes sync over the air between listed nodes; "radio role must be CLIENT" | Our rooms and federation do this better (over the internet). Keep the role note: **CLIENT** or CLIENT_BASE, never ROUTER (29.5) |
+| MESH-API (both) | One program runs a Meshtastic and a MeshCore radio; mirrors channels between them; node map with a network badge on each node; reconnects with growing back-off | **Not** the mirroring (that is bridging, spec §2). **Adopt** the badge per network on people (web, 29.17) and reconnect back-off (29.6) |
+| Hops, mesh-ham-bot | Dot/hash command prefixes; bans | RoboCore takes the first word, no prefix; bans exist |
+
+### 29.4 Ground rules
+
+1. **Never bridge** (spec §2). No Meshtastic packet goes out on MeshCore
+   or the other way. A relay (`@name text`) or room post is received,
+   stored, and sent anew by the bot, labelled with who wrote it.
+   **Channels are never mirrored** between the two meshes.
+2. **A Meshtastic person is their public key**, pinned on first contact.
+   The node id (`!a1b2c3d4`) is the address the radio needs, but any
+   node can claim any id. 29.7.
+3. **Owner and user commands only in private DMs** (`pki_encrypted`, from
+   the pinned key). Anything weaker gets the guest's answer at most.
+4. **Nothing from MQTT** (`via_mqtt`): ignored, and the radio set to
+   ignore it. RoboCore's own federation already crosses the internet,
+   with checks.
+5. **Quiet by default.** The bot answers DMs. It doesn't answer on a
+   public channel (the default primary channel, LongFast) unless an
+   owner turns that on per channel, never greets new nodes, never
+   broadcasts on start. Meshtastic meshes are shared and often busy;
+   bots that chatter there are unwelcome.
+6. **Same rules as the other networks:** roles, guests, cooldowns,
+   airtime budgets, logging with codes masked, owners told of trouble.
+
+### 29.5 Hardware, radio settings and placement (owner)
+
+**Which Pi first.** RoboCore-Zero (Pi 5, plenty of RAM and USB power), or
+RoboCore-Two once its MeshCore radio arrives. One (Zero 2 W, 512 MB)
+already runs the listener, LXMF, web and Reticulum; the new service adds
+roughly 40-70 MB (the library and protobuf). Measure on Zero first
+(health report RAM line), then decide about One.
+
+**Two ways to connect the radio:**
+
+| | USB on the Pi | Wi-Fi radio over TCP |
+|---|---|---|
+| What | Any Meshtastic board on USB | An ESP32 board with Wi-Fi (or `meshtasticd` on another small computer) on the LAN |
+| Antenna | Next to the MeshCore antenna: separation needed | **Anywhere with power and Wi-Fi**: attic, mast, far from the MeshCore antenna |
+| Device name | `/dev/serial/by-id/...` (never `ttyACMn`: two radios swap) | `tcp:HOST` (fixed address on the router) |
+| Risk | USB power on a Zero 2 W with two radios transmitting: use a powered hub | Wi-Fi drops; the radio's Bluetooth goes off when Wi-Fi is on |
+
+Both are supported by the same setting (`[meshtastic] port`). The TCP
+option answers the antenna worry best.
+
+**Antennas.** In the US both networks use 902-928 MHz. The Meshtastic
+LongFast default sits near 906.875 MHz; the MeshCore radio's frequency is
+in `radios` (`radio_info.py`). A few MHz apart is enough for the radios
+to decode only their own traffic, but **a radio transmitting close to the
+other's antenna can deafen it** while it sends (receiver desense).
+Options, cheapest first: antennas a couple of metres apart, or one
+directly above the other (the gap in a vertical antenna's pattern is
+straight up and down); the TCP radio somewhere else; band-pass filters.
+After setup, compare MeshCore's `status` SNR and missed ACKs with the
+Meshtastic radio sending and silent (an owner test, 29.20).
+
+**Radio settings** (a new tool, `setup_mt_radio.py`, like
+`setup_radio.py`; stop the service first):
+- Region US; the **same preset and channel as the local Meshtastic mesh**
+  (usually LongFast) or the bot can't talk to it.
+- Role **CLIENT** (or **CLIENT_BASE** where the radio sits high and should
+  help favourited people: question 29.23). Never ROUTER.
+- Long name `RoboCore-Zero` etc., short name `RC0`/`RC1`/`RC2` (4
+  characters).
+- Fixed position = the bot's place (`[places] bot_<tag>`), shared at the
+  precision the owner picks; position broadcast every few hours.
+- `ignore_mqtt` on, `config_ok_to_mqtt` off, MQTT module off.
+- Serial/remote admin and the DM shell off; no admin keys; `is_managed`
+  off. Bluetooth off when on USB (nobody should pair with the bot's radio).
+- Hop limit 3 (the default).
+- Its private key stays on the radio. `meshtastic --export-config` writes
+  it in clear text: the backup copies it into `secrets/` (29.18).
+
+### 29.6 Architecture
+
+```
+ Meshtastic radio --USB or TCP--> mesht_bot.py (robocore-mesht)
+                                    |  library thread: events -> in-memory queue
+                                    |  main loop: queue -> mt_queue / mt_nodes (DB)
+                                    v
+                         mt_queue 'in' (text, position, nodeinfo, telemetry, routing)
+                                    |
+                        listener: lxmf_loop -> mt_step() (every second, radio or not)
+                           handle_mt(): roles, commands, statrep, rooms (same as handle_lxmf)
+                           engine.mt_step(): next DM per person -> mt_queue 'out'
+                                    |
+                         mt_queue 'out' -> mesht_bot sends (gap >= 3 s, wantAck)
+                                    -> ACK/NAK -> row 'delivered'/'failed' -> engine
+```
+
+**Why a separate service, not inside the listener** (as with LXMF):
+- The library runs its own threads and blocking serial reads; the
+  listener is asyncio. Kept apart, neither can stall the other.
+- The Meshtastic side can be restarted, upgraded or stopped without
+  restarting the listener, so **no MeshCore flood advert** each time (the
+  CLAUDE.md rule).
+- A bot without a Meshtastic radio simply doesn't run the service.
+- The pattern is proven: `lxmf_bot.py` + `lxmf_queue` (HANDOFF §14), with
+  rows claimed by `UPDATE ... WHERE state = 'new'` so nothing is handled
+  twice.
+
+Considered and not chosen: a thread inside the listener (simpler data
+flow, but the problems above); talking to the radio from the listener
+over TCP only (ties the design to Wi-Fi radios).
+
+**`mesht_bot.py` does:** connect (port or `tcp:HOST`), reconnect with
+growing back-off (5 s, doubling to 5 min; MESH-API's lesson), log what
+it does (`logs/mesht.log`, codes and passwords masked like `lxmf.log`),
+mirror the radio's node database into `mt_nodes`, turn events into
+`mt_queue` rows, send `out` rows at the allowed pace and record
+ACK/NAK, keep favorites in line with `mt_nodes.want_fav`, and answer
+"can't run commands right now" itself when the listener doesn't take a
+DM within `[meshtastic] answer_s` (as `lxmf_bot` does). It holds no
+command logic.
+
+**The listener does:** in its one-second loop (the one that already runs
+`lxmf_step`, the web actions and STATREP alerts, with or without the
+MeshCore radio): `handle_mt()` for each new DM, channel line, position,
+NodeInfo and telemetry row; `engine.mt_step()` for deliveries.
+
+### 29.7 Identities and addresses
+
+| | Value | Notes |
+|---|---|---|
+| Address (`users.addr`) | `mt:!a1b2c3d4` | The node id; what `engine.enqueue` and the group layer key on, like `lxmf:<hash>` |
+| Identity | the node's **public key** (32 bytes) | Pinned on first contact (`users.mt_key`, `mt_key_at`) |
+| Name | NodeInfo long name (up to ~40 characters), short name kept too | A label only, as on MeshCore |
+
+**Why the key and not the id.** A node id is just a number (made from the
+board's hardware address) and any node can send with any id. Only a DM
+encrypted to the bot's key (`pki_encrypted`) and coming from the pinned
+public key proves who it is.
+
+**Rules:**
+- **New node:** a row with `kind = 'meshtastic'`, role guest, the key from
+  its NodeInfo or from its first private DM.
+- **Same id, different key:** not the same person. The bot stops treating
+  that id as the known person (commands from it: guest answers only),
+  keeps queued messages parked, logs it and **tells the owners once**
+  ("RoboCore-Zero: !a1b2c3d4 (Alice) now has a different key: a new
+  radio, a reset, or someone pretending. `mt trust Alice` if it's really
+  them"). A factory reset or new radio is the usual cause.
+- **Owners on Meshtastic:** node ids in `[meshtastic] owners` (per Pi, out
+  of git, like `[lxmf] owner_address`), pinned on their first private DM;
+  plus anyone the group already made an owner (`people.py`
+  `group_owner`). Owner commands only over a private DM from the pinned key.
+- **The same human on MeshCore, Sideband and Meshtastic is three people**
+  until spec §24 (linked identities) is built; the owner asked not to
+  build §24 yet. §24's design covers a third device type without change.
+
+### 29.8 What comes in
+
+| Packet | The bot does |
+|---|---|
+| **Text DM to the bot**, private (`pki_encrypted`) | A command or plain text, like a MeshCore DM: `handle_mt()` (the `handle_lxmf` shape: roles, guest cooldown, STATREP answers first, current room, relays) |
+| Text DM, not private (old firmware, channel key) | Guest answers only; tells the sender to update for private DMs. Newer firmware can't even send these |
+| **Text on a channel** | Logged per the channel's settings (29.13). Answered only on channels where an owner turned answers on; never on the default primary channel by default |
+| **NodeInfo** (`.user`) | `mt_nodes` updated; a known person's name, short name, key (pin check), hardware, role; counts as **heard** |
+| **Position** | For known people: into `positions` (29.12). Others: only `mt_nodes.last_lat/lon` (no history). Counts as heard |
+| **Telemetry** | Device metrics for known people (battery): kept on `mt_nodes`; the bot's own radio's channel utilisation and airtime: for status and the health report |
+| **Routing ACK/NAK** | Matched to the `out` row by packet id: delivered / failed with the reason |
+| Traceroute, waypoints, others | Ignored (logged as counts) |
+| **Anything `via_mqtt`**, or from the bot itself | Ignored |
+| A packet id seen before | Ignored (the library can repeat after a reconnect) |
+
+**Heard:** any packet from a node (text, NodeInfo, position, telemetry)
+calls `engine.heard('mt:!id')`, which resumes their parked messages, and
+`fed.heard(..., 'meshtastic')` so the group knows this bot can reach them
+(29.14).
+
+**Signal on every packet** (hops = `hop_start - hop_limit`, SNR, RSSI) is
+kept on `mt_nodes` and shown by `ping` ("pong: 2 hops, SNR -7.5"), `whois`
+for owners, and the web.
+
+### 29.9 Sending and the delivery engine
+
+`deliveries.transport` gets a third value, **`meshtastic`**;
+`engine.enqueue(addr, ...)` picks it from `mt:`. `engine.mt_step()`,
+called every second like `lxmf_step`:
+- **One message in flight per person**, in order (as LXMF).
+- **One send to the radio at a time, at most one every `[meshtastic]
+  send_gap_s` (3)** seconds: the firmware refuses faster than 2 s.
+  Waits while the radio's queue is nearly full (queue status).
+- **Answer gap:** a reply to a message just received waits
+  `[meshtastic] reply_wait_ms` (1500) so it doesn't collide with the ACK
+  the radio is sending for that message (meshing-around's lesson).
+- **Text up to `[meshtastic] max_reply` (200 bytes)**. Longer answers are
+  split at line/word boundaries into parts `(1/3)`; playback packs lines
+  as it does for MeshCore. Late messages get the `12/9 2:25p ` prefix.
+- **wantAck on every DM.** The firmware's own 5 attempts replace our
+  quick retry ladder. Then:
+  - **ACK:** delivered (room read marks, relay receipts, summaries as now).
+  - **NAK no route / timeout / max retransmit / no response:** try again
+    after `[delivery] retry_after_s`, then park after the usual time;
+    resumed when they're heard (any packet).
+  - **No key (`PKI_SEND_FAIL_PUBLIC_KEY`, `PKI_UNKNOWN_PUBKEY`):** ask for
+    their NodeInfo (send ours with want_response), park; resume when it
+    comes.
+  - **Too large:** split smaller and resend (a bug: logged).
+  - **Rate limited / duty cycle:** wait and resend, no count against the person.
+- **Airtime budget per radio** (`[meshtastic] airtime_s_per_10min`, own
+  per-person value), estimated from the preset's spreading factor and
+  bandwidth (from the radio's LoRa settings, as `delivery.py` does for
+  MeshCore from `radios`). Over budget: only replies go. The radio's own
+  telemetry (`air_util_tx`, `channel_utilization`) is shown beside it;
+  if the **channel is busy (utilisation over `[meshtastic]
+  busy_pct`, 25%)** the bot delays non-urgent sends (room posts, playback,
+  summaries), never replies, receipts or STATREP alerts. The firmware
+  itself holds back at high utilisation; the bot should be politer still.
+- **Favorites keep keys:** the bot favorites (`setFavorite`) its owners,
+  users, people with something queued, room members and anyone it
+  messaged in `[meshtastic] fav_days` (30), up to `[meshtastic] fav_max`
+  (a little under the radio's node limit); stale ones unfavorited first.
+  This is `contacts.py` for Meshtastic, in `mesht_bot.py` (it owns the
+  radio) driven by `mt_nodes.want_fav` set by the listener.
+- **Channel posts** (`post CHAN text`, web posting): `sendText` to the slot, no ACK (a broadcast gets
+  only the firmware's implicit ack), 200 bytes, the per-channel web gap
+  and per-person limits as for MeshCore channels.
+- **Expiry, cancel (`stop`), `queue`, `unpark`** work unchanged; `queue`
+  lists the transport.
+
+### 29.10 Commands
+
+What a Meshtastic person can use is the listener's command set limited by
+**`MT_COMMANDS`** (like `LXMF_COMMANDS`), and `help` shows only those.
+Proposed: everything in `LXMF_COMMANDS` plus `where` (positions are
+plentiful) and `verify` no (MeshCore channels only).
+
+Commands about "the radio" need to say which radio once there are two:
+
+| Command | Today | With a Meshtastic radio |
+|---|---|---|
+| `status` | MeshCore radio, LXMF | + a Meshtastic line: connected, nodes heard 24 h, channel use %, our airtime % |
+| `ping` | pong + signal | over Meshtastic: hops and SNR of their message |
+| `channels`, `join`, `leave`, `post`, `last`, `days`, `info`, `describe`, `addchan`, `delchan`, `chanpw` | MeshCore channels | channel names are unique per bot (29.13), so the name says which radio; `channels` lists both with a mark |
+| `advert`, `contacts`, `airtime`, `radio`-type tools | MeshCore | unchanged (MeshCore) |
+| **new** `nodes [N]` (owner) | | the Meshtastic radio's node list: name, short, id, hops, SNR, last heard, ★ favourite, 🔑 pinned |
+| **new** `mt` (owner) | | Meshtastic radio status: port, firmware, preset, channel use, queue, sends waiting |
+| **new** `mt trust NAME` (owner) | | accept a node's new key (29.7) |
+| `where NAME` (owner) | asks a MeshCore radio for telemetry | asks a Meshtastic node for its position (firmware limit: one request per 10 s) |
+| `allow`, `deny`, `block`, `perms`, `ban` | MeshCore and LXMF people | + Meshtastic people by name, short name or id |
+| `@name text` | relay to MeshCore / Sideband | + Meshtastic people; across networks the bot re-sends (29.11) |
+
+Guests on Meshtastic: public commands only, `[bot] public_cooldown_s`
+between answers, as everywhere.
+
+### 29.11 Feature by feature
+
+| Feature | On Meshtastic |
+|---|---|
+| **Rooms** | Members can be Meshtastic people; posts reach them as DMs through the engine. A room with many Meshtastic members costs one DM each: the airtime budget and the busy-channel delay apply. (A room could one day post to a bot-owned Meshtastic channel instead, one broadcast; not in this design.) Plain text with a current room (`use`) posts, as now |
+| **Relays** | `@name text` both ways and across networks; part size 200 on Meshtastic, 150 on MeshCore (a long Meshtastic relay to a MeshCore person becomes more parts). Receipts as now |
+| **STATREP** | `st`, `ok`, the step-by-step questions, the call and reminders, alerts in the `statreps` room. Coloured balls: Meshtastic phone apps show emoji, many radios with screens don't: `[meshtastic] emoji` (no = letters, like Sideband). Question 29.23 |
+| **where / location sharing** | Positions come by themselves (29.12); `where`, `where NAME`, `where bot`, sharing rules of §26.11 unchanged |
+| **Profiles, whois, fields, set/clear, forget me** | Unchanged; `whois` for owners adds node id, short name, key fingerprint, hops/SNR |
+| **Playback `last` / `days`** | Lines packed into 200-byte parts |
+| **News** | `news`, `news N` |
+| **Web codes** (`web` command, one-time codes) | Sent as Meshtastic DMs; masked in every log as now |
+| **Welcome on `allow`** | Over Meshtastic |
+| **Owner notices** (`tell_owners`) | To owners' Meshtastic nodes too, if `[meshtastic] tell_owners` yes (off by default: Sideband and the MeshCore radio already get them) |
+| **Restart report** | No broadcast on start (rule 5). The existing report to owners mentions the Meshtastic radio |
+| **Channels** | 29.13 |
+| **Seen / heard** | Meshtastic people in Seen with a 📡 MT badge |
+
+### 29.12 Positions and telemetry
+
+- **Source values** in `positions.source`: `mt-position` (their broadcast),
+  `mt-asked` (answer to `where NAME`), `via TAG` from peers as now. No
+  CHECK constraint, so no rebuild.
+- **Precision:** keep `precision_bits` as an accuracy (metres) on the stay;
+  `where` says "within about 1.5 km" when it's coarse; the web map draws a
+  circle. Positions coarser than `[meshtastic] min_precision_m` (5 km) are
+  kept as "area" only.
+- **Volume:** a busy mesh may have hundreds of nodes each sending every
+  hour. Only **people the bot knows** (a `users` row: they messaged it, or
+  an owner added them) get history in `positions`; everyone else just a
+  last-known spot in `mt_nodes`. The 100 m "same place" rule and
+  `[places] keep_days` already limit rows.
+- **Sharing** (§26.11): unchanged. A Meshtastic node broadcasting its
+  position to the whole channel has already made it public on the air,
+  but **the bot still shares it only by the person's RoboCore setting**
+  (private by default): the bot doesn't widen what it repeats.
+- **Group:** positions travel as today (`[federation] share_places`, via
+  `group_heard`).
+- **Telemetry:** battery and voltage of known people on `mt_nodes`
+  (owners see it on the person page); not kept as history.
+
+### 29.13 Channels on the Meshtastic radio
+
+- Up to **8 slots**: slot 0 primary (often LongFast with the public
+  default key), 1-7 secondary, each with a name and key (PSK).
+- **`radios` gets a `kind`** column (`meshcore` / `meshtastic`) and a row
+  for the Meshtastic radio; `channels.radio_id` already exists, so
+  channels belong to their radio. Names must be **unique per bot across
+  both radios** (the owner names a Meshtastic channel differently, e.g.
+  `mt-local`), so `last NAME`, `[channel:NAME]` settings, logging and web
+  pages keep working with one name. `channels.kind`: the public default
+  key = `public`, an own key = `private`.
+- **Defaults for a busy public channel:** `logged` count-only (no text
+  kept) and no answers, until an owner changes `[channel:NAME]`. The
+  owner's own channels: logged and playback as for MeshCore.
+- **Keys** of private Meshtastic channels go in `secrets/` like MeshCore
+  ones (never printed, never in git); `addchan` over the mesh with a QR
+  for the app (the `add_channel.py` rule: filter the QR from any output).
+- **Never mirrored** to MeshCore channels (rule 1).
+
+### 29.14 Federation (several bots)
+
+- **People** with `mt:` addresses are group-wide like everyone (spec 23.4):
+  role, name, profile, tags. The pinned key travels with the person
+  (`person.set` field `mt_key`), so every bot knows the right key.
+- **Who can reach them:** only bots with a Meshtastic radio in range.
+  `group_heard.how` gets `meshtastic`. The rule "the bot that heard them
+  last delivers" (rooms, relays, hand-over) then works unchanged: a
+  Sideband person on Two relaying `@Alice` (Meshtastic) has it delivered
+  by Zero, which heard Alice.
+- **Data volume:** `mt_nodes` stays per bot (not group-wide); only
+  known people and their heard rows travel. `[federation]
+  sync_bytes_per_min` unchanged; the load test (`test_load`) gets
+  Meshtastic people added.
+- **Peers outside the group** (fedrooms, HEARD, ROLE): carry `mt:`
+  addresses as opaque strings; an older peer ignores what it doesn't
+  understand.
+- **Roll-out order:** every bot of the group gets the v29 code (and
+  restarts) **before** any bot turns on a Meshtastic radio, so nobody
+  drops an `mt:` change (the CLAUDE.md gotcha about new group setting
+  topics applies to the new `[meshtastic]` group settings too).
+- **Channels** are never forwarded between bots (unchanged).
+
+### 29.15 Database: schema v29
+
+State DB (`db/state_v29.sql`, run by the listener as every migration):
+
+| Change | How | Why |
+|---|---|---|
+| `radios.kind` `meshcore`/`meshtastic`, `radios.port` may be `tcp:HOST` | ADD COLUMN, default `meshcore` | Two radios of two kinds; channels hang off `radio_id` |
+| `users.kind` allows `meshtastic`; new `users.mt_id` (`!a1b2c3d4`, UNIQUE), `mt_key` (64 hex), `mt_key_at`, `mt_short`; `users.addr` becomes `COALESCE(pubkey, 'lxmf:' \|\| lxmf_hash, 'mt:' \|\| mt_id)` and the CHECK "some identity" includes `mt_id` | **Table rebuild** (a CHECK and a generated column can't be changed in place) | A third kind of person |
+| `deliveries.transport` allows `meshtastic`; new `deliveries.mt_row` | **Table rebuild** | A third transport; the `mt_queue` row carrying it |
+| `group_heard.how` allows `meshtastic` | **Table rebuild** (small) | The group knows who can reach a Meshtastic person |
+| **`mt_queue`** (new): `dir` in/out, `kind` text/chan/pos/node/tele/ack, `node` (`!id`), `name`, `channel`, `text`, `packet_id` (UNIQUE for in: duplicates ignored), `pki`, `hops`, `snr`, `rssi`, `reply_to`, `state` (in: new/taken/done/timeout; out: new/sending/delivered/failed), `error` (the NAK reason), `created`, `updated` | CREATE | The meeting table, as `lxmf_queue` |
+| **`mt_nodes`** (new): `num`, `id`, `long_name`, `short_name`, `hw`, `role`, `key`, `last_heard`, `hops`, `snr`, `rssi`, `via_mqtt`, `last_lat`, `last_lon`, `precision_m`, `battery`, `is_fav`, `want_fav` | CREATE | The radio's node database, mirrored (per bot, never group-wide) |
+| `positions.source` new values, `positions.accuracy_m` | ADD COLUMN | 29.12 |
+| Indexes | `users(mt_id)`, `mt_queue(dir, state, id)`, `mt_nodes(last_heard)` | |
+
+Log DB: `events.transport` and `stats_daily` take `meshtastic` (no CHECK:
+no change); new event kind `mt` for the service's own notes.
+
+**The rebuilds are the riskiest part of the whole design.** `users` is
+referenced by most tables and has triggers that mark group changes
+(spec 23, v21-v27). The migration follows SQLite's 12-step procedure
+(foreign keys off, new table, copy, drop, rename, **recreate every index
+and trigger**, `foreign_key_check`, foreign keys on), in one transaction.
+Before deploying: run it on **copies of all three bots' real databases**
+from last night's backups (on the PC, `ROBOCORE_DATA` scratch), compare
+row counts and `group_digest.py` before and after, then `--full` tests.
+After deploying: the listener first (it migrates), then robocore-lxmf,
+robocore-web, then robocore-mesht (CLAUDE.md order).
+
+### 29.16 Settings
+
+New topic **`[meshtastic]`** (per bot unless marked 🌐 group):
+
+| Field | Default | Meaning |
+|---|---|---|
+| `enabled` | no | run the service's work (the unit is installed only where there's a radio) |
+| `port` | (none) | `/dev/serial/by-id/...` or `tcp:HOST` |
+| `owners` | (none) | owners' node ids; out of git |
+| `answer_s` | 20 | the service answers "can't run commands" itself after this |
+| `max_reply` | 200 | bytes per message |
+| `send_gap_s` | 3 | at least this between sends to the radio |
+| `reply_wait_ms` | 1500 | wait before answering a message just received |
+| `airtime_s_per_10min` / `airtime_person_s_per_10min` | 60 / 20 | as `[delivery]` for MeshCore |
+| `busy_pct` | 25 | channel use above this: non-urgent sends wait |
+| `fav_days` / `fav_max` | 30 / 80 | favorites kept (29.9) |
+| `min_precision_m` | 5000 | coarser positions are "area" only |
+| `emoji` 🌐 | no | STATREP balls over Meshtastic (no = letters) |
+| `tell_owners` 🌐 | no | owner notices to owners' Meshtastic nodes |
+| `commands` 🌐 | (the list of 29.10) | `MT_COMMANDS` override, like the other command lists |
+
+`[channel:NAME]` for Meshtastic channels: the usual fields plus `answer`
+(no by default on a public key). `[radio] port` for MeshCore moves to
+its `/dev/serial/by-id/` name at the same time (both radios on one Pi
+must never swap).
+
+### 29.17 Web pages
+
+- **People, Person, Seen:** a 📡 MT badge (MESH-API's lesson) next to the
+  MeshCore and Sideband ones; the person page shows node id, short name,
+  key fingerprint and when it was pinned, hops/SNR/last heard, battery,
+  favourite; **"Ask their radio now"** sends a position request.
+- **Traffic and usage:** "Meshtastic in/out" series beside MeshCore and
+  Sideband; relays by pair of networks (radio → Meshtastic, etc.).
+- **Channels and rooms:** Meshtastic channels with their radio; recorded
+  history for logged ones.
+- **System:** a Meshtastic tile (connected, firmware, preset, nodes heard,
+  channel use, our airtime, sends waiting, last error).
+- **Settings:** the `[meshtastic]` topic, owners locked as now.
+- **Landing page and help text:** "answers MeshCore radios, Sideband and
+  Meshtastic".
+- **Owner-only:** a Nodes page (the radio's node list, 29.10 `nodes`).
+
+### 29.18 Operations
+
+- **Service:** `systemd/robocore-mesht.service`, installer
+  `systemd/install_mesht.sh` (unit, the passwordless `systemctl
+  start|stop|restart robocore-mesht` sudo rule, logrotate for
+  `logs/mesht.log`). Python package `meshtastic` pinned in a new
+  `requirements-mesht.txt` (it pulls `bleak` for Bluetooth: harmless but
+  large; installed only where needed).
+- **udev / names:** both radios by `/dev/serial/by-id/`; `check_setup.sh`
+  warns on `ttyACMn` in settings.
+- **`setup_mt_radio.py`**: set region, preset, role, names, fixed
+  position, MQTT and admin off, hop limit; print a summary (never the
+  private key). Stop the service first.
+- **Backups:** `backup_db.py` adds the radio's exported config (with its
+  private key) to the backup's `secrets/` when the service is stopped
+  briefly at 03:30, or a weekly export (question 29.23); restore with
+  `meshtastic --configure`. `docs/rebuild-a-bot.md` gets "the Meshtastic
+  radio".
+- **`check_setup.sh`, `check_live.sh`:** the service, the port, the
+  radio answering, `mt_queue` not stuck.
+- **Health report (spec 28):** per bot with a Meshtastic radio: service
+  active, connected, nodes heard in 24 h, channel use and our airtime
+  (max over the day), DMs not delivered, "key changed" events. Problems:
+  radio not connected, channel use over `busy_pct` most of the day,
+  sends stuck.
+- **robomenu:** "Restart the Meshtastic service", "Meshtastic radio
+  status" (`mt`), "Meshtastic nodes", the service log in "Show a log";
+  `robomenu.md` gets the Meshtastic lines.
+- **Firmware updates** of the Meshtastic radio: by the owner with the
+  Meshtastic web flasher, after reading the release notes; then
+  `setup_mt_radio.py --check`.
+
+### 29.19 Security
+
+| Threat | Answer |
+|---|---|
+| Someone claims an owner's node id | Owners only by private DM from the **pinned key** (29.7) |
+| A node's key changes | Treated as a stranger until `mt trust` (owners told) |
+| Commands injected over MQTT from the internet | `via_mqtt` ignored; radio `ignore_mqtt` on |
+| Someone reads the bot's DMs | Private DMs are encrypted end to end by the firmware; channels only with the channel key |
+| Remote admin of the bot's radio | Admin keys empty, `is_managed` off, DM shell off, Bluetooth off on USB |
+| The bot spams a shared mesh | Quiet by default (rule 5), airtime budget, busy-channel delay, cooldowns, `send_gap_s` |
+| Codes and passwords in logs | `mesht.log` and the log DB mask them like everything else (`robodb.mask_codes`, `redact`) |
+| Channel keys, radio private key | In `secrets/` and backups only; never printed or committed |
+| Positions | Shared only by the person's RoboCore setting (§26.11) |
+
+### 29.20 Tests
+
+**On the PC (suites, fake radio):**
+- `tests/test_mesht.py`: a **fake Meshtastic interface** that publishes
+  the library's events (text DM private/not, channel text, NodeInfo,
+  position with precision, telemetry, routing ACK and each NAK) and
+  records `sendText` calls, with the 2-second firmware rule enforced.
+  Covers: `mesht_bot` rows (duplicates, MQTT ignored, own packets),
+  node mirror, favorites, back-off; the listener's `handle_mt` (roles,
+  guests, owner only by pinned key, key change, STATREP answers, rooms,
+  relays across all three networks); the engine (one in flight, gap,
+  reply wait, ACK/NAK handling, key request, parking/resume on any
+  packet, budget, busy channel, 200-byte parts); positions (precision,
+  only known people); channels (unique names, defaults).
+- **Migration test** (full tier): a v28 database with people, deliveries,
+  triggers and group rows upgraded to v29; every row, index and trigger
+  still there; group changes still marked; `foreign_key_check` clean.
+- `test_load` (full): Meshtastic people added to the busy week.
+- Existing suites updated where they list kinds or transports.
+
+**On the air** (new owner-tests rows): DM the bot from a Meshtastic phone;
+guest vs allowed; owner commands from the owner's node and refused from
+another node claiming its id (if a second radio can be set up so);
+relay Meshtastic → MeshCore → Sideband and back; a room with members on
+all three; STATREP from Meshtastic; `where NAME`; a node out of range
+(parked, resumed when heard); the antenna check (29.5); a busy evening on
+the local mesh (channel use, the bot staying polite).
+
+### 29.21 Docs to update when built
+
+Spec (this section: "As built"), HANDOFF (code map, §14-style "how it
+works" section, settings, state), CLAUDE.md (the radio, the service, its
+gotchas), README, user guide (Meshtastic users: what works, private DMs,
+the 200-byte limit), rooms quick guide and card, command reference PDF
+(`make_command_reference.py`: new commands, Meshtastic column), system
+overview and its PDF, federation overview, locations, backups-and-sync,
+new-pi-setup and rebuild-a-bot, testing guide (suite, counts),
+owner-tests, robomenu.md, backlog (Done), SESSION_NOTES.
+
+### 29.22 Build order (each step testable on its own)
+
+| Step | What | Needs the radio? |
+|---|---|---|
+| **M0** | Owner: buy/flash the radio, decide USB or TCP, place antennas; `setup_mt_radio.py` | yes |
+| **M1** | Schema v29 and the migration, tested on copies of the three real DBs; `users`/`deliveries` code paths accept the third kind (people.py, robodb, profiles, places, webauth, relay, statrep, webadmin, webstats: about 100 places that test "64 hex or lxmf:") | no |
+| **M2** | `mesht_bot.py` read-only: connects, logs, mirrors `mt_nodes`, writes `mt_queue` in-rows; nothing answered | yes (fake on PC) |
+| **M3** | Listener `handle_mt`: commands by DM, direct answers via `mt_queue` out, identity rules, `MT_COMMANDS`, `help` | yes |
+| **M4** | Engine transport: relays, rooms, playback, receipts, STATREP, welcomes, codes; favorites; budgets | yes |
+| **M5** | Positions and `where`; telemetry | yes |
+| **M6** | Channels on the Meshtastic radio: logging, playback, `post`, web posting | yes |
+| **M7** | Federation: `group_heard`, people with `mt:` across the group, delivery by the bot that heard them; load test | two bots, one radio |
+| **M8** | Web pages (29.17) | no |
+| **M9** | Operations (29.18): service install, checks, health report, robomenu, backups, docs | yes |
+| **M10** | On-air tests with the owner (29.20) | yes |
+
+M1 can start with no hardware. Deploy order per step: tests (`--full`
+from M1 on), every bot's listener before anything uses the new kind.
+
+### 29.23 Questions for the owner
+
+1. **Which Pi** gets the first Meshtastic radio (Zero suggested), and
+   **USB or a Wi-Fi radio over TCP**?
+2. **Which Meshtastic mesh** around you: the public LongFast, or a
+   private channel of your group, or both? Should the bot ever answer
+   on a public channel?
+3. **Role:** CLIENT, or CLIENT_BASE (helps relay for favourited people
+   if the radio sits high)?
+4. **STATREP balls** over Meshtastic: emoji or letters?
+5. **Owner notices** to your Meshtastic node too, or only radio and
+   Sideband as now?
+6. **Backups of the radio's key:** a weekly export (service stopped for
+   a minute) or only by hand?
+7. **A "lockdown"** (meshing-around's `cmd stop`): owners can switch the
+   bot to owners-and-STATREP-only during an emergency, on every network?
+   (Useful beyond Meshtastic.)
+8. When §24 (linked identities) is built later, Meshtastic becomes a
+   third device type there: fine to keep them separate people until then?
+
+### 29.24 Reference material (on the PC, not in git)
+
+`C:\Users\ka0pi\Documents\Dev\reference\` (outside the repo; shallow
+clones, 2026-12-13):
+
+| Folder | What | Commit |
+|---|---|---|
+| `meshtastic-python` | the Python library 2.7.11: `meshtastic/mesh_interface.py` (send, events), `serial_interface.py`, `tcp_interface.py`, `node.py` (settings, favorites) | c02cc55 |
+| `meshtastic-protobufs` | the wire format: `meshtastic/mesh.proto` (MeshPacket, User, Routing errors, Position), `config.proto` (roles, LoRa, MQTT), `telemetry.proto`, `portnums.proto` | c850826 |
+| `meshtastic-firmware` | the radio firmware: `src/mesh/PhoneAPI.cpp` (rate limits), `Router.cpp` (private DMs), `NextHopRouter.h` (retries), `RadioInterface.h` (sizes), `mesh-pb-constants.h` (node limits), `src/modules/` (ReplyBot, StoreForward, NodeInfo, Position) | 1620563 |
+| `bots/meshing-around` | Meshtastic bot and BBS (SpudGunMan) | |
+| `bots/TC2-BBS-mesh` | Meshtastic BBS | |
+| `bots/meshcore-bot` | MeshCore bot (agessaman) | |
+| `bots/mcbot` | MeshCore bot framework | |
+| `bots/mesh-api` | Meshtastic + MeshCore router | |
+| `bots/hops` | Meshtastic dot-command bot | |
+
+Refresh with `git -C <folder> pull` when a build step starts, and note
+the new commit here.

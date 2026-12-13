@@ -60,6 +60,17 @@ owner can veto a group setting on their own bot.
 
 ## Asked, after federation (no hurry)
 
+- **Meshtastic as a third way in** (owner, 2026-12-13): a Meshtastic
+  radio on a Pi, so Meshtastic people use the bot like MeshCore and
+  Sideband people (commands, rooms, relays, STATREPs, `where`, web,
+  federation). **Designed, not built:** spec §29 (owner: "write no real
+  python code for spec 29 yet. this is just a full analysis and
+  architecture design"). Build order M0-M10 in §29.22; eight questions
+  for the owner in §29.23 first (which Pi, USB or Wi-Fi radio, which
+  mesh, role, emoji, notices, radio key backups, lockdown). Reference
+  code on the PC in `C:\Users\ka0pi\Documents\Dev\reference\`
+  (§29.24). Hardware: a second radio and antenna placement (owner).
+
 - **Location privacy and emergencies** (owner, 2026-12-12, "will think
   about it later"): whether owners should keep being able to turn on
   someone's location sharing (allowed now for debugging, spec 26.11),

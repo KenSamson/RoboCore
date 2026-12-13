@@ -117,6 +117,7 @@ domain stays out of git).
   yet"). RadioManAlpha (radio) and RadioManAlpha_p (Sideband) stay two
   people.
 - **Not built from §25:** net control posting news (§25.4).
+- **Spec §29 Meshtastic** (designed 2026-12-13, not built; owner: design only): waiting on the owner's answers to §29.23 and the radio. Reference code (Meshtastic library, protobufs, firmware, six other bots) on the PC in `C:\Users\ka0pi\Documents\Dev\reference\`, outside the repo.
 - **Backlog:** F10 health module; web codes for people without a radio;
   logs in RAM on SD-card Pis; and the rest of docs/backlog.md.
 - **Hardware:** radios for Two and Zero (when one arrives: plug in, stop
