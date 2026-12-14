@@ -2582,6 +2582,10 @@ clock not synced, rebooted in the last day, security or notable updates
 waiting, reboot needed, an audit not ok, stuck messages, errors in the
 logs, a bot with no check in the last 6 hours, bots whose copies differ.
 Ordinary updates (none notable) show on the bot's line only.
+A reboot asked for from the owner's menu (`robomenu.py`, which logs it
+in `logs/robomenu.log` just before the Pi goes down) is not a problem:
+the report stays "all OK" and adds `Note: Two: rebooted 14h09m ago,
+from the menu` (owner, 2026-12-14).
 
 ### 28.4 Tools and tests
 

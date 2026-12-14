@@ -55,6 +55,11 @@ menu**, and next to it what the Pi itself knows however the job was done
 | Compare with X | the last audit with X (`sync_audits`, nightly at 04:00) |
 | Full sync from X | the last full sync from any peer (`[federation] last_full_sync`) |
 
+The morning health report reads this log too: a reboot chosen here is
+reported as a note ("rebooted 14h09m ago, from the menu") instead of a
+problem to look at. Any other reboot (a crash, a power cut, the mesh
+`reboot` command) is still a problem in the report.
+
 ## How "Compare" and "Full sync" reach the bot
 
 The menu doesn't talk to the other bots itself. It writes the request

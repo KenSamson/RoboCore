@@ -174,6 +174,23 @@ def digest(db) -> dict:
             "full_sync": int(faudit.full_at() or 0)}
 
 
+def menu_reboot(lines: list[str], boot_at: float, before_s: int = 600, after_s: int = 60) -> bool:
+    """Was this boot asked for from the owner's menu (robomenu.py)? Its log,
+    logs/robomenu.log, has "time<TAB>reboot<TAB>ok<TAB>..." written just
+    before the Pi goes down; a line from up to 10 minutes before the boot
+    counts."""
+    for line in reversed(lines):
+        f = line.split("\t")
+        if len(f) >= 3 and f[1] == "reboot" and f[2] == "ok":
+            try:
+                t = time.mktime(time.strptime(f[0], "%Y-%m-%d %H:%M:%S"))
+            except ValueError:
+                continue
+            if boot_at - before_s <= t <= boot_at + after_s:
+                return True
+    return False
+
+
 def collect(db, root: Path, now: float | None = None) -> dict:
     """This bot's facts for the morning report."""
     now = now or time.time()
@@ -223,6 +240,8 @@ def collect(db, root: Path, now: float | None = None) -> dict:
         h["digest"] = digest(db)
     except Exception as exc:
         h["digest"] = {"error": exc.__class__.__name__}
+    if up is not None and up < 24 * 3600 and menu_reboot(read("robomenu.log"), now - up):
+        h["reboot_by"] = "menu"
     return h
 
 
@@ -263,7 +282,7 @@ def problems(tag: str, h: dict, now: float) -> list[str]:
         p.append(f"{tag}: power/heat throttled ({h['throttled']})")
     if h.get("clock") == "no":
         p.append(f"{tag}: clock not synced")
-    if h.get("up") is not None and h["up"] < 24 * 3600:
+    if h.get("up") is not None and h["up"] < 24 * 3600 and h.get("reboot_by") != "menu":
         p.append(f"{tag}: rebooted {_dur(h['up'])} ago")
     u = h.get("updates", {})
     if u.get("sec") or u.get("notable"):
@@ -281,6 +300,13 @@ def problems(tag: str, h: dict, now: float) -> list[str]:
     if h.get("logs", {}).get("errors"):
         p.append(f"{tag}: {h['logs']['errors']} errors in the logs")
     return p
+
+
+def notes(tag: str, h: dict) -> list[str]:
+    """Worth knowing, not a problem: a reboot the owner asked for from the menu."""
+    if h and h.get("up") is not None and h["up"] < 24 * 3600 and h.get("reboot_by") == "menu":
+        return [f"{tag}: rebooted {_dur(h['up'])} ago, from the menu"]
+    return []
 
 
 def bot_lines(tag: str, h: dict) -> list[str]:
@@ -333,7 +359,8 @@ def report(checks: dict[str, dict], now: float | None = None, expect: list[str] 
         probs.append("group copies differ (" + ", ".join(f"{t} {v}" for t, v in digests.items()) + ")")
     head = f"RoboCore morning {time.strftime('%Y-%m-%d', time.localtime(now))}: " + \
         ("all OK" if not probs else f"{len(probs)} to look at")
-    out = [head] + [f"- {p}" for p in probs] + [""]
+    out = [head] + [f"- {p}" for p in probs]
+    out += [f"Note: {n}" for t in tags for n in notes(t, checks.get(t) or {})] + [""]
     for t in tags:
         out += bot_lines(t, checks.get(t) or {})
     dg = next((checks[t]["digest"] for t in tags if checks.get(t) and "hash" in (checks[t].get("digest") or {})), None)

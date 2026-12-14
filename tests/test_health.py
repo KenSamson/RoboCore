@@ -97,6 +97,24 @@ ok("3 to look at" in r.splitlines()[0] or "to look at" in r.splitlines()[0], "pr
 ok("- Zero: no check yet" in r and "group copies differ" in r and "Group: copies DIFFER" in r,
    "a bot with no check, and copies that differ", r)
 
+# --- a reboot from the owner's menu (robomenu.py): a note, not a problem ---
+boot = time.mktime(time.strptime("2026-12-13 16:55:40", "%Y-%m-%d %H:%M:%S"))
+MENU = ["2026-12-13 16:53:44\tapt-autoremove\tok\tRemove packages (22 s)",
+        "2026-12-13 16:55:24\treboot\tok\tReboot this Pi (0 s)"]
+ok(health.menu_reboot(MENU, boot), "robomenu.log: a reboot 16 s before the boot came from the menu")
+ok(not health.menu_reboot(MENU, boot + 3600), "...but not a boot an hour later (a crash or power cut)")
+ok(not health.menu_reboot(MENU[:1], boot), "...nor when the menu never asked for one")
+ok(not health.menu_reboot(["2026-12-13 16:55:24\treboot\tstopped\tReboot this Pi"], boot),
+   "...nor a reboot that was answered 'no' / stopped")
+ok(not health.menu_reboot(["garbage", "x\treboot\tok"], boot), "...and odd lines are skipped")
+ok(health.problems("Two", good(up=14 * 3600, reboot_by="menu"), now) == [],
+   "a menu reboot isn't a problem")
+r = health.report({"One": good(), "Two": good(up=14 * 3600 + 540, reboot_by="menu")}, now, expect=["One", "Two"])
+ok(r.splitlines()[0].endswith(": all OK") and "Note: Two: rebooted 14h09m ago, from the menu" in r,
+   "...the report is all OK and notes it", r)
+r = health.report({"One": good(), "Two": good(up=3600)}, now, expect=["One", "Two"])
+ok("- Two: rebooted 1h00m ago" in r and "Note:" not in r, "any other reboot is still one to look at", r)
+
 r = health.report({"One": good(), "two": good(), "Two": good(at=int(now) - 9 * 3600)}, now, expect=["One", "Two"])
 ok(r.count("Two: up") == 1 and "two" not in r and r.splitlines()[0].endswith("all OK"),
    "a tag in another case is the same bot (the newest check counts)", r)
