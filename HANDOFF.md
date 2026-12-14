@@ -114,10 +114,11 @@ domain stays out of git).
   (owner-tests §15). Owners may turn on someone's sharing for now
   (debugging); the privacy/emergency question is in the backlog.
 - **Don't build:** spec §24 linked identities (owner: "do not build it
-  yet"). RadioManAlpha (radio) and RadioManAlpha_p (Sideband) stay two
-  people.
+  yet"; 2026-12-13: "Linked identities may never be built. there are
+  reasons for that."). RadioManAlpha (radio) and RadioManAlpha_p
+  (Sideband) stay two people; Meshtastic nodes will be separate too.
 - **Not built from §25:** net control posting news (§25.4).
-- **Spec §29 Meshtastic** (designed 2026-12-13, not built; owner: design only): waiting on the owner's answers to §29.23 and the radio. Reference code (Meshtastic library, protobufs, firmware, six other bots) on the PC in `C:\Users\ka0pi\Documents\Dev\reference\`, outside the repo.
+- **Spec §29 Meshtastic** (designed 2026-12-13, not built; owner: design only): owner answered §29.23 (Zero, group channel only, CLIENT_BASE, colours, notices, weekly export, separate people); open: USB or Wi-Fi radio, and the radio itself. Low-traffic mode designed in §29.25 (optional). Reference code (Meshtastic library, protobufs, firmware, six other bots) on the PC in `C:\Users\ka0pi\Documents\Dev\reference\`, outside the repo.
 - **Backlog:** F10 health module; web codes for people without a radio;
   logs in RAM on SD-card Pis; and the rest of docs/backlog.md.
 - **Hardware:** radios for Two and Zero (when one arrives: plug in, stop

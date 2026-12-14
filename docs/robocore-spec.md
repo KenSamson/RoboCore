@@ -2601,7 +2601,8 @@ what all needs to get built." And: "write no real python code for spec 29
 yet. this is just a full analysis and architecture design at this time."*
 
 Status: **design only.** Nothing here is built. Section 29.22 is the
-build order; 29.23 the questions for the owner.
+build order; 29.23 the owner's answers (2026-12-13), which this section
+now follows; 29.25 the low-traffic mode those answers led to.
 
 ### 29.1 In one paragraph
 
@@ -2741,9 +2742,12 @@ not.
 4. **Nothing from MQTT** (`via_mqtt`): ignored, and the radio set to
    ignore it. RoboCore's own federation already crosses the internet,
    with checks.
-5. **Quiet by default.** The bot answers DMs. It doesn't answer on a
-   public channel (the default primary channel, LongFast) unless an
-   owner turns that on per channel, never greets new nodes, never
+5. **Quiet by default, and never on a public channel.** The bot answers
+   DMs. It **never answers on a public channel** (one with the public
+   default key, e.g. LongFast): not a setting, the code refuses (owner,
+   29.23). It may listen there (counts, or text if an owner turns
+   logging on). It answers on the group's own channel only where an
+   owner turned answers on. It never greets new nodes and never
    broadcasts on start. Meshtastic meshes are shared and often busy;
    bots that chatter there are unwelcome.
 6. **Same rules as the other networks:** roles, guests, cooldowns,
@@ -2751,11 +2755,12 @@ not.
 
 ### 29.5 Hardware, radio settings and placement (owner)
 
-**Which Pi first.** RoboCore-Zero (Pi 5, plenty of RAM and USB power), or
-RoboCore-Two once its MeshCore radio arrives. One (Zero 2 W, 512 MB)
-already runs the listener, LXMF, web and Reticulum; the new service adds
-roughly 40-70 MB (the library and protobuf). Measure on Zero first
-(health report RAM line), then decide about One.
+**Which Pi first: RoboCore-Zero** (owner, 29.23; Pi 5, plenty of RAM and
+USB power). One (Zero 2 W, 512 MB) already runs the listener, LXMF, web
+and Reticulum; the new service adds roughly 40-70 MB (the library and
+protobuf). Measure on Zero first (health report RAM line) before any
+talk of One or Two. USB or a Wi-Fi radio is still the owner's choice
+(29.23); the design supports both.
 
 **Two ways to connect the radio:**
 
@@ -2782,10 +2787,29 @@ Meshtastic radio sending and silent (an owner test, 29.20).
 
 **Radio settings** (a new tool, `setup_mt_radio.py`, like
 `setup_radio.py`; stop the service first):
-- Region US; the **same preset and channel as the local Meshtastic mesh**
-  (usually LongFast) or the bot can't talk to it.
-- Role **CLIENT** (or **CLIENT_BASE** where the radio sits high and should
-  help favourited people: question 29.23). Never ROUTER.
+- Region US; the **group's own channel and LoRa settings**, copied from
+  the group's channel URL (owner, 29.23: the group's own channel, not
+  the public one). **Frequency trap:** unless the LoRa `channel_num`
+  (frequency slot) is set, the firmware picks the frequency from a
+  hash of the *primary channel's name*
+  (`RadioInterface::resolveFrequencySlot`). A group channel named
+  differently from LongFast is on another frequency than the public
+  mesh unless the group pinned the slot. The bot's radio must match the
+  group's radios exactly (preset, slot, primary channel), or it hears
+  nobody. Listening to LongFast as a secondary channel works only if
+  the group shares LongFast's frequency; `setup_mt_radio.py --check`
+  says which frequency the radio is on and whether a public-key channel
+  is present.
+- Role **CLIENT_BASE** (owner, 29.23), never ROUTER. In the firmware
+  (`FloodingRouter.cpp`) CLIENT_BASE behaves as CLIENT except that it
+  **always rebroadcasts packets from or to a favourited node**, even
+  after hearing someone else relay them (late, so others go first). The
+  favourites are the people the bot keeps keys for (29.9), so the bot's
+  radio becomes a relay for exactly the bot's own people. The cost is
+  airtime and room in the radio's 16-packet send queue; the owner's
+  condition ("as long as it can still do everything it needs to") is
+  watched in 29.9 (relay share) and the health report, and the answer if
+  it bites is `setup_mt_radio.py --role CLIENT` (no code change).
 - Long name `RoboCore-Zero` etc., short name `RC0`/`RC1`/`RC2` (4
   characters).
 - Fixed position = the bot's place (`[places] bot_<tag>`), shared at the
@@ -2870,9 +2894,12 @@ public key proves who it is.
   of git, like `[lxmf] owner_address`), pinned on their first private DM;
   plus anyone the group already made an owner (`people.py`
   `group_owner`). Owner commands only over a private DM from the pinned key.
-- **The same human on MeshCore, Sideband and Meshtastic is three people**
-  until spec §24 (linked identities) is built; the owner asked not to
-  build §24 yet. §24's design covers a third device type without change.
+- **The same human on MeshCore, Sideband and Meshtastic is three
+  people** (owner, 29.23: "yes.. they are separate"). Spec §24 (linked
+  identities) **may never be built**, for the owner's reasons, so
+  nothing in this design waits for it or prepares for it: each
+  Meshtastic node is a person of its own, with its own role, profile,
+  tags and sharing.
 
 ### 29.8 What comes in
 
@@ -2939,6 +2966,20 @@ called every second like `lxmf_step`:
   (a little under the radio's node limit); stale ones unfavorited first.
   This is `contacts.py` for Meshtastic, in `mesht_bot.py` (it owns the
   radio) driven by `mt_nodes.want_fav` set by the listener.
+- **Favorites are also who the radio relays for** (CLIENT_BASE, 29.5).
+  So favourite only real people, not every guest who once asked
+  `help`: a guest is favourited only while something is queued for
+  them, and `fav_max` starts at **40**, not near the node limit; raise
+  it if keys go missing (NAK `PKI_UNKNOWN_PUBKEY` counted per day).
+- **Relay share (the owner's condition on CLIENT_BASE):** the bot knows
+  its own airtime (it estimates each send); the radio reports its total
+  transmit airtime (`air_util_tx`). The difference is relaying. The bot
+  keeps both per hour; `mt` and the health report show "ours 1.2%,
+  relaying 3.4%". Problems the health report raises: relaying over
+  `[meshtastic] relay_pct` (5%) of the hour, or the bot's own sends
+  waiting for room in the radio's queue more than now and then. Either
+  means "switch the role back to CLIENT"; the bot doesn't change the
+  role itself.
 - **Channel posts** (`post CHAN text`, web posting): `sendText` to the slot, no ACK (a broadcast gets
   only the firmware's implicit ack), 200 bytes, the per-channel web gap
   and per-person limits as for MeshCore channels.
@@ -2976,14 +3017,14 @@ between answers, as everywhere.
 |---|---|
 | **Rooms** | Members can be Meshtastic people; posts reach them as DMs through the engine. A room with many Meshtastic members costs one DM each: the airtime budget and the busy-channel delay apply. (A room could one day post to a bot-owned Meshtastic channel instead, one broadcast; not in this design.) Plain text with a current room (`use`) posts, as now |
 | **Relays** | `@name text` both ways and across networks; part size 200 on Meshtastic, 150 on MeshCore (a long Meshtastic relay to a MeshCore person becomes more parts). Receipts as now |
-| **STATREP** | `st`, `ok`, the step-by-step questions, the call and reminders, alerts in the `statreps` room. Coloured balls: Meshtastic phone apps show emoji, many radios with screens don't: `[meshtastic] emoji` (no = letters, like Sideband). Question 29.23 |
+| **STATREP** | `st`, `ok`, the step-by-step questions, the call and reminders, alerts in the `statreps` room. **Coloured balls** (owner, 29.23), as on MeshCore. Many radios with small screens can't draw emoji; `[meshtastic] emoji` stays as a switch (default yes) in case the group's radios show boxes |
 | **where / location sharing** | Positions come by themselves (29.12); `where`, `where NAME`, `where bot`, sharing rules of §26.11 unchanged |
 | **Profiles, whois, fields, set/clear, forget me** | Unchanged; `whois` for owners adds node id, short name, key fingerprint, hops/SNR |
 | **Playback `last` / `days`** | Lines packed into 200-byte parts |
 | **News** | `news`, `news N` |
 | **Web codes** (`web` command, one-time codes) | Sent as Meshtastic DMs; masked in every log as now |
 | **Welcome on `allow`** | Over Meshtastic |
-| **Owner notices** (`tell_owners`) | To owners' Meshtastic nodes too, if `[meshtastic] tell_owners` yes (off by default: Sideband and the MeshCore radio already get them) |
+| **Owner notices** (`tell_owners`) | **To owners' Meshtastic nodes too** (owner, 29.23: an owner of another bot in the group may be Meshtastic-only). Today notices go to RadioManAlpha's radio and Sideband; this generalises it: **every owner, on every network the bot (or a peer) can reach them on**, Meshtastic included, through the engine like any DM. `[meshtastic] tell_owners` (default yes) can turn the Meshtastic leg off |
 | **Restart report** | No broadcast on start (rule 5). The existing report to owners mentions the Meshtastic radio |
 | **Channels** | 29.13 |
 | **Seen / heard** | Meshtastic people in Seen with a 📡 MT badge |
@@ -3022,9 +3063,14 @@ between answers, as everywhere.
   `mt-local`), so `last NAME`, `[channel:NAME]` settings, logging and web
   pages keep working with one name. `channels.kind`: the public default
   key = `public`, an own key = `private`.
-- **Defaults for a busy public channel:** `logged` count-only (no text
-  kept) and no answers, until an owner changes `[channel:NAME]`. The
-  owner's own channels: logged and playback as for MeshCore.
+- **The group's own channel** (owner, 29.23) is the bot's home on
+  Meshtastic: logged and playback as for MeshCore channels; answers
+  only if an owner turns `answer` on for it.
+- **A public channel** (public default key), if the radio has one:
+  **listen only**. `logged` count-only (no text kept) until an owner
+  turns text logging on; **no answers and no posts, ever**: `post`,
+  web posting and `answer` are refused for a public-key channel in the
+  code, whatever the settings say.
 - **Keys** of private Meshtastic channels go in `secrets/` like MeshCore
   ones (never printed, never in git); `addchan` over the mesh with a QR
   for the app (the `add_channel.py` rule: filter the QR from any output).
@@ -3097,14 +3143,16 @@ New topic **`[meshtastic]`** (per bot unless marked 🌐 group):
 | `reply_wait_ms` | 1500 | wait before answering a message just received |
 | `airtime_s_per_10min` / `airtime_person_s_per_10min` | 60 / 20 | as `[delivery]` for MeshCore |
 | `busy_pct` | 25 | channel use above this: non-urgent sends wait |
-| `fav_days` / `fav_max` | 30 / 80 | favorites kept (29.9) |
+| `fav_days` / `fav_max` | 30 / 40 | favorites kept (29.9); also who the radio relays for |
 | `min_precision_m` | 5000 | coarser positions are "area" only |
-| `emoji` 🌐 | no | STATREP balls over Meshtastic (no = letters) |
-| `tell_owners` 🌐 | no | owner notices to owners' Meshtastic nodes |
+| `emoji` 🌐 | yes | STATREP balls over Meshtastic (no = letters) |
+| `tell_owners` 🌐 | yes | owner notices to owners' Meshtastic nodes |
+| `relay_pct` | 5 | relaying (CLIENT_BASE) above this share of an hour's airtime is a health-report problem |
+| `export_day` | sun | the weekly export of the radio's settings and key (29.18) |
 | `commands` 🌐 | (the list of 29.10) | `MT_COMMANDS` override, like the other command lists |
 
 `[channel:NAME]` for Meshtastic channels: the usual fields plus `answer`
-(no by default on a public key). `[radio] port` for MeshCore moves to
+(no by default; impossible on a public key). `[radio] port` for MeshCore moves to
 its `/dev/serial/by-id/` name at the same time (both radios on one Pi
 must never swap).
 
@@ -3138,11 +3186,16 @@ must never swap).
 - **`setup_mt_radio.py`**: set region, preset, role, names, fixed
   position, MQTT and admin off, hop limit; print a summary (never the
   private key). Stop the service first.
-- **Backups:** `backup_db.py` adds the radio's exported config (with its
-  private key) to the backup's `secrets/` when the service is stopped
-  briefly at 03:30, or a weekly export (question 29.23); restore with
-  `meshtastic --configure`. `docs/rebuild-a-bot.md` gets "the Meshtastic
-  radio".
+- **Backups: weekly** (owner, 29.23). A cron job `robocore-mt-export`
+  (Sundays 03:20, `[meshtastic] export_day`) stops robocore-mesht for
+  about a minute, exports the radio's config with its private key to
+  `secrets/mt_radio.yaml` (mode 600, newest only), starts the service
+  again and logs to `logs/backup.log`. The 03:30 backup then carries
+  it like the rest of `secrets/`, to the copies and to Mega. If the
+  export fails the service is still restarted, and the owners are told.
+  Restore with `meshtastic --configure`. `docs/rebuild-a-bot.md` gets
+  "the Meshtastic radio"; robomenu gets "Export the Meshtastic radio
+  now".
 - **`check_setup.sh`, `check_live.sh`:** the service, the port, the
   radio answering, `mt_queue` not stuck.
 - **Health report (spec 28):** per bot with a Meshtastic radio: service
@@ -3214,7 +3267,7 @@ owner-tests, robomenu.md, backlog (Done), SESSION_NOTES.
 
 | Step | What | Needs the radio? |
 |---|---|---|
-| **M0** | Owner: buy/flash the radio, decide USB or TCP, place antennas; `setup_mt_radio.py` | yes |
+| **M0** | Owner: buy/flash the radio for **Zero**, decide USB or TCP, place antennas, get the group's channel URL; `setup_mt_radio.py` (CLIENT_BASE, the group's channel) | yes |
 | **M1** | Schema v29 and the migration, tested on copies of the three real DBs; `users`/`deliveries` code paths accept the third kind (people.py, robodb, profiles, places, webauth, relay, statrep, webadmin, webstats: about 100 places that test "64 hex or lxmf:") | no |
 | **M2** | `mesht_bot.py` read-only: connects, logs, mirrors `mt_nodes`, writes `mt_queue` in-rows; nothing answered | yes (fake on PC) |
 | **M3** | Listener `handle_mt`: commands by DM, direct answers via `mt_queue` out, identity rules, `MT_COMMANDS`, `help` | yes |
@@ -3229,25 +3282,21 @@ owner-tests, robomenu.md, backlog (Done), SESSION_NOTES.
 M1 can start with no hardware. Deploy order per step: tests (`--full`
 from M1 on), every bot's listener before anything uses the new kind.
 
-### 29.23 Questions for the owner
+### 29.23 The owner's answers (2026-12-13)
 
-1. **Which Pi** gets the first Meshtastic radio (Zero suggested), and
-   **USB or a Wi-Fi radio over TCP**?
-2. **Which Meshtastic mesh** around you: the public LongFast, or a
-   private channel of your group, or both? Should the bot ever answer
-   on a public channel?
-3. **Role:** CLIENT, or CLIENT_BASE (helps relay for favourited people
-   if the radio sits high)?
-4. **STATREP balls** over Meshtastic: emoji or letters?
-5. **Owner notices** to your Meshtastic node too, or only radio and
-   Sideband as now?
-6. **Backups of the radio's key:** a weekly export (service stopped for
-   a minute) or only by hand?
-7. **A "lockdown"** (meshing-around's `cmd stop`): owners can switch the
-   bot to owners-and-STATREP-only during an emergency, on every network?
-   (Useful beyond Meshtastic.)
-8. When §24 (linked identities) is built later, Meshtastic becomes a
-   third device type there: fine to keep them separate people until then?
+| # | Question | Answer | Where it changed the design |
+|---|---|---|---|
+| 1 | Which Pi, USB or TCP | **Zero.** USB or Wi-Fi radio: not decided yet (both designed) | 29.5, M0 |
+| 2 | Which mesh; answer on a public channel? | **The group's own channel. Never answer on the public channel, though perhaps listen** | Rule 5, 29.5 (frequency trap), 29.13 |
+| 3 | CLIENT or CLIENT_BASE | **CLIENT_BASE**, relaying for favourited people, "as long as it can still do everything it needs to" | 29.5, 29.9 (fewer favourites, relay share watched), 29.16 |
+| 4 | STATREP emoji or letters | **Coloured** | 29.11, 29.16 |
+| 5 | Owner notices to Meshtastic | **Yes**: "the owner of a different node might be a meshtastic user" | 29.11 (every owner on every network), 29.16 |
+| 6 | Backups of the radio's key | **Weekly** | 29.18, 29.16 |
+| 7 | Owners-and-STATREP-only lockdown | **No.** "But we might have an emergency lockdown that gives way lower message allocations to keep traffic low" | 29.25 (designed, optional) |
+| 8 | Separate people until §24 | **Yes, separate.** "Linked identities may never be built. there are reasons for that." | 29.7 |
+
+Still open: **USB or a Wi-Fi radio** on Zero (29.5), and whether to
+build the low-traffic mode (29.25) with Meshtastic or on its own.
 
 ### 29.24 Reference material (on the PC, not in git)
 
@@ -3268,3 +3317,36 @@ clones, 2026-12-13):
 
 Refresh with `git -C <folder> pull` when a build step starts, and note
 the new commit here.
+
+### 29.25 Low-traffic mode (designed, optional; the owner's "might have")
+
+From answer 7: not a lockdown of who may use the bot, but **much smaller
+message allowances** in an emergency, to keep the air clear. It applies
+to **both radios** (MeshCore and Meshtastic) and doesn't need Meshtastic
+to exist, so it can be built before, with or after §29. Sideband (over
+the internet) is not limited by it.
+
+- **Switch:** owner command `traffic low` / `traffic normal`, and a
+  switch on the web System page. Group setting 🌐 `[traffic] mode`, so
+  the whole group goes quiet together. Logged with who did it; owners
+  told on every network; it stays on until an owner turns it off (no
+  timer: an emergency decides its own length).
+- **What changes while it's on** (all settings in `[traffic]`):
+  - Every airtime budget (`[delivery]`, `[meshtastic]`) is multiplied
+    by `low_factor` (0.25), the per-person ones too.
+  - Non-urgent sends wait until it's off: room posts to people who
+    aren't owners, playback (`last`, `days`) over the radio, summaries,
+    news, welcome messages, location answers longer than one line.
+  - Guests get no answers over the radio (Sideband still answers).
+  - Replies are cut at one message (no `(1/3)` parts); the cut says
+    "more on the web or Sideband".
+- **Always goes**, whatever the budget: STATREP reports, the STATREP
+  call and alerts, owner commands and their replies, owner notices,
+  relays marked urgent (`@name !text`, a new mark; plain relays wait
+  their turn in the smaller budget).
+- **Status and health report** show "LOW TRAFFIC since 14:20 (by
+  RadioManAlpha)" at the top.
+- **Tests:** budgets scaled, the always-go list passing an empty budget,
+  waiting sends released in order when it's turned off, the group
+  setting reaching every bot.
+

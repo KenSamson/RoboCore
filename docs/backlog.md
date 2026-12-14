@@ -65,11 +65,20 @@ owner can veto a group setting on their own bot.
   Sideband people (commands, rooms, relays, STATREPs, `where`, web,
   federation). **Designed, not built:** spec §29 (owner: "write no real
   python code for spec 29 yet. this is just a full analysis and
-  architecture design"). Build order M0-M10 in §29.22; eight questions
-  for the owner in §29.23 first (which Pi, USB or Wi-Fi radio, which
-  mesh, role, emoji, notices, radio key backups, lockdown). Reference
+  architecture design"). Build order M0-M10 in §29.22. Owner's answers
+  in §29.23 (2026-12-13): Zero; the group's own channel, never answer
+  on a public one; CLIENT_BASE; coloured balls; owner notices to
+  Meshtastic; weekly key export; people stay separate. Still open: USB
+  or Wi-Fi radio. Reference
   code on the PC in `C:\Users\ka0pi\Documents\Dev\reference\`
   (§29.24). Hardware: a second radio and antenna placement (owner).
+
+- **Low-traffic mode** (owner, 2026-12-13, "we might have an emergency
+  lockdown that gives way lower message allocations to keep traffic
+  low"): a group-wide switch (`traffic low|normal`) that cuts radio
+  budgets to a quarter and holds non-urgent sends; STATREPs and owners
+  always go. Designed in spec §29.25, both radios, not tied to
+  Meshtastic. Optional ("might"): ask before building.
 
 - **Location privacy and emergencies** (owner, 2026-12-12, "will think
   about it later"): whether owners should keep being able to turn on

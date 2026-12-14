@@ -12,12 +12,12 @@ the tests and health checks themselves (PC and Pis).
 still needs trying in the real world** (on air, Sideband, browser): add a
 row when something new is only covered by the suites; tick rows the
 owner confirms.
-Spec §29 is **Meshtastic as a third way in** (designed 2026-12-13, **not built**; owner: design only, no code yet): a `robocore-mesht` service and `mt_queue` like LXMF, people `mt:!id` pinned by public key, schema v29 rebuilds `users`/`deliveries`; reference code (Meshtastic library, protobufs, firmware, other bots) is on the PC in `C:\Users\ka0pi\Documents\Dev\reference\`, outside the repo.
+Spec §29 is **Meshtastic as a third way in** (designed 2026-12-13, **not built**; owner: design only, no code yet): a `robocore-mesht` service and `mt_queue` like LXMF, owner's answers in §29.23 (Zero, never answer on a public channel, CLIENT_BASE), §29.25 low-traffic mode; people `mt:!id` pinned by public key, schema v29 rebuilds `users`/`deliveries`; reference code (Meshtastic library, protobufs, firmware, other bots) is on the PC in `C:\Users\ka0pi\Documents\Dev\reference\`, outside the repo.
 Spec §28 is the **morning health report** (built 2026-12-13: `health_report.py`; every bot checks itself at 07:05 into the group setting `[health] <tag>`, Zero sends the report to Sideband at 07:20; `[report] to`).
 Spec §27 is **STATREP alerts to the `statreps` room** (built 2026-12-12: Y/R reports posted once by the bot that got them, a coloured ball by radio; the room always there; `tell_lxmf.py NAME "text"` sends a Sideband note through the running bot).
 Spec §26 is **`where` from you to them** (no distances from a bot; `where bot`; km/mi; built 2026-12-12) and §26.11 **location sharing** (private by default; `share location everyone|searchteam|off`; `searchteam` tag, owners always); [docs/location-sharing.md](docs/location-sharing.md) is how to set it (tags on the person).
 Spec §25 is the **landing page and news** (built 2026-12-12: `news.py`, schema v28; `/` is the landing page, the old home is `/bot`).
-Spec §24 is the design for **linked identities** (one person with a radio and Sideband; sending to the device heard last; not built, owner: don't build yet).
+Spec §24 is the design for **linked identities** (one person with a radio and Sideband; sending to the device heard last; not built, owner: don't build yet, and "may never be built").
 Spec §23 is **one system per federation group** (people, profiles, STATREPs, rooms, web logins shared by every bot; built as backlog B3 F0-F9, v1.0.0).
 Spec §22 is the design for the web screens, profiles and STATREP (mostly
 built as W1-W7 and T1-T4; see HANDOFF §4 `web/`).
